@@ -6,7 +6,6 @@
 <title>Esmeringhoy — developer portal</title>
 <meta name="description" content="Generate an API key and play tracks from Esmeringhoy in your own app.">
 <meta name="theme-color" content="#000000">
-<meta name="robots" content="noindex">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -117,6 +116,8 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<!-- Written by scripts/deploy-portal.mjs at deploy time; absent in local dev. -->
+<script src="/config.js"></script>
 <script type="module" src="/js/portal.js"></script>
 </body>
 </html>

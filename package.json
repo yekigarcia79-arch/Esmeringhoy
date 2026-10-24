@@ -8,7 +8,7 @@
     "start": "npx wrangler@4 pages dev public --port 8788",
     "portal": "npx wrangler@4 pages dev portal --port 8789",
     "deploy": "npx wrangler@4 pages deploy public",
-    "deploy:portal": "npx wrangler@4 pages deploy portal",
+    "deploy:portal": "node scripts/deploy-portal.mjs",
     "db:init": "node scripts/init-cloud-d1.mjs",
     "test": "node test-auth.mjs && node test-otp.mjs && node test-captcha.mjs && node test-e2e.mjs && node test-api.mjs"
   },

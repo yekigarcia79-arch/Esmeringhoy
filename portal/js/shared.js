@@ -5,13 +5,17 @@ export const esc = (s) =>
   String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 // Same-origin when the portal is served by the main app; localhost guesses the
-// dev server; otherwise the operator tells it where the API lives (?api= or the
-// header input, persisted per browser).
+// dev server; a portal deployed as its own Pages project has the API base
+// baked into /config.js at deploy time (scripts/deploy-portal.mjs). A visitor
+// can always override with ?api=… or the header input.
 export function defaultBase() {
   const q = new URLSearchParams(location.search).get('api');
   if (q) return q.replace(/\/+$/, '');
   if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
     return `${location.protocol}//127.0.0.1:8788`;
+  }
+  if (typeof window !== 'undefined' && window.ESM_API_BASE) {
+    return String(window.ESM_API_BASE).replace(/\/+$/, '');
   }
   return '';
 }

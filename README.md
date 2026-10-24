@@ -350,8 +350,14 @@ its own Pages project. Two pages, one job each:
 
 ```bash
 npm run portal         # local: http://127.0.0.1:8789 (talks to :8788)
-npm run deploy:portal  # npx wrangler pages deploy portal
+npm run deploy:portal  # bakes the API base into config.js, then deploys
 ```
+
+The portal is its own Pages project, so it cannot same-origin the API —
+`scripts/deploy-portal.mjs` writes `portal/config.js` (gitignored) with
+`window.ESM_API_BASE` before uploading, and every visitor's portal knows where
+the API lives without configuring anything. Override with `ESM_API_BASE=…` if
+the main app is not at `esmeringhoy.pages.dev`.
 
 The API base it talks to is the field in its top bar (persisted per browser;
 `?api=https://…` presets it). Point it at wherever the main app runs.
