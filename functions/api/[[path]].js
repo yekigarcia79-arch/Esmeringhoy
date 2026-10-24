@@ -29,6 +29,15 @@ const CORS_H = { 'access-control-allow-origin': '*' };
 const json = (body, status = 200, headers = {}) =>
   new Response(JSON.stringify(body), { status, headers: { ...JSON_HEADERS, ...headers } });
 
+// The portal lives on its own origin and calls the auth endpoints directly, so
+// EVERY reply from those has to carry the CORS header — success, wrong
+// password, rate limited, mail provider down. Without it the browser discards a
+// real answer and the caller only sees a TypeError, which the portal reports as
+// "Cannot reach the API" even though the request arrived and was handled. The
+// preflight passing while the response is blocked is what made this look like a
+// network problem rather than a missing header.
+const jsonAuth = (body, status = 200, headers = {}) => json(body, status, { ...CORS_H, ...headers });
+
 async function readJson(request) {
   try {
     return await request.json();
@@ -147,7 +156,7 @@ async function uniqueUsername(env, email) {
 async function handleRegister(ctx, env, request) {
   const ip = auth.clientIp(request);
   if (await auth.tooManyAttempts(env, ip)) {
-    return json({ error: 'Too many attempts. Try again later.' }, 429);
+    return jsonAuth({ error: 'Too many attempts. Try again later.' }, 429);
   }
 
   const body = await readJson(request);
@@ -162,18 +171,18 @@ async function handleRegister(ctx, env, request) {
       hasSpace: /\s/.test(username),
       hasAt: username.includes('@'),
     }), 'passLen=' + password.length);
-    return json({ error: 'Username must be 3–24 characters: letters, numbers, dot, dash or underscore.' }, 400);
+    return jsonAuth({ error: 'Username must be 3–24 characters: letters, numbers, dot, dash or underscore.' }, 400);
   }
   if (password.length < auth.MIN_PASSWORD) {
     console.log('[register] reject=password', 'passLen=' + password.length);
-    return json({ error: `Password must be at least ${auth.MIN_PASSWORD} characters.` }, 400);
+    return jsonAuth({ error: `Password must be at least ${auth.MIN_PASSWORD} characters.` }, 400);
   }
-  if (password.length > 200) return json({ error: 'Password is too long.' }, 400);
+  if (password.length > 200) return jsonAuth({ error: 'Password is too long.' }, 400);
 
   const lc = username.toLowerCase();
   if (await findUserByUsername(env, lc)) {
     await auth.noteAttempt(env, ip, false);
-    return json({ error: 'That username is taken.' }, 409);
+    return jsonAuth({ error: 'That username is taken.' }, 409);
   }
 
   // Optional, but worth having: it is what lets this account sign in with a
@@ -181,16 +190,16 @@ async function handleRegister(ctx, env, request) {
   const email = normEmail(String(body.email || ''));
   if (email) {
     if (!validEmail(email)) {
-      return json({ error: 'That does not look like an email address.' }, 400);
+      return jsonAuth({ error: 'That does not look like an email address.' }, 400);
     }
     if (await findUserByEmail(env, email)) {
-      return json({ error: 'That email is already on another account.' }, 409);
+      return jsonAuth({ error: 'That email is already on another account.' }, 409);
     }
   }
 
   const hash = await auth.hashPassword(password, auth.iterationsFor(env));
   const id = await createUser(env, username, lc, hash, email || null);
-  if (!id) return json({ error: 'Could not create the account.' }, 500);
+  if (!id) return jsonAuth({ error: 'Could not create the account.' }, 500);
 
   const token = await auth.startSession(env, id);
   await auth.noteAttempt(env, ip, true);
@@ -200,26 +209,23 @@ async function handleRegister(ctx, env, request) {
 
   // `token: true` is the portal path: it lives on another origin, where the
   // session cookie would never be sent, so the login token comes in the body.
-  return json(
+  return jsonAuth(
     { user: { id, username, email: email || null }, state: snap, ...(body.token === true ? { token } : {}) },
     200,
-    {
-      'set-cookie': auth.sessionCookie(token, auth.isSecure(request)),
-      ...(body.token === true ? CORS_H : {}),
-    },
+    { 'set-cookie': auth.sessionCookie(token, auth.isSecure(request)) },
   );
 }
 
 async function handleLogin(ctx, env, request) {
   const ip = auth.clientIp(request);
   if (await auth.tooManyAttempts(env, ip)) {
-    return json({ error: 'Too many attempts. Try again in a few minutes.' }, 429);
+    return jsonAuth({ error: 'Too many attempts. Try again in a few minutes.' }, 429);
   }
 
   const body = await readJson(request);
   const username = String(body.username || '').trim();
   const password = String(body.password || '');
-  if (!username || !password) return json({ error: 'Enter a username and password.' }, 400);
+  if (!username || !password) return jsonAuth({ error: 'Enter a username and password.' }, 400);
 
   const row = await findUserByUsername(env, username.toLowerCase());
   const target = auth.iterationsFor(env);
@@ -229,13 +235,13 @@ async function handleLogin(ctx, env, request) {
   if (!row) {
     await auth.dummyVerify(password);
     await auth.noteAttempt(env, ip, false);
-    return json({ error: 'Wrong username or password.' }, 401);
+    return jsonAuth({ error: 'Wrong username or password.' }, 401);
   }
 
   const { ok, needsRehash } = await auth.verifyPassword(password, row.pass, target);
   if (!ok) {
     await auth.noteAttempt(env, ip, false);
-    return json({ error: 'Wrong username or password.' }, 401);
+    return jsonAuth({ error: 'Wrong username or password.' }, 401);
   }
 
   // A hash made with a lower work factor is upgraded in place on login, so
@@ -251,17 +257,14 @@ async function handleLogin(ctx, env, request) {
   const player = await loadPlayer(ctx, env, row.id);
   const snap = await decorate(ctx, env, player.snapshot());
 
-  return json(
+  return jsonAuth(
     {
       user: { id: Number(row.id), username: row.username, email: row.email_lc || null },
       state: snap,
       ...(body.token === true ? { token } : {}),
     },
     200,
-    {
-      'set-cookie': auth.sessionCookie(token, auth.isSecure(request)),
-      ...(body.token === true ? CORS_H : {}),
-    },
+    { 'set-cookie': auth.sessionCookie(token, auth.isSecure(request)) },
   );
 }
 
@@ -414,14 +417,14 @@ export async function onRequest(ctx) {
     if (path === '/auth/email/start' && method === 'POST') {
       const body = await readJson(request);
       const r = await startOtp(env, String(body.email || ''), auth.clientIp(request));
-      if (!r.ok) return json({ error: r.error }, r.status || 400);
-      return json({ ok: true, expiresIn: r.ttl });
+      if (!r.ok) return jsonAuth({ error: r.error }, r.status || 400);
+      return jsonAuth({ ok: true, expiresIn: r.ttl });
     }
 
     if (path === '/auth/email/verify' && method === 'POST') {
       const ip = auth.clientIp(request);
       if (await auth.tooManyAttempts(env, ip)) {
-        return json({ error: 'Too many attempts. Try again in a few minutes.' }, 429);
+        return jsonAuth({ error: 'Too many attempts. Try again in a few minutes.' }, 429);
       }
 
       const body = await readJson(request);
@@ -429,7 +432,7 @@ export async function onRequest(ctx) {
       const r = await verifyOtp(env, email, String(body.code || ''), ip);
       if (!r.ok) {
         await auth.noteAttempt(env, ip, false);
-        return json({ error: r.error }, 401);
+        return jsonAuth({ error: r.error }, 401);
       }
       await auth.noteAttempt(env, ip, true);
 
@@ -439,7 +442,7 @@ export async function onRequest(ctx) {
       if (!row) {
         const username = await uniqueUsername(env, email);
         const id = await createUser(env, username, username.toLowerCase(), '', email);
-        if (!id) return json({ error: 'Could not create the account.' }, 500);
+        if (!id) return jsonAuth({ error: 'Could not create the account.' }, 500);
         row = await findUserByEmail(env, email);
         created = true;
       }
@@ -448,17 +451,14 @@ export async function onRequest(ctx) {
       const player = await loadPlayer(ctx, env, row.id);
       const snap = await decorate(ctx, env, player.snapshot());
 
-      return json(
+      return jsonAuth(
         {
           user: { id: Number(row.id), username: row.username, email: row.email_lc || null },
           created, state: snap,
           ...(body.token === true ? { token } : {}),
         },
         200,
-        {
-          'set-cookie': auth.sessionCookie(token, auth.isSecure(request)),
-          ...(body.token === true ? CORS_H : {}),
-        },
+        { 'set-cookie': auth.sessionCookie(token, auth.isSecure(request)) },
       );
     }
 
@@ -487,7 +487,7 @@ export async function onRequest(ctx) {
       const ip = auth.clientIp(request);
       const decision = await gateDecision(env, ip);
       const required = decision === 'challenge' && !(await humanPass(env, request, ip));
-      return json({ required });
+      return json({ required }, 200, CORS_H);
     }
 
     if (path === '/captcha' && method === 'GET') {

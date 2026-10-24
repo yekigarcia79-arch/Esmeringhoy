@@ -109,6 +109,25 @@ const run = async () => {
   r = await post('/api/auth/login', { username, password: 'test password 123', token: true }, { headers: { origin: 'https://portal.example' } });
   check('cross-origin login (portal) allowed', r.status === 200 && r.headers.get('access-control-allow-origin') === '*');
 
+  // Failures have to be readable too. The portal shows the reply, so a missing
+  // header here reaches the user as "Cannot reach the API" — indistinguishable
+  // from a dead server, and it hid a wrong password, a rate limit and a broken
+  // mail provider behind one misleading message.
+  r = await post('/api/auth/login', { username, password: 'wrong password' }, { headers: { origin: 'https://portal.example' } });
+  check('login failure carries CORS', r.status === 401 && r.headers.get('access-control-allow-origin') === '*', `status ${r.status}`);
+
+  r = await post('/api/auth/email/start', { email: 'not-an-address' }, { headers: { origin: 'https://portal.example' } });
+  check('code-send failure carries CORS', r.status === 400 && r.headers.get('access-control-allow-origin') === '*', `status ${r.status}`);
+
+  r = await post('/api/auth/email/verify', { email: 'nobody@example.com', code: '000000' }, { headers: { origin: 'https://portal.example' } });
+  check('code-verify failure carries CORS', r.status === 401 && r.headers.get('access-control-allow-origin') === '*', `status ${r.status}`);
+
+  r = await post('/api/auth/register', { username: 'x', password: 'longenough' }, { headers: { origin: 'https://portal.example' } });
+  check('register failure carries CORS', r.status === 400 && r.headers.get('access-control-allow-origin') === '*', `status ${r.status}`);
+
+  r = await fetch(`${BASE}/api/gate`, { headers: { origin: 'https://portal.example' } });
+  check('/api/gate carries CORS', r.status === 200 && r.headers.get('access-control-allow-origin') === '*', `status ${r.status}`);
+
   r = await fetch(`${BASE}/api/v1/search?q=x`, { method: 'OPTIONS' });
   check('OPTIONS preflight answered', r.status === 204 && /authorization/.test(r.headers.get('access-control-allow-headers') || ''));
 
