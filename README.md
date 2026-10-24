@@ -338,8 +338,8 @@ endpoints themselves — the site's own `Origin` check is untouched.
 
 ### The portal
 
-`portal/` is a second, static website — no build, no dependencies — deployed as
-its own Pages project. Two pages, one job each:
+`portal/` is a second, static site in the same repo — no build, no
+dependencies. Two pages, one job each:
 
 - **`/` — keys.** Sign in (password or email code), generate keys (shown once,
   with a copy button), revoke them. Nothing else on the page.
@@ -348,16 +348,25 @@ its own Pages project. Two pages, one job each:
   searches, plays and streams with a pasted key — or the one you just
   generated, carried over in the same tab.
 
+**Both sites deploy from the repo.** Two Pages projects are connected to the
+same GitHub repo:
+
+| Project | Builds | URL |
+|---|---|---|
+| `test-esmeringhoy` | `public/` + `functions/` (wrangler.toml) | the player + API |
+| `test-esmeringhoy-portal` | `portal/` only (root dir `portal`) | the key portal + `/docs` |
+
+A push to `main` redeploys both. The portal project's build command runs
+`scripts/gen-portal-config.mjs`, which writes `portal/config.js` (gitignored)
+with `window.ESM_API_BASE` pointing at the player — that is how a deployed
+portal knows where the API lives without any visitor configuration. Override
+the baked URL with `ESM_API_BASE=…` if the player moves. For a portal-only
+ship without a push: `npm run deploy:portal` (same thing, direct upload).
+
 ```bash
 npm run portal         # local: http://127.0.0.1:8789 (talks to :8788)
-npm run deploy:portal  # bakes the API base into config.js, then deploys
+npm run deploy:portal  # manual portal deploy (or just push to main)
 ```
-
-The portal is its own Pages project, so it cannot same-origin the API —
-`scripts/deploy-portal.mjs` writes `portal/config.js` (gitignored) with
-`window.ESM_API_BASE` before uploading, and every visitor's portal knows where
-the API lives without configuring anything. Override with `ESM_API_BASE=…` if
-the main app is not at `esmeringhoy.pages.dev`.
 
 The API base it talks to is the field in its top bar (persisted per browser;
 `?api=https://…` presets it). Point it at wherever the main app runs.
