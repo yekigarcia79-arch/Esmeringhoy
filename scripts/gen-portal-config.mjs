@@ -12,7 +12,7 @@
 
 import fs from 'node:fs';
 
-const API_BASE = (process.env.ESM_API_BASE || 'https://test-esmeringhoy.pages.dev').replace(/\/+$/, '');
+const API_BASE = (process.env.ESM_API_BASE || 'https://esmeringhoy.pages.dev').replace(/\/+$/, '');
 
 fs.writeFileSync(
   new URL('../portal/config.js', import.meta.url),

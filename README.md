@@ -348,24 +348,23 @@ dependencies. Two pages, one job each:
   searches, plays and streams with a pasted key — or the one you just
   generated, carried over in the same tab.
 
-**Both sites deploy from the repo.** Two Pages projects are connected to the
-same GitHub repo:
+**Two Pages projects, one repo** — the code lives in the `Esmeringhoy` GitHub
+repo, and both sites are deployed from this folder:
 
-| Project | Builds | URL |
+| Site | Deploys with | URL |
 |---|---|---|
-| `test-esmeringhoy` | `public/` + `functions/` (wrangler.toml) | the player + API |
-| `test-esmeringhoy-portal` | `portal/` only (root dir `portal`) | the key portal + `/docs` |
+| player + API | `npm run deploy` | `esmeringhoy.pages.dev` |
+| key portal + `/docs` | `npm run deploy:portal` | `esmeringhoy-portal.pages.dev` |
 
-A push to `main` redeploys both. The portal project's build command runs
-`scripts/gen-portal-config.mjs`, which writes `portal/config.js` (gitignored)
-with `window.ESM_API_BASE` pointing at the player — that is how a deployed
-portal knows where the API lives without any visitor configuration. Override
-the baked URL with `ESM_API_BASE=…` if the player moves. For a portal-only
-ship without a push: `npm run deploy:portal` (same thing, direct upload).
+The portal project's build command runs `scripts/gen-portal-config.mjs`, which
+writes `portal/config.js` (gitignored) with `window.ESM_API_BASE` pointing at
+the player — that is how a deployed portal knows where the API lives without
+any visitor configuration. Override the baked URL with `ESM_API_BASE=…` if the
+player moves.
 
 ```bash
 npm run portal         # local: http://127.0.0.1:8789 (talks to :8788)
-npm run deploy:portal  # manual portal deploy (or just push to main)
+npm run deploy:portal  # manual portal deploy
 ```
 
 The API base it talks to is the field in its top bar (persisted per browser;
