@@ -348,23 +348,23 @@ dependencies. Two pages, one job each:
   searches, plays and streams with a pasted key — or the one you just
   generated, carried over in the same tab.
 
-**Two Pages projects, one repo** — the code lives in the `Esmeringhoy` GitHub
-repo, and both sites are deployed from this folder:
+**Push to deploy.** Both Pages projects are connected to the `Esmeringhoy`
+GitHub repo — a push to `main` rebuilds both sites automatically:
 
-| Site | Deploys with | URL |
+| Site | Builds | URL |
 |---|---|---|
-| player + API | `npm run deploy` | `esmeringhoy.pages.dev` |
-| key portal + `/docs` | `npm run deploy:portal` | `esmeringhoy-portal.pages.dev` |
+| player + API | `public/` + `functions/` via `wrangler.toml` (D1 bound) | `esmeringhoy.pages.dev` |
+| key portal + `/docs` | `portal/` only (root dir `portal`) | `esmeringhoy-portal.pages.dev` |
 
 The portal project's build command runs `scripts/gen-portal-config.mjs`, which
 writes `portal/config.js` (gitignored) with `window.ESM_API_BASE` pointing at
 the player — that is how a deployed portal knows where the API lives without
 any visitor configuration. Override the baked URL with `ESM_API_BASE=…` if the
-player moves.
+player moves. `npm run deploy` / `npm run deploy:portal` still work as manual
+direct-upload fallbacks.
 
 ```bash
 npm run portal         # local: http://127.0.0.1:8789 (talks to :8788)
-npm run deploy:portal  # manual portal deploy
 ```
 
 The API base it talks to is the field in its top bar (persisted per browser;
