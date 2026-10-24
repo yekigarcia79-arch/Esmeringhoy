@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Esmeringhoy — API docs</title>
+<meta name="description" content="Play a track from Esmeringhoy in your own app: search, start a track, stream the audio.">
+<meta name="theme-color" content="#000000">
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/portal.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%23000'/><text x='16' y='23' font-family='Georgia,serif' font-size='19' fill='%23fff' text-anchor='middle'>E</text></svg>">
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">
+    <span class="brand-mark">Esmeringhoy</span>
+    <span class="brand-sub">developers</span>
+  </div>
+
+  <nav class="nav" aria-label="Pages">
+    <a class="nav-link" href="/">Keys</a>
+    <a class="nav-link on" href="/docs" aria-current="page">API docs</a>
+  </nav>
+
+  <div class="apibase" id="apiBaseWrap">
+    <label for="apiBase">API base</label>
+    <input id="apiBase" type="url" spellcheck="false" placeholder="https://your-esmeringhoy.pages.dev" aria-describedby="apiBaseHint">
+    <span class="apibase-hint" id="apiBaseHint">Where the main Esmeringhoy app runs. Saved in this browser.</span>
+  </div>
+</header>
+
+<main class="wrap wrap-docs">
+
+  <section class="hero">
+    <p class="eyebrow">Developer API</p>
+    <h1>Play a track in three calls</h1>
+    <p class="lead">
+      Every request carries your key as a header:
+      <code>Authorization: Bearer esm_…</code>
+      A key acts as the account that made it — plays land on that account's queue, history and taste.
+      Need a key? <a class="inline-link" href="/">Generate one on the portal</a>.
+    </p>
+    <p class="hero-meta">Keys are limited to 60 requests per minute · CORS is open for token-authenticated calls</p>
+  </section>
+
+  <section class="card">
+    <div class="doc">
+      <h3>1 · Find a track</h3>
+      <pre><code>curl "<span class="var" data-base>…</span>/api/v1/search?q=daft+punk" \
+  -H "Authorization: Bearer esm_…"</code></pre>
+      <p class="doc-note">Returns <code>{ "tracks": [ … ] }</code> — pick one and keep its <code>videoId</code>, <code>title</code>, <code>artist</code>.</p>
+    </div>
+
+    <div class="doc">
+      <h3>2 · Start it</h3>
+      <pre><code>curl -X POST "<span class="var" data-base>…</span>/api/v1/play" \
+  -H "Authorization: Bearer esm_…" \
+  -H "content-type: application/json" \
+  -d '{"q":"get lucky"}'</code></pre>
+      <p class="doc-note">Accepts <code>{ "track": … }</code> from step 1, <code>{ "videoId": "…" }</code>, or <code>{ "q": "song name" }</code> to search-and-play in one call.</p>
+    </div>
+
+    <div class="doc">
+      <h3>3 · Get the audio</h3>
+      <pre><code>curl -X POST "<span class="var" data-base>…</span>/api/v1/stream-url/VIDEO_ID" \
+  -H "Authorization: Bearer esm_…"
+# → {"url":"/api/v1/stream/VIDEO_ID?st=…","expiresInSeconds":300}
+
+curl "<span class="var" data-base>…</span>/api/v1/stream/VIDEO_ID?st=…" \
+  -H "Range: bytes=0-65535"          # → 206 audio/webm</code></pre>
+      <p class="doc-note">Browsers cannot attach headers to <code>&lt;audio src&gt;</code>, so exchange the key for a short-lived signed URL first. Works with plain <code>Range</code> requests for server-side clients.</p>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <p class="eyebrow">Reference</p>
+      <h2>Endpoints</h2>
+    </div>
+    <table class="endpoints">
+      <thead><tr><th>Method</th><th>Path</th><th>Purpose</th></tr></thead>
+      <tbody>
+        <tr><td><code>GET</code></td><td><code>/api/v1/search?q=</code></td><td>song search</td></tr>
+        <tr><td><code>POST</code></td><td><code>/api/v1/play</code></td><td>start a track on the key's account</td></tr>
+        <tr><td><code>GET</code></td><td><code>/api/v1/state</code></td><td>player snapshot (queue, current, …)</td></tr>
+        <tr><td><code>POST</code></td><td><code>/api/v1/stream-url/:id</code></td><td>5-minute signed stream URL</td></tr>
+        <tr><td><code>GET</code></td><td><code>/api/v1/stream/:id?st=</code></td><td>ranged audio relay (206)</td></tr>
+        <tr><td><code>POST</code></td><td><code>/api/keys</code></td><td>generate a key <span class="dim">(session)</span></td></tr>
+        <tr><td><code>GET</code></td><td><code>/api/keys</code></td><td>list keys <span class="dim">(session)</span></td></tr>
+        <tr><td><code>DELETE</code></td><td><code>/api/keys/:id</code></td><td>revoke <span class="dim">(session)</span></td></tr>
+      </tbody>
+    </table>
+    <p class="card-note">Advanced: a key also opens the player's full command surface — <code>POST /api/cmd</code> with the same header does everything the website can: queues, playlists, shuffle, repeat, the lot.</p>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <p class="eyebrow">Good to know</p>
+      <h2>Rules of the road</h2>
+    </div>
+    <ul class="rules">
+      <li><strong>Signed stream URLs</strong> live 5 minutes and are bound to one video — they are the credential on the stream endpoint, which is why a browser can use them without headers.</li>
+      <li><strong>Rate limit:</strong> 60 requests per minute per key. Bursts get <code>429</code>; steady integrations never see it.</li>
+      <li><strong>CORS:</strong> <code>/api/v1/*</code>, <code>/api/keys*</code> and <code>/api/auth/*</code> answer cross-origin with <code>Access-Control-Allow-Origin: *</code> — no credentials, so cookie sessions are never usable from another origin.</li>
+      <li><strong>Keys are account-shaped.</strong> What a key plays becomes that account's history and taste profile. Make a separate account per integration if you want them separated.</li>
+      <li><strong>Audio is relayed per request</strong> and never cached or redistributed upstream.</li>
+    </ul>
+  </section>
+
+  <section class="card" id="playCard">
+    <div class="card-head">
+      <p class="eyebrow">Try it</p>
+      <h2>Playground</h2>
+    </div>
+
+    <div class="pg-key">
+      <label for="pgKey">API key</label>
+      <input id="pgKey" type="password" spellcheck="false" placeholder="esm_…">
+      <em class="hint">A key you just generated on the portal is filled in automatically — this tab only.</em>
+    </div>
+
+    <form class="pg-search" id="pgForm">
+      <input id="pgQ" placeholder="Search a song…" aria-label="Search a song">
+      <button class="btn" type="submit">Search</button>
+    </form>
+
+    <ul class="pg-results" id="pgResults"></ul>
+
+    <div class="pg-now" id="pgNow" hidden>
+      <div class="pg-now-text">
+        <strong id="pgTitle"></strong>
+        <span id="pgArtist"></span>
+      </div>
+      <audio id="pgAudio" controls preload="none"></audio>
+      <div class="pg-url">
+        <span>Signed URL (5 min)</span>
+        <input id="pgUrl" readonly>
+        <button class="btn sm" id="pgCopy" type="button">Copy</button>
+      </div>
+    </div>
+    <p class="form-error" id="pgErr" role="alert"></p>
+  </section>
+
+</main>
+
+<footer class="foot">
+  <span>Keys are hashed at rest and shown once. Audio is relayed per request and never cached upstream.</span>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script type="module" src="/js/docs.js"></script>
+</body>
+</html>

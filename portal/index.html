@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Esmeringhoy — developer portal</title>
+<meta name="description" content="Generate an API key and play tracks from Esmeringhoy in your own app.">
+<meta name="theme-color" content="#000000">
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/portal.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%23000'/><text x='16' y='23' font-family='Georgia,serif' font-size='19' fill='%23fff' text-anchor='middle'>E</text></svg>">
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">
+    <span class="brand-mark">Esmeringhoy</span>
+    <span class="brand-sub">developers</span>
+  </div>
+
+  <nav class="nav" aria-label="Pages">
+    <a class="nav-link on" href="/" aria-current="page">Keys</a>
+    <a class="nav-link" href="/docs">API docs</a>
+  </nav>
+
+  <div class="apibase" id="apiBaseWrap">
+    <label for="apiBase">API base</label>
+    <input id="apiBase" type="url" spellcheck="false" placeholder="https://your-esmeringhoy.pages.dev" aria-describedby="apiBaseHint">
+    <span class="apibase-hint" id="apiBaseHint">Where the main Esmeringhoy app runs. Saved in this browser.</span>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <div class="card" id="authCard">
+    <div class="card-head">
+      <p class="eyebrow">Step 1</p>
+      <h2>Sign in</h2>
+    </div>
+
+    <div class="tabs" role="tablist" aria-label="Account">
+      <button class="tab on" data-mode="login" role="tab" aria-selected="true">Sign in</button>
+      <button class="tab" data-mode="register" role="tab" aria-selected="false">Create account</button>
+      <button class="tab" data-mode="code" role="tab" aria-selected="false">Email code</button>
+    </div>
+
+    <form id="authForm" novalidate>
+      <div class="field" id="fUser">
+        <label for="auUser">Username</label>
+        <input id="auUser" autocomplete="username" spellcheck="false" maxlength="24">
+      </div>
+      <div class="field" id="fPass">
+        <label for="auPass">Password</label>
+        <input id="auPass" type="password" autocomplete="current-password" maxlength="200">
+      </div>
+      <div class="field" id="fConfirm" hidden>
+        <label for="auPass2">Confirm password</label>
+        <input id="auPass2" type="password" autocomplete="new-password" maxlength="200">
+      </div>
+      <div class="field" id="fEmail" hidden>
+        <label for="auEmail">Email</label>
+        <input id="auEmail" type="email" autocomplete="email" spellcheck="false" maxlength="254">
+        <em class="hint" id="hEmail">Needed for the email-code tab.</em>
+      </div>
+      <div class="field" id="fCode" hidden>
+        <label for="auCode">6-digit code</label>
+        <input id="auCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" spellcheck="false">
+        <em class="hint" id="hCode">It expires in 10 minutes.</em>
+      </div>
+      <p class="form-error" id="authErr" role="alert"></p>
+      <button class="btn primary wide" id="authGo" type="submit"><span id="authGoLabel">Sign in</span></button>
+    </form>
+    <p class="card-note">This is the same account system as the player. Keys act as the account that made them.</p>
+  </div>
+
+  <div class="card" id="keysCard" hidden>
+    <div class="card-head row">
+      <div>
+        <p class="eyebrow">Step 2</p>
+        <h2>API keys</h2>
+      </div>
+      <span class="who" id="who"></span>
+      <button class="link" id="signOut">Sign out</button>
+    </div>
+
+    <form class="newkey" id="newKeyForm">
+      <input id="newKeyName" placeholder="Key name — e.g. my-webapp" maxlength="60" aria-label="Key name">
+      <button class="btn" id="newKeyGo" type="submit">Generate key</button>
+    </form>
+
+    <ul class="keylist" id="keyList"></ul>
+    <p class="card-note">Stored as a SHA-256 hash — if you lose one, revoke it and generate another. Max 10 active keys. How to use a key: <a class="inline-link" href="/docs">read the API docs</a>.</p>
+  </div>
+
+</main>
+
+<footer class="foot">
+  <span>Keys are hashed at rest and shown once. Audio is relayed per request and never cached upstream.</span>
+</footer>
+
+<!-- reveal-once overlay -->
+<div class="reveal" id="reveal" hidden>
+  <div class="reveal-card" role="dialog" aria-modal="true" aria-labelledby="revealTitle">
+    <p class="eyebrow">Copy it now</p>
+    <h2 id="revealTitle">This is the only time the key is shown</h2>
+    <div class="reveal-key"><code id="revealKey"></code></div>
+    <div class="reveal-actions">
+      <button class="btn ghost" id="revealTry">Try it →</button>
+      <button class="btn primary" id="revealCopy">Copy</button>
+      <button class="btn ghost" id="revealDone">I saved it</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script type="module" src="/js/portal.js"></script>
+</body>
+</html>

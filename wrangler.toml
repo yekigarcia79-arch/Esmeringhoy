@@ -1,0 +1,22 @@
+name = "esmeringhoy"
+pages_build_output_dir = "public"
+compatibility_date = "2026-10-01"
+
+# Pages projects do not accept account_id in this file. For a token-based
+# deploy, pass it in the environment instead:
+#   CLOUDFLARE_ACCOUNT_ID=cf98c01f68b846049811979f70b7cb74 npm run deploy
+# `wrangler login` does not need it at all.
+
+# D1 is bound directly, so the deployed app holds no API token at all.
+[[d1_databases]]
+binding = "DB"
+database_name = "esmeringhoy"
+database_id = "6089c0f7-7ea7-4ae2-849c-c8dbe1c0367b"
+
+[vars]
+# PBKDF2-SHA256 work factor. 50,000 is what fits inside the Workers *free*
+# plan's hard 10 ms CPU limit (measured 7.3 ms). On Workers Paid, set this to
+# 600000 — the OWASP figure — which measures 81 ms against a 30 s budget.
+# Existing passwords keep working either way: the count is stored in the hash,
+# and a login rehashes to the current setting.
+AUTH_ITERATIONS = "50000"

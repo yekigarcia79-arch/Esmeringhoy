@@ -1,0 +1,28 @@
+# Secrets — never commit.
+.env
+.env.local
+.env.*.local
+
+# Local D1 + dev state written by wrangler pages dev
+.wrangler/
+
+# Build / test artefacts
+node_modules/
+.shots/
+*.log
+
+# Scratch SQL the test suites write. They clean up after themselves, but a
+# cancelled run can leave one behind — and one did get committed once.
+.otp-*.sql
+.free.sql
+.clean.sql
+
+# Agent scratch space — not part of the product
+.workbuddy-ai/
+
+# Local Worker secrets (wrangler pages dev). Never commit.
+.dev.vars
+.dev.vars.*
+# …but the template that says where they go does belong in the repo. Negation
+# has to come after the pattern it undoes.
+!.dev.vars.example

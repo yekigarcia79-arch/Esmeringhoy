@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en" class="booting">
+<head>
+<meta charset="utf-8">
+<script>
+  // boot() removes this once it has something real to show. If the script never
+  // runs - failed load, syntax error, old cached bundle - the page would stay
+  // black forever, so drop it anyway after a few seconds.
+  setTimeout(function () { document.documentElement.classList.remove('booting'); }, 4000);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Esmeringhoy — music</title>
+<meta name="description" content="A monochrome music player.">
+<meta name="theme-color" content="#000000">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/styles.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%23000'/><text x='16' y='23' font-family='Georgia,serif' font-size='19' fill='%23fff' text-anchor='middle'>E</text></svg>">
+</head>
+<body>
+
+<!-- Two layers so a track change cross-fades instead of snapping. The colour
+     here comes from the album art, blurred past recognition: it is the
+     artwork's colour, not a palette. -->
+<div class="ambient" id="ambientA" aria-hidden="true"></div>
+<div class="ambient" id="ambientB" aria-hidden="true"></div>
+
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></symbol>
+    <symbol id="i-mix" viewBox="0 0 24 24"><path d="M4 7h10M4 12h16M4 17h7"/><circle cx="17.5" cy="7" r="2"/><circle cx="14" cy="17" r="2"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M4 6.5h11M4 12h11M4 17.5h7"/><path d="M18 9v9.5"/><circle cx="18" cy="7" r="1.6"/></symbol>
+    <symbol id="i-queue" viewBox="0 0 24 24"><path d="M4 6.5h10M4 12h10M4 17.5h6"/><path d="M17.5 12.5v7M14 16h7"/></symbol>
+    <symbol id="i-lyrics" viewBox="0 0 24 24"><path d="M5 5h14M5 9.5h9M5 14h14M5 18.5h7"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.2 19 12 8 18.8z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14" stroke-width="2.4"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M6 5.5 15.5 12 6 18.5z" fill="currentColor" stroke="none"/><path d="M18.5 5.5v13"/></symbol>
+    <symbol id="i-prev" viewBox="0 0 24 24"><path d="M18 5.5 8.5 12 18 18.5z" fill="currentColor" stroke="none"/><path d="M5.5 5.5v13"/></symbol>
+    <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M3.5 7h3.2l3.1 4.2M3.5 17h3.2l9.4-10h4.4"/><path d="M17.5 4.2 20.5 7l-3 2.8M17.5 14.2 20.5 17l-3 2.8"/><path d="M14.5 14.5 16 16.3"/></symbol>
+    <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M6 8.5h10a3 3 0 0 1 3 3v.5"/><path d="M18 15.5H8a3 3 0 0 1-3-3V12"/><path d="M8.2 5.6 5.8 8.5l2.4 2.9M15.8 12.6l2.4 2.9-2.4 2.9"/></symbol>
+    <symbol id="i-volume" viewBox="0 0 24 24"><path d="M4 9.5h3.2L12 5.5v13L7.2 14.5H4z"/><path d="M15.5 9a4 4 0 0 1 0 6"/><path d="M18 6.5a7.5 7.5 0 0 1 0 11"/></symbol>
+    <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.5h3.2L12 5.5v13L7.2 14.5H4z"/><path d="m16 9.5 5 5M21 9.5l-5 5"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.2 12S5.8 5.6 12 5.6 21.8 12 21.8 12 18.2 18.4 12 18.4 2.2 12 2.2 12z"/><circle cx="12" cy="12" r="2.7"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M2.2 12S5.8 5.6 12 5.6 21.8 12 21.8 12 18.2 18.4 12 18.4 2.2 12 2.2 12z"/><circle cx="12" cy="12" r="2.7"/><path d="m4 20 16-16"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5.5v13M5.5 12h13"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="m6.5 14 5.5-5.5L17.5 14"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6.5 10 5.5 5.5L17.5 10"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.8h5V7M6.5 7l.9 12.2a1 1 0 0 0 1 .8h7.2a1 1 0 0 0 1-.8L17.5 7"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 1.8"/></symbol>
+  </defs>
+</svg>
+
+<div class="app">
+
+  <header class="topbar">
+    <a class="brand" href="#" data-nav="home" aria-label="Esmeringhoy home">
+      <span class="brand-mark">Esmeringhoy</span>
+      <span class="brand-sub">music</span>
+    </a>
+
+    <form class="search" id="searchForm" role="search">
+      <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
+      <input id="q" type="search" placeholder="Search songs, artists, albums" autocomplete="off" spellcheck="false" aria-label="Search music">
+      <kbd class="hint">/</kbd>
+    </form>
+
+    <div class="topbar-right">
+      <span class="status" id="status" role="status" aria-live="polite">Ready</span>
+      <div class="user" id="userWrap">
+        <button class="user-btn" id="userBtn" aria-haspopup="true" aria-expanded="false">
+          <span class="user-dot" aria-hidden="true"></span>
+          <span id="userName">—</span>
+        </button>
+        <div class="user-menu" id="userMenu" role="menu">
+          <button class="user-menu-item" id="accountBtn" role="menuitem">Account</button>
+          <button class="user-menu-item" id="logoutBtn" role="menuitem">Log out</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="body">
+    <aside class="side">
+      <nav class="nav" aria-label="Sections">
+        <button class="nav-item" data-nav="home" aria-label="Home"><svg class="ic"><use href="#i-home"/></svg><span>Home</span></button>
+        <button class="nav-item" data-nav="mix" aria-label="Your mix"><svg class="ic"><use href="#i-mix"/></svg><span>Your mix</span></button>
+        <button class="nav-item" data-nav="playlists" aria-label="Playlists"><svg class="ic"><use href="#i-list"/></svg><span>Playlists</span><em class="badge" id="badgePl"></em></button>
+        <button class="nav-item" data-nav="queue" aria-label="Queue"><svg class="ic"><use href="#i-queue"/></svg><span>Queue</span><em class="badge" id="badgeQ"></em></button>
+        <button class="nav-item" data-nav="lyrics" aria-label="Lyrics"><svg class="ic"><use href="#i-lyrics"/></svg><span>Lyrics</span><em class="badge" id="badgeL"></em></button>
+      </nav>
+
+      <div class="mixcard" id="mixcard">
+        <div class="mixcard-top"><span class="dot"></span><span>Your mix</span></div>
+        <div class="mixcard-count" id="mixCount">— tracks</div>
+        <button class="btn sm" id="openMix">Open mix</button>
+      </div>
+
+      <div class="side-foot">
+        <div class="region" id="region">Worldwide</div>
+        <button class="link" id="changeArtists">Change artists</button>
+      </div>
+    </aside>
+
+    <main class="content" id="content" tabindex="-1">
+      <div class="view" id="view"></div>
+    </main>
+  </div>
+
+  <footer class="player" aria-label="Player">
+    <div class="np">
+      <button class="np-art" id="npArt" aria-label="Open now playing">
+        <img id="npImg" alt="" width="52" height="52">
+        <span class="np-ring" aria-hidden="true"></span>
+      </button>
+      <div class="np-text">
+        <div class="np-title" id="npTitle">Nothing playing</div>
+        <div class="np-sub" id="npSub">Pick a track to begin</div>
+      </div>
+      <button class="icon-btn add-btn" id="npAdd" title="Add to playlist" aria-label="Add to playlist">
+        <svg class="ic"><use href="#i-plus"/></svg>
+      </button>
+    </div>
+
+    <div class="transport">
+      <div class="t-buttons">
+        <button class="icon-btn" id="btnShuffle" title="Shuffle" aria-label="Shuffle" aria-pressed="false">
+          <svg class="ic"><use href="#i-shuffle"/></svg>
+        </button>
+        <button class="icon-btn" id="btnPrev" title="Previous" aria-label="Previous">
+          <svg class="ic"><use href="#i-prev"/></svg>
+        </button>
+        <button class="play-btn" id="btnPlay" title="Play" aria-label="Play">
+          <svg class="ic play-ic"><use href="#i-play"/></svg>
+          <svg class="ic pause-ic"><use href="#i-pause"/></svg>
+        </button>
+        <button class="icon-btn" id="btnNext" title="Next" aria-label="Next">
+          <svg class="ic"><use href="#i-next"/></svg>
+        </button>
+        <button class="icon-btn" id="btnRepeat" title="Repeat off" aria-label="Repeat" aria-pressed="false">
+          <svg class="ic"><use href="#i-repeat"/></svg>
+          <em class="one">1</em>
+        </button>
+      </div>
+      <div class="t-seek">
+        <span class="time" id="tCur">0:00</span>
+        <input type="range" id="seek" min="0" max="100" value="0" step="1" aria-label="Seek">
+        <span class="time" id="tDur">--:--</span>
+      </div>
+    </div>
+
+    <div class="vol">
+      <button class="icon-btn" id="btnMute" title="Mute" aria-label="Mute">
+        <svg class="ic"><use href="#i-volume"/></svg>
+      </button>
+      <input type="range" id="volume" min="0" max="100" value="70" step="1" aria-label="Volume">
+      <span class="vol-num" id="volNum">70</span>
+    </div>
+  </footer>
+</div>
+
+<div class="captcha" id="captcha" hidden>
+  <div class="cap-card">
+    <p class="eyebrow">Before you continue</p>
+    <h2 class="cap-title">Slide the tile into the gap</h2>
+    <div class="cap-stage" id="capStage">
+      <img class="cap-bg" id="capBg" alt="">
+      <img class="cap-piece" id="capPiece" alt="" tabindex="0" role="slider"
+           aria-label="Puzzle piece. Drag it, or move it with the arrow keys and press Enter."
+           aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+    </div>
+    <p class="cap-hint" id="capHint">Drag the tile into the hole. Arrow keys work too.</p>
+  </div>
+</div>
+
+<div class="auth" id="auth" hidden>
+  <div class="auth-split">
+    <section class="auth-brand">
+      <p class="eyebrow">Music</p>
+      <h1>Esmeringhoy</h1>
+      <p class="auth-tag">A player with no colour of its own. Every account keeps its own queue, playlists and mix.</p>
+      <ul class="auth-points">
+        <li><span>01</span>Mixes interleaved from your artists</li>
+        <li><span>02</span>Synced lyrics, six sources deep</li>
+        <li><span>03</span>Playlists saved to your account</li>
+      </ul>
+    </section>
+
+    <section class="auth-panel">
+      <div class="auth-tabs" role="tablist" aria-label="Account">
+        <button class="tab on" data-auth="login" role="tab" aria-selected="true">Sign in</button>
+        <button class="tab" data-auth="register" role="tab" aria-selected="false">Create account</button>
+        <button class="tab" data-auth="code" role="tab" aria-selected="false">Email code</button>
+      </div>
+
+      <form id="authForm" novalidate>
+        <div class="field" id="fieldUser">
+          <label for="authUser">Username</label>
+          <div class="field-row">
+            <input id="authUser" name="username" autocomplete="username" spellcheck="false" maxlength="24" required>
+          </div>
+          <em class="field-hint" id="hintUser">3–24 chars · letters, numbers, . - _ · no spaces</em>
+        </div>
+
+        <div class="field" id="fieldPass">
+          <label for="authPass">Password</label>
+          <div class="field-row">
+            <input id="authPass" type="password" autocomplete="current-password" maxlength="200" required>
+            <button type="button" class="peek" id="peekPass" aria-label="Show password" aria-pressed="false">
+              <svg class="ic eye-show" aria-hidden="true"><use href="#i-eye"/></svg>
+              <svg class="ic eye-hide" aria-hidden="true"><use href="#i-eye-off"/></svg>
+            </button>
+          </div>
+          <em class="field-hint" id="hintPass">At least 8 characters</em>
+          <em class="field-hint caps" id="capsHint" hidden><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg> Caps Lock is on</em>
+        </div>
+
+        <div class="field" id="fieldEmail" hidden>
+          <label for="authEmail">Email</label>
+          <div class="field-row">
+            <input id="authEmail" type="email" autocomplete="email" spellcheck="false" maxlength="254">
+          </div>
+          <em class="field-hint" id="hintEmail">Optional. Lets you sign in with a code instead of a password.</em>
+        </div>
+
+        <div class="field" id="fieldCode" hidden>
+          <label for="authCode">6-digit code</label>
+          <div class="field-row">
+            <input id="authCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" spellcheck="false">
+          </div>
+          <div class="hint-row">
+            <em class="field-hint" id="hintCode">It expires in 10 minutes.</em>
+            <button type="button" class="link-btn" id="resendCode" hidden>Resend code</button>
+          </div>
+        </div>
+
+        <div class="field" id="authConfirmField" hidden>
+          <label for="authPass2">Confirm password</label>
+          <div class="field-row">
+            <input id="authPass2" type="password" autocomplete="new-password" maxlength="200">
+          </div>
+        </div>
+
+        <p class="auth-error" id="authError" role="alert"></p>
+
+        <button class="btn primary wide" id="authSubmit" type="submit">
+          <span class="btn-label">Sign in</span>
+          <span class="spinner" aria-hidden="true"></span>
+        </button>
+      </form>
+
+      <p class="auth-note" id="authNote">Accounts are stored in your own database. Nothing else leaves the machine.</p>
+    </section>
+  </div>
+</div>
+
+<div class="gate" id="gate" role="dialog" aria-modal="true" aria-labelledby="gateTitle" hidden>
+  <div class="gate-inner">
+    <header class="gate-head">
+      <p class="eyebrow">First run</p>
+      <h1 id="gateTitle">Pick your artists</h1>
+      <p class="gate-sub">Your mix is built from these — one search each, interleaved so no artist runs twice in a row. Pick a few, or skip and search for anything.</p>
+    </header>
+
+    <div class="gate-tabs" role="tablist" aria-label="Artist source">
+      <button class="tab on" data-tab="country" role="tab" aria-selected="true">Your country</button>
+      <button class="tab" data-tab="global" role="tab" aria-selected="false">Global</button>
+      <span class="tab-meta" id="gateMeta"></span>
+    </div>
+
+    <div class="gate-grid" id="gateGrid"></div>
+
+    <footer class="gate-foot">
+      <span class="gate-sum" id="gateSum">Nothing selected</span>
+      <div class="gate-actions">
+        <button class="btn ghost" id="gateSkip">Skip for now</button>
+        <button class="btn primary" id="gateBuild" disabled>Build my mix</button>
+      </div>
+    </footer>
+  </div>
+</div>
+
+<div class="modal" id="plModal" hidden>
+  <div class="modal-backdrop" id="plBackdrop"></div>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="plModalTitle">
+    <header class="sheet-head">
+      <div>
+        <p class="eyebrow">Add to</p>
+        <h2 id="plModalTitle">Playlist</h2>
+      </div>
+      <button class="icon-btn" id="plClose" aria-label="Close"><svg class="ic"><use href="#i-close"/></svg></button>
+    </header>
+    <div class="sheet-track" id="plTrack"></div>
+    <div class="sheet-list" id="plList"></div>
+    <div class="sheet-new">
+      <input id="plName" placeholder="New playlist name" maxlength="60" aria-label="New playlist name">
+      <button class="btn primary" id="plCreate">Create &amp; add</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="srcModal" hidden>
+  <div class="modal-backdrop" id="srcBackdrop"></div>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="srcModalTitle">
+    <header class="sheet-head">
+      <div>
+        <p class="eyebrow">Lyrics</p>
+        <h2 id="srcModalTitle">Sources</h2>
+      </div>
+      <button class="icon-btn" id="srcClose" aria-label="Close"><svg class="ic"><use href="#i-close"/></svg></button>
+    </header>
+    <p class="sheet-note">Tried from the top down. Turn off anything you do not want, and reorder to say which you trust first.</p>
+    <div class="sheet-list" id="srcList"></div>
+  </div>
+</div>
+
+<div class="modal" id="acctModal" hidden>
+  <div class="modal-backdrop" id="acctBackdrop"></div>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="acctTitle">
+    <header class="sheet-head">
+      <div>
+        <p class="eyebrow">Account</p>
+        <h2 id="acctTitle">Email</h2>
+      </div>
+      <button class="icon-btn" id="acctClose" aria-label="Close"><svg class="ic"><use href="#i-close"/></svg></button>
+    </header>
+    <p class="sheet-note" id="acctNote">Add an email so you can sign in with a 6-digit code instead of your password.</p>
+    <div class="field">
+      <label for="acctEmail">Email</label>
+      <div class="field-row">
+        <input id="acctEmail" type="email" autocomplete="email" spellcheck="false" maxlength="254">
+      </div>
+    </div>
+    <p class="auth-error" id="acctError" role="alert"></p>
+    <button class="btn primary wide" id="acctSave">Save email</button>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script type="module" src="/js/app.js"></script>
+</body>
+</html>

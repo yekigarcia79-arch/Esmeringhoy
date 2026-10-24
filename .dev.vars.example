@@ -1,0 +1,30 @@
+# Copy to .dev.vars (gitignored). `wrangler pages dev` reads it.
+# In production use: npx wrangler pages secret put <NAME>
+#
+# Pick ONE provider. Resend is checked first, so leave BREVO_API_KEY unset if
+# you are using Resend.
+
+# ---------------------------------------------------------------------------
+# Resend — needs a domain whose DNS you control. A FREE SUBDOMAIN IS ENOUGH.
+#
+#   freedns.afraid.org  -> a subdomain like yourname.mooo.com with full DNS
+#                          (A, MX, TXT). Free, no card, instant.
+#   Then resend.com/domains -> Add Domain -> it prints the records to create.
+#
+# DuckDNS is not enough: it only holds one TXT record and Resend needs several.
+# ---------------------------------------------------------------------------
+RESEND_API_KEY=
+# After the domain verifies: "Esmeringhoy <login@yourname.mooo.com>"
+MAIL_FROM=
+
+# ---------------------------------------------------------------------------
+# Brevo — needs NO domain at all.
+#
+#   brevo.com free plan (300/day). Senders & IP -> Senders -> add YOUR OWN email
+#   address, click the confirmation link, done. Codes then go to any recipient.
+#   API key: SMTP & API -> API Keys.
+#
+# If this is set and RESEND_API_KEY is empty, Brevo is used.
+# ---------------------------------------------------------------------------
+# BREVO_API_KEY=
+# MAIL_FROM must be the address you verified: "Esmeringhoy <you@gmail.com>"
