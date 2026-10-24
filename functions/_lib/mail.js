@@ -19,12 +19,14 @@ export function mailProvider(env) {
   return 'none';
 }
 
-// "Name <addr@host>" or a bare address.
+// "Name <addr@host>" or a bare address. Surrounding double quotes are stripped
+// first: `echo "…" | wrangler secret put` on Windows stores the quotes
+// literally, which used to make the whole quoted string parse as the address.
 function parseFrom(raw, fallbackName) {
-  const m = /^\s*(.*?)\s*<([^>]+)>\s*$/.exec(String(raw || ''));
+  const s = String(raw || '').replace(/^"(.*)"$/s, '$1').trim();
+  const m = /^\s*(.*?)\s*<([^>]+)>\s*$/.exec(s);
   if (m) return { name: m[1] || fallbackName, email: m[2].trim() };
-  const bare = String(raw || '').trim();
-  if (bare.includes('@')) return { name: fallbackName, email: bare };
+  if (s.includes('@')) return { name: fallbackName, email: s };
   return { name: fallbackName, email: '' };
 }
 
