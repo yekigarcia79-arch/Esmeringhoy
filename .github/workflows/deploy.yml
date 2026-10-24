@@ -1,0 +1,33 @@
+name: Deploy to Cloudflare Pages
+
+# Push-to-deploy that does not depend on Cloudflare's Git integration: this
+# workflow does what `npm run deploy` + `npm run deploy:portal` do, from CI.
+# Needs the repo secret CF_API_TOKEN (Cloudflare API token, Pages: Edit).
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Deploy main site (player + API)
+        run: npx wrangler@4 pages deploy public --project-name esmeringhoy --branch main --commit-dirty
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: cf98c01f68b846049811979f70b7cb74
+
+      - name: Deploy portal (bakes the API base, then uploads)
+        run: |
+          ESM_API_BASE=https://esmeringhoy.pages.dev node scripts/gen-portal-config.mjs
+          npx wrangler@4 pages deploy portal --project-name esmeringhoy-portal --branch main --commit-dirty
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: cf98c01f68b846049811979f70b7cb74
