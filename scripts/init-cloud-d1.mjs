@@ -1,11 +1,3 @@
-// Apply schema.sql to the REAL Cloudflare D1 over its REST API.
-// No wrangler, no local emulation.
-//
-// Reads schema.sql rather than keeping its own copy: the two drifted once, and
-// the copy that people actually run was the stale one.
-//
-//   CF_TOKEN=... node scripts/init-cloud-d1.mjs
-
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,8 +26,6 @@ async function q(sql, params = []) {
   return body.result?.[0]?.results ?? [];
 }
 
-// Strip line comments, then split. Safe here: the schema has no semicolons or
-// '--' inside string literals.
 function statements(file) {
   return fs
     .readFileSync(file, 'utf8')

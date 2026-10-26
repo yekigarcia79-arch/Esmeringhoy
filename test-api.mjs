@@ -1,10 +1,3 @@
-// Developer API: keys, bearer auth, /api/v1, CORS, signed stream URLs.
-//
-//   node test-api.mjs
-//
-// Runs against the dev server like the other suites. Does not need a browser:
-// the portal is static, and every behaviour it depends on is exercised here.
-
 const BASE = process.env.BASE || 'http://127.0.0.1:8788';
 
 async function post(path, body, opts = {}) {
@@ -35,7 +28,6 @@ const run = async () => {
   const me = await r.json();
   check('bearer session works on /auth/me', r.status === 200 && me.user?.username === username, me.user?.username);
 
-  // Without token:true the secret must not appear in the body.
   r = await post('/api/auth/login', { username, password: 'test password 123' });
   const plain = await r.json();
   check('plain login leaks no token', plain.token === undefined);
@@ -86,7 +78,6 @@ const run = async () => {
   check('signed stream: audio mime', /audio\//.test(r.headers.get('content-type') || ''));
   check('signed stream: CORS header', r.headers.get('access-control-allow-origin') === '*');
 
-  // A signed token for one video must not open another.
   r = await post(`/api/v1/stream-url/${track.videoId}`, {}, { headers: { authorization: `Bearer ${KEY}` } });
   const su2 = (await r.json()).url;
   const otherId = found.tracks[1]?.videoId || 'dQw4w9WgXcQ';
@@ -109,10 +100,6 @@ const run = async () => {
   r = await post('/api/auth/login', { username, password: 'test password 123', token: true }, { headers: { origin: 'https://portal.example' } });
   check('cross-origin login (portal) allowed', r.status === 200 && r.headers.get('access-control-allow-origin') === '*');
 
-  // Failures have to be readable too. The portal shows the reply, so a missing
-  // header here reaches the user as "Cannot reach the API" — indistinguishable
-  // from a dead server, and it hid a wrong password, a rate limit and a broken
-  // mail provider behind one misleading message.
   r = await post('/api/auth/login', { username, password: 'wrong password' }, { headers: { origin: 'https://portal.example' } });
   check('login failure carries CORS', r.status === 401 && r.headers.get('access-control-allow-origin') === '*', `status ${r.status}`);
 

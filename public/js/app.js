@@ -1,34 +1,18 @@
-// Esmeringhoy — browser client.
-//
-// The server owns the state machine (queue, playlist mode, next cascade,
-// shuffle/repeat, taste, mix). This file owns three things: the DOM, the
-// <audio> element, and the command channel. It never decides what plays next -
-// it reports that a track ended and renders whatever comes back.
-
 const $ = (sel, root = document) => root.querySelector(sel);
 
-// ---- state mirror ----------------------------------------------------------
-
 let S = null;
-let me = null;              // signed-in user, or null
-let pollTimer = null;       // state poll (Pages Functions cannot hold an SSE stream)
-let viewList = [];          // tracks currently rendered, by row index
-let viewCtx = {};           // extra data for the active view (playlist id, ...)
-let plDetail = null;        // full playlist being viewed
-let lastRev = -1;           // newest server revision applied
+let me = null;
+let pollTimer = null;
+let viewList = [];
+let viewCtx = {};
+let plDetail = null;
+let lastRev = -1;
 let lastViewSig = '';
 
-// 'open' | 'invite' | 'closed', as reported by /api/gate. Only 'invite' makes
-// the sign-up form ask for a code; showing the field otherwise was a dead
-// control that looked like it should have done something.
 let regMode = 'open';
 
-// The catalogue is fetched once and kept here rather than polled: the artist
-// list is ~40 KB and changes about once a week.
 let CAT = { country: [], global: [], trending: [], countryName: 'Worldwide', ready: false };
 let activeTab = 'country';
-
-// ---- tiny helpers ----------------------------------------------------------
 
 const esc = (s) =>
   String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -56,18 +40,13 @@ function letterTile(seed) {
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
-// Artists without YouTube artwork get one iTunes lookup each, served by
-// /api/thumb. Doing it per tile keeps the artist fetch down to two subrequests
-// and lets photos arrive progressively.
 const thumbUrl = (name) => `/api/thumb?name=${encodeURIComponent(name)}`;
 
-// Decorative artwork: every tile sits beside its own visible title.
 function art(url, seed, cls = '') {
   const src = url || letterTile(seed);
   return `<img class="${cls}" src="${esc(src)}" alt="" aria-hidden="true" loading="lazy" decoding="async" data-seed="${esc(seed || '')}">`;
 }
 
-// A dead thumbnail URL falls back to the letter tile instead of a broken icon.
 document.addEventListener(
   'error',
   (e) => {
@@ -81,8 +60,6 @@ document.addEventListener(
 
 const icon = (name, cls = '') => `<svg class="ic ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 
-// ---- transport to the server ----------------------------------------------
-
 let inflight = null;
 
 async function send(cmd, extra = {}, opts = {}) {
@@ -92,7 +69,6 @@ async function send(cmd, extra = {}, opts = {}) {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ cmd, ...extra }),
     });
-    // The session expired (or was revoked) while this tab sat open.
     if (res.status === 401) {
       signOutLocally();
       return null;
@@ -107,14 +83,9 @@ async function send(cmd, extra = {}, opts = {}) {
   }
 }
 
-// ---- audio engine ----------------------------------------------------------
-
 const audio = new Audio();
 audio.preload = 'auto';
 
-// Browsers only allow playback from a page that has been interacted with.
-// The play() that follows a command response is outside the gesture, so the
-// element is unlocked on the first pointer press instead.
 let unlocked = false;
 function unlockAudio() {
   if (unlocked) return;
@@ -134,9 +105,6 @@ function audioUrl(videoId) {
 
 let prefetched = '';
 
-// Warm the next track's signed URL while the current one plays. HEAD is enough:
-// the server resolves and caches, and no audio is transferred. Only fires for
-// the one track the server says is next, so it cannot thrash.
 function prefetchNext() {
   const id = S?.nextId;
   if (!id || id === prefetched || id === loadedId) return;
@@ -163,16 +131,11 @@ function syncAudio(s) {
   }
 
   if (s.transport === 'playing' || s.transport === 'loading') {
-    // Repeat-one (and resuming a finished track) replays the SAME videoId, so
-    // the source is not reloaded - the element is parked at the end and would
-    // fire "ended" again immediately. Rewind before starting.
     if (audio.ended || (audio.duration && audio.currentTime >= audio.duration - 0.25)) {
       audio.currentTime = 0;
     }
     if (audio.paused) {
       audio.play().catch(() => {
-        // Autoplay blocked (a restored session has no gesture yet). Report what
-        // is actually happening instead of leaving the UI claiming it plays.
         if (S && S.transport === 'playing') send('transport', { state: 'paused' }, { silent: true });
       });
     }
@@ -188,16 +151,12 @@ function syncAudio(s) {
 }
 
 function applyVolume(s) {
-  // Loudness normalisation can only attenuate here: the element's volume caps
-  // at 1.0, so a quiet master cannot be lifted without a Web Audio graph.
   const gain = Math.min(1, Number(s.gain) || 1);
   audio.volume = Math.max(0, Math.min(1, (s.volume / 100) * gain));
 }
 
 audio.addEventListener('playing', () => {
   document.body.classList.add('is-playing');
-  // Reflect it immediately rather than waiting for the next poll: the icon
-  // lagged behind the audio by up to 1.5 s otherwise.
   if (S && S.transport !== 'playing') {
     S.transport = 'playing';
     renderPlayer();
@@ -226,10 +185,6 @@ audio.addEventListener('error', () => {
   if (S) S.transport = 'idle';
 });
 
-// ---- ambient bloom ---------------------------------------------------------
-
-// The only colour on the page, and it is the artwork's own. Two layers so a
-// track change cross-fades instead of snapping.
 let ambientLayer = 0;
 let ambientId = null;
 
@@ -251,14 +206,9 @@ function clearAmbient() {
   $('#ambientB').classList.remove('on');
 }
 
-// ---- render ----------------------------------------------------------------
-
 function apply(snap) {
   if (!snap) return;
 
-  // A poll that started before a command can land after it and carry older
-  // state - which would reload the audio source and pause playback. Ignore
-  // anything older than what is already on screen.
   if (Number.isFinite(snap.rev)) {
     if (snap.rev < lastRev) return;
     lastRev = snap.rev;
@@ -272,8 +222,6 @@ function apply(snap) {
   renderView();
   renderPlayer();
 }
-
-
 
 function renderChrome() {
   $('#status').textContent = S.status || 'Ready';
@@ -298,8 +246,6 @@ function renderPlayer() {
 
   const img = $('#npImg');
   const src = has ? cur.thumb || letterTile(cur.title) : '';
-  // Removing the attribute rather than setting src="" - an empty src makes the
-  // browser re-request the page URL.
   if (src) {
     if (img.getAttribute('src') !== src) img.setAttribute('src', src);
   } else if (img.hasAttribute('src')) {
@@ -307,8 +253,6 @@ function renderPlayer() {
   }
   img.dataset.seed = has ? cur.title : '';
 
-  // The ambient wash follows the artwork. Keyed on the track, not the URL, so a
-  // poll that re-sends the same track does not restart the cross-fade.
   if (has && cur.thumb && cur.videoId !== ambientId) {
     ambientId = cur.videoId;
     setAmbient(cur.thumb);
@@ -321,9 +265,6 @@ function renderPlayer() {
 
   $('#npArt').classList.toggle('playing', S.transport === 'playing');
 
-  // The button shows what the user asked for. While the stream resolves
-  // (transport 'loading') the intent is already "playing", so leaving the play
-  // triangle up made it read as a dead button for a second or more.
   const playing = S.transport === 'playing';
   const wantsPlay = playing || S.transport === 'loading';
   const btn = $('#btnPlay');
@@ -356,8 +297,6 @@ function setFill(input, pct) {
   input.style.setProperty('--fill', `${Math.max(0, Math.min(100, pct || 0))}%`);
 }
 
-// Signature gates: rebuild only when the content actually changed, so a
-// playing track's progress tick never tears down the list under the cursor.
 function viewSignature() {
   if (!S) return '';
   switch (S.view) {
@@ -396,7 +335,6 @@ function renderView() {
   refreshLiveBits();
 }
 
-// Things that change every frame but must not trigger a rebuild.
 function refreshLiveBits() {
   if (S.view === 'lyrics') updateLyricHighlight(true);
   if (S.view === 'queue') {
@@ -405,13 +343,9 @@ function refreshLiveBits() {
   }
 }
 
-// ---- row + card builders ---------------------------------------------------
-
 function trackRow(t, i, opts = {}) {
   const isCurrent = S.current && S.current.videoId === t.videoId;
   const actions = [];
-  // A queue row plays *out of* the queue, so it must consume its entry rather
-  // than start a fresh play and leave a duplicate behind.
   const playAct = opts.queueMode ? 'queueplay' : 'play';
 
   if (opts.playlistId) {
@@ -461,8 +395,6 @@ function mosaic(p) {
   return `<div class="mosaic">${cells.join('')}</div>`;
 }
 
-// ---- views -----------------------------------------------------------------
-
 function greeting() {
   const h = new Date().getHours();
   if (h < 5) return 'Still up';
@@ -476,8 +408,6 @@ function renderHomeView() {
   const jump = S.jump || [];
   const trend = CAT.trending || [];
 
-  // One flat list, built before any markup: row indices must match this array
-  // exactly, whatever combination of sections happens to be non-empty.
   viewList = [...picks, ...jump, ...trend];
   viewCtx = {};
 
@@ -489,7 +419,6 @@ function renderHomeView() {
     ? `${S.selectedArtists.length} artists, ${S.mixCount} tracks, interleaved so no two neighbours repeat.`
     : 'Pick a few artists and Esmeringhoy builds a mix — one search each, then interleaved.';
 
-  // A cover to anchor the page. The first pick, else the top of the chart.
   let featureIdx = -1;
   if (picks.length) featureIdx = 0;
   else if (trend.length) featureIdx = trendBase;
@@ -545,7 +474,6 @@ function renderSearchView() {
   viewList = S.results || [];
   viewCtx = {};
 
-  // Mid-search with nothing to show yet: skeletons, not "No results".
   if (S.searching && !viewList.length) {
     return `<div class="sec"><div><h2>Results</h2><p class="sub">Searching…</p></div></div>
       <div class="rows">${skeletonRows(8)}</div>`;
@@ -738,8 +666,6 @@ function renderLyricsView() {
   if (S.lyricsPending) {
     body = `<div class="lyr-empty">Looking for lyrics…</div>`;
   } else if (lyr.synced && lyr.lines?.length) {
-    // A button, but out of the tab order: 80 focus stops before the transport
-    // would be worse for keyboard users than the seek bar they already have.
     body = lyr.lines.map((l, i) => `<button class="lyr-line" tabindex="-1" title="Jump to this line" data-t="${l.t}" data-i="${i}">${esc(l.text)}</button>`).join('');
   } else if (lyr.plain) {
     body = lyr.plain.split('\n').filter((x) => x.trim()).map((x) => `<div class="lyr-line plain">${esc(x)}</div>`).join('');
@@ -810,8 +736,6 @@ function renderNowView() {
     </div>`;
 }
 
-// ---- lyrics highlight ------------------------------------------------------
-
 let lastLyricIdx = -2;
 let userScrolledAt = 0;
 
@@ -838,16 +762,12 @@ function updateLyricHighlight(force = false) {
   const active = nodes[idx];
   if (active && Date.now() - userScrolledAt > 4000) {
     const box = $('#content');
-    // Rect maths, not offsetTop: the lyrics live inside a static container, so
-    // offsetTop would be measured against an ancestor that is not the scroller.
     const r = active.getBoundingClientRect();
     const br = box.getBoundingClientRect();
     const delta = r.top - br.top - box.clientHeight / 2 + r.height / 2;
     box.scrollTo({ top: Math.max(0, box.scrollTop + delta), behavior: 'smooth' });
   }
 }
-
-// ---- gate ------------------------------------------------------------------
 
 let gateSig = '';
 
@@ -862,8 +782,6 @@ function renderGate() {
   }
   gate.hidden = false;
 
-  // Always derive the tab state from `activeTab` rather than trusting whatever
-  // classes happen to be on the buttons.
   if (activeTab !== 'country' && activeTab !== 'global') activeTab = 'country';
   document.querySelectorAll('.gate-tabs .tab').forEach((t) => {
     const on = t.dataset.tab === activeTab;
@@ -879,8 +797,6 @@ function renderGate() {
   $('#gateMeta').textContent = CAT.ready ? `${list.length} artists` : 'loading…';
 
   const sel = new Set(S.selectedArtists);
-  // Skeletons mean "still loading". If the catalogue is ready and the list is
-  // still empty, showing placeholders forever looks broken — say so instead.
   $('#gateGrid').innerHTML = list.length
     ? list.map((a, i) => `
       <button class="tile ${sel.has(a.name) ? 'sel' : ''}" style="--i:${i}" data-artist="${esc(a.name)}" aria-pressed="${sel.has(a.name)}">
@@ -905,8 +821,6 @@ function skeletonTiles(n) {
     <div class="tile"><span class="tile-art sk" style="border-radius:50%"></span>
     <span class="sk" style="width:64px;height:9px"></span></div>`).join('');
 }
-
-// ---- playlist modal --------------------------------------------------------
 
 let modalTrack = null;
 
@@ -934,10 +848,6 @@ function closePlaylistModal() {
   modalTrack = null;
 }
 
-// ---- lyrics sources --------------------------------------------------------
-
-// The account's provider order IS the chain, so this list is the setting:
-// enabled rows in the order they are tried, disabled rows below them.
 function renderSourceModal() {
   if (!S) return;
   const meta = S.lyricSourceMeta || [];
@@ -979,14 +889,10 @@ function closeSourceModal() {
 }
 
 async function saveSources(next) {
-  // The server falls back to the default for an empty list, which would look
-  // like the UI ignored the change - refuse it here instead.
   if (!next.length) {
     toast('Keep at least one source');
     return;
   }
-  // Await the round trip: re-rendering before the snapshot lands redrew the
-  // old order and made the toggle look dead.
   const snap = await send('setLyricSources', { sources: next });
   if (snap) renderSourceModal();
 }
@@ -1019,8 +925,6 @@ $('#srcList').addEventListener('click', (e) => {
     saveSources(on);
   }
 });
-
-// ---- account email ---------------------------------------------------------
 
 function openAcctModal() {
   const email = me?.email || '';
@@ -1091,8 +995,6 @@ $('#acctEmail').addEventListener('keydown', (e) => {
   }
 });
 
-// ---- toast -----------------------------------------------------------------
-
 let toastTimer = null;
 function toast(msg) {
   const el = $('#toast');
@@ -1102,20 +1004,14 @@ function toast(msg) {
   toastTimer = setTimeout(() => el.classList.remove('on'), 1900);
 }
 
-// ---- wiring ----------------------------------------------------------------
-
 document.querySelectorAll('[data-nav]').forEach((b) => {
   b.addEventListener('click', (e) => {
     e.preventDefault();
-    // Returning to Playlists from the sidebar means the list, not the playlist
-    // you happened to be reading last.
     if (b.dataset.nav === 'playlists' && S?.view !== 'playlists') plDetail = null;
     send('setView', { view: b.dataset.nav });
   });
 });
 
-// A search round trip is 0.7-2 s. Without this the page sat on whatever was
-// there before with no feedback, which reads as a frozen UI.
 let searchSeq = 0;
 let searchPending = false;
 
@@ -1134,7 +1030,6 @@ async function runSearch(q) {
 
   try {
     const snap = await send('search', { q }, { silent: true });
-    // A newer query was typed while this one was in flight; its result wins.
     if (seq !== searchSeq) return;
     if (snap) apply(snap);
   } finally {
@@ -1169,7 +1064,6 @@ $('#btnPlay').addEventListener('click', () => send('togglePlay'));
 $('#btnNext').addEventListener('click', () =>
   send('next', { pos: audio.currentTime || 0, dur: audio.duration || 0 }));
 $('#btnPrev').addEventListener('click', () => {
-  // Under three seconds in, go back a track; past that, restart this one.
   if (audio.currentTime > 3) audio.currentTime = 0;
   else send('prev');
 });
@@ -1196,9 +1090,6 @@ $('#btnMute').addEventListener('click', () => {
 
 $('#seek').addEventListener('input', (e) => {
   scrubbing = true;
-  // The range input is in SECONDS (max = duration, value = position), not
-  // percent. Treating the value as a percentage sent currentTime far past the
-  // end of the track, so a click on the bar jumped straight to the next song.
   const dur = audio.duration || 0;
   if (!dur) return;
   const want = Math.min(dur, Math.max(0, Number(e.target.value) || 0));
@@ -1207,9 +1098,6 @@ $('#seek').addEventListener('input', (e) => {
 });
 $('#seek').addEventListener('change', () => { scrubbing = false; });
 
-// Tap a synced lyric to jump to that moment. The line's time is in the track's
-// timeline, so the lyric offset has to come back off it - the same offset the
-// highlighter adds on the way in.
 $('#view').addEventListener('click', (e) => {
   const line = e.target.closest('.lyr-line[data-t]');
   if (!line) return;
@@ -1221,8 +1109,6 @@ $('#view').addEventListener('click', (e) => {
   const want = Math.max(0, t - offset);
   audio.currentTime = Number.isFinite(dur) && dur > 0 ? Math.min(want, dur - 0.15) : want;
 
-  // Tapping a line on a paused track should start it, not silently move a
-  // playhead nobody can hear.
   if (audio.paused) {
     audio.play().catch(() => {
       if (S && S.transport === 'playing') send('transport', { state: 'paused' }, { silent: true });
@@ -1233,9 +1119,6 @@ $('#view').addEventListener('click', (e) => {
 $('#openMix').addEventListener('click', () => send('setView', { view: 'mix' }));
 $('#changeArtists').addEventListener('click', () => send('changeArtists'));
 
-// Gate tabs. Scoped to .gate-tabs: the auth screen uses .tab too, and binding
-// every .tab here meant "Create account" set activeTab to undefined and the
-// picker rendered the Global list under the Country heading.
 document.querySelectorAll('.gate-tabs .tab').forEach((t) => {
   t.addEventListener('click', () => {
     activeTab = t.dataset.tab;
@@ -1256,11 +1139,9 @@ $('#gateBuild').addEventListener('click', () => {
 });
 
 $('#gateSkip').addEventListener('click', () => {
-  // Remembered server-side, otherwise the next state push would reopen it.
   send('skipGate');
 });
 
-// Playlist modal
 $('#plClose').addEventListener('click', closePlaylistModal);
 $('#plBackdrop').addEventListener('click', closePlaylistModal);
 
@@ -1284,7 +1165,6 @@ $('#plName').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') { e.preventDefault(); $('#plCreate').click(); }
 });
 
-// View-level delegation: one listener for every rendered control.
 $('#view').addEventListener('click', async (e) => {
   const node = e.target.closest('[data-act]');
   if (!node) return;
@@ -1327,8 +1207,6 @@ $('#view').addEventListener('click', async (e) => {
       if (S.mix?.length) send('play', { track: S.mix[0] });
       break;
     case 'rebuildMix':
-      // force: this button means "build it again", so it must not be skipped
-      // by the "selection has not changed" check that guards the gate's Build.
       send('buildMix', { force: true });
       break;
 
@@ -1408,7 +1286,6 @@ $('#view').addEventListener('click', async (e) => {
   }
 });
 
-// Playlist creation form (rendered inside the view, so it is delegated).
 $('#view').addEventListener('submit', (e) => {
   if (e.target.id !== 'plNewForm') return;
   e.preventDefault();
@@ -1430,7 +1307,6 @@ async function reloadDetail(id) {
   renderView();
 }
 
-// Keyboard: "/" focuses search, space toggles playback.
 document.addEventListener('keydown', (e) => {
   const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName || '');
 
@@ -1449,8 +1325,6 @@ document.addEventListener('keydown', (e) => {
     send('togglePlay');
   }
 });
-
-// ---- frame loop ------------------------------------------------------------
 
 function frame() {
   requestAnimationFrame(frame);
@@ -1476,8 +1350,6 @@ function frame() {
   }
 }
 
-// ---- accounts --------------------------------------------------------------
-
 let authMode = 'login';
 
 function authError(msg) {
@@ -1486,11 +1358,9 @@ function authError(msg) {
   el.classList.toggle('bad', Boolean(msg));
 }
 
-let codeSent = false;   // the email-code flow is two steps
+let codeSent = false;
 let codeEmail = '';
 
-// Everything the three modes need, derived from state rather than toggled in
-// several places.
 function renderAuthFields() {
   const isCode = authMode === 'code';
   const isRegister = authMode === 'register';
@@ -1508,13 +1378,9 @@ function renderAuthFields() {
     ? `Sent to ${codeEmail}. It expires in 10 minutes.`
     : 'It expires in 10 minutes.';
 
-  // The constraints only matter when the account is being created. On sign-in
-  // they are rules you cannot act on, sitting between you and the button.
   $('#hintUser').hidden = !isRegister;
   $('#hintPass').hidden = !isRegister;
   $('#authNote').hidden = !isRegister;
-  // In register mode the email is optional, so the hint says so; in code mode
-  // it is the whole point of the form.
   $('#hintEmail').hidden = isCode;
 
   $('#authSubmit .btn-label').textContent = isCode
@@ -1551,7 +1417,6 @@ function setUser(user) {
 function showAuth(mode = 'login') {
   disconnectStream();
   setAuthMode(mode);
-  // Back to a clean, masked form every time the screen is opened.
   $('#authPass').type = 'password';
   $('#peekPass').setAttribute('aria-pressed', 'false');
   $('#peekPass').setAttribute('aria-label', 'Show password');
@@ -1562,21 +1427,16 @@ function showAuth(mode = 'login') {
   setTimeout(() => $('#authUser').focus(), 60);
 }
 
-// Everything a signed-out tab has to do, in one place. Three things can discover
-// a dead session - the logout button, a rejected command, and a poll - and they
-// used to disagree: only the button stopped the audio, so a tab that lost its
-// session kept playing music for an account that was no longer signed in.
 function signOutLocally(mode = 'login') {
   stopPolling();
   setUser(null);
-  resetClientState(); // clears S and tears down the audio element
+  resetClientState();
   showAuth(mode);
 }
 
 function hideAuth() {
   const el = $('#auth');
   if (el.hidden) return;
-  // Fade into the app instead of cutting to it. 240ms matches the CSS.
   el.classList.add('leaving');
   setTimeout(() => {
     el.hidden = true;
@@ -1584,10 +1444,7 @@ function hideAuth() {
   }, 240);
 }
 
-// ---- auth field affordances ------------------------------------------------
-
 $('#peekPass').addEventListener('click', (e) => {
-  // Inside a <label> otherwise, which would refocus the input and fight this.
   e.preventDefault();
   const input = $('#authPass');
   const btn = $('#peekPass');
@@ -1596,12 +1453,10 @@ $('#peekPass').addEventListener('click', (e) => {
   btn.setAttribute('aria-pressed', show ? 'true' : 'false');
   btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
   input.focus({ preventScroll: true });
-  // Keep the caret where it was; changing type resets it to 0 in some engines.
   const end = input.value.length;
   try { input.setSelectionRange(end, end); } catch {}
 });
 
-// Caps Lock turns a password into a support ticket, so say so.
 function syncCaps(e) {
   let on = false;
   try { on = e.getModifierState && e.getModifierState('CapsLock'); } catch {}
@@ -1611,16 +1466,9 @@ $('#authPass').addEventListener('keydown', syncCaps);
 $('#authPass').addEventListener('keyup', syncCaps);
 $('#authPass').addEventListener('blur', () => { $('#capsHint').hidden = true; });
 
-// Cloudflare Pages Functions cannot hold a connection open the way a Node
-// server can, so state is polled. 1.5 s is invisible for the things that arrive
-// asynchronously (radio landing, mix progress, lyrics) and costs two indexed D1
-// reads per poll.
 const POLL_MS = 1500;
 
 async function pollOnce() {
-  // While a search is in flight its response is authoritative; a poll that
-  // started earlier still carries the previous view and would yank the page
-  // back to it.
   if (searchPending) return;
   try {
     const res = await fetch('/api/state');
@@ -1630,7 +1478,6 @@ async function pollOnce() {
     }
     if (res.ok) apply(await res.json());
   } catch {
-    // transient; the next tick retries
   }
 }
 
@@ -1649,7 +1496,6 @@ function stopPolling() {
   }
 }
 
-// Coming back to a hidden tab should not wait for the next tick.
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && pollTimer) pollOnce();
 });
@@ -1658,8 +1504,6 @@ function disconnectStream() {
   stopPolling();
 }
 
-// The catalogue warms in the background on a cold start, so a not-ready reply is
-// retried rather than treated as empty.
 async function loadCatalog() {
   try {
     const res = await fetch('/api/catalog');
@@ -1675,12 +1519,9 @@ async function loadCatalog() {
     }
     if (!CAT.ready) setTimeout(loadCatalog, 4000);
   } catch {
-    // leave the previous catalogue in place
   }
 }
 
-// Anything bound to the previous account has to go, or the next one inherits
-// a queue, a loaded track and a rendered view that are not theirs.
 function resetClientState() {
   S = null;
   viewList = [];
@@ -1690,8 +1531,6 @@ function resetClientState() {
   lastLyricIdx = -2;
   lastRev = -1;
   loadedId = null;
-  // A tab left on "Global" by the previous account must not decide what the
-  // next one sees first.
   activeTab = 'country';
   gateSig = '';
   CAT = { country: [], global: [], trending: [], countryName: 'Worldwide', ready: false };
@@ -1710,7 +1549,6 @@ document.querySelectorAll('[data-auth]').forEach((t) => {
   t.addEventListener('click', () => setAuthMode(t.dataset.auth));
 });
 
-// Typing again clears the red state on the hint.
 ['#authUser', '#authPass'].forEach((sel) => {
   $(sel).addEventListener('input', () => {
     $('#hintUser').classList.remove('bad');
@@ -1718,12 +1556,8 @@ document.querySelectorAll('[data-auth]').forEach((t) => {
   });
 });
 
-// Mirrors the server's rules so a rejection is caught before the round trip and
-// shown next to the field that caused it.
 const USERNAME_RE = /^[a-zA-Z0-9_.-]{3,24}$/;
 const MIN_PASSWORD = 8;
-
-// ---- resend ----------------------------------------------------------------
 
 let resendTimer = null;
 let resendLeft = 0;
@@ -1735,8 +1569,6 @@ function renderResend() {
   btn.textContent = resendLeft > 0 ? `Resend in ${resendLeft}s` : 'Resend code';
 }
 
-// Mirrors the server's cooldown so the button is disabled for exactly as long
-// as another request would be refused.
 function startResendCountdown(seconds = 45) {
   clearInterval(resendTimer);
   resendLeft = Math.max(0, Math.floor(seconds));
@@ -1775,8 +1607,6 @@ async function resendCode() {
     const data = await res.json().catch(() => ({}));
 
     if (!res.ok) {
-      // The server knows exactly how many seconds remain; honour that instead
-      // of restarting a guess of our own.
       const wait = /Wait (\d+)s/.exec(data.error || '');
       authError(data.error || 'Could not resend the code.');
       if (wait) startResendCountdown(Number(wait[1]));
@@ -1797,8 +1627,6 @@ async function resendCode() {
 
 $('#resendCode').addEventListener('click', resendCode);
 
-// Two steps: ask for a code, then exchange it for a session. The same button
-// drives both, because a second button in a two-field form is a puzzle.
 async function submitCode() {
   const btn = $('#authSubmit');
   const done = () => {
@@ -1869,8 +1697,6 @@ async function submitCode() {
     apply(data.state);
     connectStream();
     loadCatalog();
-    // Say so when a code made a new account, otherwise signing in with an
-    // address that was never linked looks like it lost the old account.
     if (data.created) toast('New account created for that address');
     $('#authCode').value = '';
     codeSent = false;
@@ -1926,12 +1752,9 @@ $('#authForm').addEventListener('submit', async (e) => {
       body: JSON.stringify({
         username,
         password,
-        // Optional on register, but it is what lets this account use a code
-        // later instead of creating a second account on the same address.
         ...(authMode === 'register' && $('#authEmail').value.trim()
           ? { email: $('#authEmail').value.trim() }
           : {}),
-        // Only meaningful when the server is invite-only; empty everywhere else.
         ...(authMode === 'register' && $('#authInvite').value.trim()
           ? { invite: $('#authInvite').value.trim() }
           : {}),
@@ -1940,8 +1763,6 @@ $('#authForm').addEventListener('submit', async (e) => {
     const data = await res.json().catch(() => ({}));
 
     if (!res.ok) {
-      // The server wants a code but the field was hidden — reveal it rather
-      // than leaving someone with no way to enter one.
       if (/invite/i.test(data.error || '')) {
         regMode = 'invite';
         renderAuthFields();
@@ -1990,12 +1811,8 @@ $('#logoutBtn').addEventListener('click', async () => {
   $('#authPass2').value = '';
 });
 
-// ---- gate ------------------------------------------------------------------
-// A drag-the-piece challenge before the site. Shown on new addresses and
-// occasionally after that; a pass is bound to the IP that solved it.
-
-let cap = null;         // { id, x, moves, t0 }
-let capPass = null;     // resolves when the gate is cleared
+let cap = null;
+let capPass = null;
 
 const CAP_W = 320;
 const CAP_H = 180;
@@ -2095,8 +1912,6 @@ async function submitCap() {
   piece.addEventListener('pointerup', end);
   piece.addEventListener('pointercancel', end);
 
-  // Dragging must not be the only way through: WCAG treats drag-only as a
-  // failure, so the same control answers to the arrow keys.
   piece.addEventListener('keydown', (e) => {
     if (!cap) return;
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
@@ -2119,13 +1934,9 @@ async function runGate() {
     if (res.ok) {
       const body = await res.json();
       required = Boolean(body.required);
-      // The server tells us whether sign-up wants an invite code, so the field
-      // is only shown when it is actually read.
       regMode = body.registration || 'open';
     }
   } catch {
-    // If the gate itself is unreachable, do not lock the user out of their own
-    // site over it.
     return true;
   }
   if (!required) return true;
@@ -2136,11 +1947,7 @@ async function runGate() {
   return new Promise((resolve) => { capPass = resolve; });
 }
 
-// ---- boot ------------------------------------------------------------------
-
 function restoreAudio() {
-  // Restore the last track without autoplaying: browsers block audio until a
-  // gesture, and resuming something the user did not ask for is rude.
   if (S?.hasCurrent && S.current) {
     loadedId = S.current.videoId;
     audio.src = audioUrl(loadedId);
@@ -2150,8 +1957,6 @@ function restoreAudio() {
 
 async function boot() {
   try {
-    // The gate runs before anything else; a cleared gate resolves immediately
-    // when the address already has a pass.
     await runGate();
 
     const meRes = await fetch('/api/auth/me');
@@ -2175,8 +1980,6 @@ async function boot() {
   } catch {
     $('#view').innerHTML = `<div class="empty"><div class="big">Server not reachable</div><div>Start it with <code>npm start</code>, then reload.</div></div>`;
   } finally {
-    // Until this point the shell is empty — showing it means the page snaps
-    // into shape a moment after paint. Reveal it once there is something real.
     document.documentElement.classList.remove('booting');
   }
 }

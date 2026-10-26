@@ -1,11 +1,3 @@
-// InnerTube client — the same two clients the C++ player uses.
-//
-// WEB_REMIX (67)  : search, radio, charts. Metadata only.
-// VISIONOS  (101) : the only client that resolves streams without a PoToken,
-//                   and it needs a harvested visitorData to do it.
-//
-// Everything here is read-only and anonymous; no account, no cookie, no key.
-
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
   '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -13,12 +5,8 @@ const UA =
 const WEB_REMIX = { name: 'WEB_REMIX', version: '1.20241120.01.00', id: 67 };
 const VISIONOS = { name: 'VISIONOS', version: '1.02.00', id: 101 };
 
-// Song-only filter for /search (base64 protobuf). Without it the response is a
-// soup of artist/album/playlist renderers; with it we get clean song items.
 const SONG_FILTER = 'EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D';
 
-// Opus 251 is ~207 kbps against 140's ~131 kbps AAC. 139 is HE-AAC at ~50 kbps
-// and must never outrank Opus.
 const ITAG_OPUS_FIRST = [251, 250, 249, 140, 139];
 const ITAG_AAC_FIRST = [140, 139, 251, 250, 249];
 
@@ -58,8 +46,6 @@ async function api(path, body, client, extraHeaders = {}) {
   return res.json();
 }
 
-// ---- tree helpers (the JS equivalent of mjson's collect/find) --------------
-
 export function collect(node, key, out = []) {
   if (!node || typeof node !== 'object') return out;
   if (Array.isArray(node)) {
@@ -78,7 +64,6 @@ function firstString(node, key) {
   return hits.length ? String(hits[0] ?? '') : '';
 }
 
-// Every run's text under `node`, concatenated. Falls back to simpleText.
 function textOf(node) {
   if (!node) return '';
   if (Array.isArray(node.runs)) return node.runs.map((r) => r.text || '').join('');
@@ -92,7 +77,6 @@ function textOf(node) {
   return out;
 }
 
-// Largest thumbnail anywhere under `node` (search buries it deeper than radio).
 function largestThumb(node) {
   const arrays = collect(node, 'thumbnails');
   let best = '';
@@ -119,8 +103,6 @@ function parseDuration(s) {
   return 0;
 }
 
-// ---- track extraction ------------------------------------------------------
-
 function trackFromRenderer(r, fromRadio) {
   const t = {
     videoId: '',
@@ -133,7 +115,6 @@ function trackFromRenderer(r, fromRadio) {
     radio: !!fromRadio,
   };
 
-  // search nests it under playlistItemData; radio and home put it inline.
   t.videoId = r?.playlistItemData?.videoId || r?.videoId || '';
   if (!t.videoId) return null;
 
@@ -141,9 +122,6 @@ function trackFromRenderer(r, fromRadio) {
   if (cols.length) t.title = textOf(cols[0]);
   if (!t.title) t.title = textOf(r.title);
 
-  // Both shapes carry the same "Artist • Album • Year/Duration" subtitle, just
-  // in different places: search puts it in flexColumns[1], radio in
-  // longBylineText. Split it once, after picking the source.
   const subtitle =
     (cols.length > 1 ? textOf(cols[1]) : '') ||
     textOf(r.longBylineText) ||
@@ -151,18 +129,12 @@ function trackFromRenderer(r, fromRadio) {
   if (subtitle) {
     const parts = splitBullets(subtitle);
     if (parts[0]) t.artist = parts[0];
-    // The home feed puts a play count where search puts an album
-    // ("Ella Langley • 342M plays"), so it must not land in `album` - that
-    // field is shown as the album in the now-playing bar.
     const pm = /^([\d.,]+\s*[KMB]?)\s+plays?$/i.exec(parts[1] || '');
     if (pm) t.plays = `${pm[1]} plays`;
     else if (parts[1]) t.album = parts[1];
-    // Search puts the duration last; home puts a play count there, radio a
-    // year, so only accept it when it actually parses as time.
     t.durationSec = parseDuration(parts[parts.length - 1]);
   }
 
-  // Radio carries an explicit lengthText - authoritative when present.
   const lenText = textOf(r.lengthText);
   if (lenText) {
     const d = parseDuration(lenText);
@@ -174,9 +146,6 @@ function trackFromRenderer(r, fromRadio) {
   return t;
 }
 
-// Both renderer shapes are handled because the endpoints disagree: /search and
-// /browse return musicResponsiveListItemRenderer, /next returns
-// playlistPanelVideoRenderer.
 export function extractTracks(root, fromRadio = false) {
   const nodes = [...collect(root, 'musicResponsiveListItemRenderer'), ...collect(root, 'playlistPanelVideoRenderer')];
   const out = [];
@@ -190,14 +159,12 @@ export function extractTracks(root, fromRadio = false) {
   return out;
 }
 
-// Chart rows are the same renderer type as songs; the discriminator is that an
-// artist row carries no videoId.
 export function extractArtists(root) {
   const nodes = collect(root, 'musicResponsiveListItemRenderer');
   const out = [];
   const seen = new Set();
   for (const n of nodes) {
-    if (n?.playlistItemData?.videoId || n?.videoId) continue; // that is a song
+    if (n?.playlistItemData?.videoId || n?.videoId) continue;
     const cols = Array.isArray(n.flexColumns) ? n.flexColumns : [];
     const name = cols.length ? textOf(cols[0]) : textOf(n.title);
     if (!name || seen.has(name)) continue;
@@ -212,10 +179,6 @@ export function extractArtists(root) {
   return out;
 }
 
-// ---- visitorData -----------------------------------------------------------
-
-// visitorData is the one piece that unlocks stream resolution. Harvested from
-// any anonymous call; cached for the process lifetime.
 export async function visitorData() {
   if (_visitorData) return _visitorData;
   const body = { context: context(WEB_REMIX), query: 'music' };
@@ -224,8 +187,6 @@ export async function visitorData() {
   if (vd) _visitorData = vd;
   return vd;
 }
-
-// ---- public calls ----------------------------------------------------------
 
 export async function search(query) {
   const body = {
@@ -237,7 +198,6 @@ export async function search(query) {
   return extractTracks(data);
 }
 
-// YouTube's own radio. This IS the recommendation engine - no local scoring.
 export async function radio(videoId) {
   const body = {
     context: context(WEB_REMIX),
@@ -248,9 +208,6 @@ export async function radio(videoId) {
   return extractTracks(data, true);
 }
 
-// FEmusic_home: the personalised feed. Rows are songs with a play count where
-// a duration would normally sit, so durationSec stays 0 until playback fills
-// it in from videoDetails.
 export async function homeFeed() {
   const body = { context: context(WEB_REMIX), browseId: 'FEmusic_home' };
   const data = await api('browse', body, WEB_REMIX);
@@ -263,8 +220,6 @@ export async function chartArtists() {
   return extractArtists(data);
 }
 
-// Resolve a directly playable audio URL. Returns null when the track is not
-// playable, with the reason in `error`.
 export async function player(videoId, { preferOpus = true } = {}) {
   const vd = await visitorData();
   if (!vd) return { error: 'could not obtain visitorData' };
@@ -308,10 +263,6 @@ export async function player(videoId, { preferOpus = true } = {}) {
   return { error: 'no unenciphered audio format found' };
 }
 
-// ---- artist discovery ------------------------------------------------------
-
-// GLOBAL top artists come from Spotify stream totals via kworb, not from
-// YouTube's related-artist neighbourhood (which is mostly local acts).
 export async function kworbNames(max = 50) {
   try {
     const res = await fetch('https://kworb.net/spotify/artists.html', {
@@ -342,12 +293,6 @@ export async function kworbNames(max = 50) {
   }
 }
 
-// Keyless avatar source for artists the YouTube chart had no artwork for.
-// Artist photos.
-//
-// Deezer first: it returns actual portraits and needs no key. iTunes is only a
-// fallback, and only via `entity=song` — its `musicArtist` entity carries no
-// artwork at all, which is why every tile was blank.
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
 const sameName = (a, b) => {
   const x = normName(a);
@@ -368,8 +313,6 @@ export async function artistArt(name) {
     if (res.ok) {
       const d = await res.json();
       const a = d?.data?.[0];
-      // Deezer answers with a fuzzy match; require the name to actually line up
-      // or every obscure artist gets a famous one's face.
       if (a?.picture_medium && sameName(a.name, clean)) {
         return String(a.picture_medium).replace('/250x250-', '/500x500-');
       }

@@ -1,7 +1,3 @@
-/* Esmeringhoy developer portal — same monochrome chassis as the player:
-   black/white/neutrals only, hairlines instead of boxes, JetBrains Mono for
-   every code artefact. The portal has no colour input of its own. */
-
 :root {
   --bg: #000;
   --panel: #0a0a0a;
@@ -19,8 +15,6 @@
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
-/* A `display` set on a class (e.g. .reveal's flex) would otherwise defeat the
-   hidden attribute — the overlay covered the page on first load. */
 [hidden] { display: none !important; }
 
 html { background: var(--bg); }
@@ -37,8 +31,6 @@ body {
 }
 
 ::selection { background: #fff; color: #000; }
-
-/* ---- chrome ---- */
 
 .top {
   display: flex;
@@ -65,9 +57,6 @@ body {
 .nav-link:hover { color: var(--ink-2); }
 .nav-link.on { color: var(--ink); border-color: var(--line-2); background: var(--panel-2); }
 
-/* ---- layout ---- */
-
-/* The portal is one focused column; the docs page reads better wider. */
 .wrap {
   display: flex;
   flex-direction: column;
@@ -107,8 +96,6 @@ body {
 .apibase input:focus-visible { border-color: var(--line-2); box-shadow: 0 0 0 3px rgba(255,255,255,0.08); }
 .apibase-hint { font-size: 11px; color: var(--ink-3); }
 
-/* ---- cards ---- */
-
 .card {
   background: linear-gradient(180deg, var(--panel-2), var(--panel));
   border: 1px solid var(--line);
@@ -135,8 +122,6 @@ h3 { font-family: var(--mono); font-size: 12px; font-weight: 500; color: var(--i
 .card-note { font-size: 12px; color: var(--ink-3); margin-top: 14px; }
 .dim { color: var(--ink-3); }
 
-/* ---- tabs ---- */
-
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 18px; }
 .tab {
   appearance: none; background: none; border: none; cursor: pointer;
@@ -145,8 +130,6 @@ h3 { font-family: var(--mono); font-size: 12px; font-weight: 500; color: var(--i
 }
 .tab:hover { color: var(--ink-2); }
 .tab.on { color: var(--ink); border-bottom-color: var(--accent); }
-
-/* ---- forms ---- */
 
 .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 14px; }
 .field label { font-size: 12px; color: var(--ink-2); }
@@ -182,8 +165,6 @@ h3 { font-family: var(--mono); font-size: 12px; font-weight: 500; color: var(--i
 }
 .link:hover { color: var(--ink-2); }
 
-/* ---- keys ---- */
-
 .newkey { display: flex; gap: 8px; margin-bottom: 16px; }
 .newkey input {
   flex: 1; min-width: 0; font: 400 13px var(--mono); color: var(--ink);
@@ -210,8 +191,6 @@ h3 { font-family: var(--mono); font-size: 12px; font-weight: 500; color: var(--i
 .keylist li.revoked .key-name, .keylist li.revoked .key-prefix { text-decoration: line-through; opacity: 0.45; }
 .keylist li.revoked .key-revoke { display: none; }
 
-/* ---- docs ---- */
-
 .doc { margin-bottom: 18px; }
 pre {
   background: #050505; border: 1px solid var(--line); border-radius: 10px;
@@ -222,11 +201,6 @@ pre .var { color: #fff; font-weight: 500; }
 .doc-note { font-size: 12px; color: var(--ink-3); margin-bottom: 8px; }
 code { font-family: var(--mono); font-size: 0.92em; background: #161616; border-radius: 4px; padding: 1px 5px; }
 pre code { background: none; padding: 0; }
-
-/* ---- language switcher ----
-   One choice drives every snippet on the page. All languages ship in the HTML
-   and are toggled here, so the page still shows real code with the script
-   blocked, and there is no render step that can fail. */
 
 .langbar {
   display: flex; flex-wrap: wrap; gap: 4px;
@@ -276,8 +250,6 @@ html[data-lang="csharp"] .snip[data-lang="csharp"] { display: block; }
 .endpoints td { padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--ink-2); }
 .endpoints td:nth-child(2) code { color: var(--ink); }
 
-/* ---- playground ---- */
-
 .pg-key { display: flex; flex-direction: column; gap: 5px; margin-bottom: 14px; }
 .pg-key label { font-size: 12px; color: var(--ink-2); }
 .pg-key input {
@@ -316,8 +288,6 @@ audio { width: 100%; height: 36px; }
   background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px;
 }
 
-/* ---- reveal overlay ---- */
-
 .reveal {
   position: fixed; inset: 0; z-index: 40;
   display: flex; align-items: center; justify-content: center;
@@ -336,8 +306,6 @@ audio { width: 100%; height: 36px; }
   user-select: all;
 }
 .reveal-actions { display: flex; gap: 10px; justify-content: flex-end; }
-
-/* ---- footer / toast ---- */
 
 .foot {
   padding: 18px clamp(18px, 5vw, 56px) 30px;

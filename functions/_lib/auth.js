@@ -1,13 +1,3 @@
-// Accounts and sessions on the Workers runtime.
-//
-// Passwords: PBKDF2-SHA256 via WebCrypto, because scrypt is not available here
-// and the free plan's CPU budget is 10 ms. The iteration count is stored inside
-// the hash string, so raising AUTH_ITERATIONS later does not invalidate existing
-// passwords — a successful login rehashes to the current setting.
-//
-// Sessions: 32 random bytes in an HttpOnly cookie, stored only as a SHA-256
-// hash. No JWT, so logging out actually revokes.
-
 import { createSession, deleteSession, findSession, now, purgeExpiredSessions } from './db.js';
 
 const COOKIE = 'esm_sid';
@@ -46,8 +36,6 @@ export async function hashPassword(password, iterations) {
   return `pbkdf2$sha256$${iterations}$${b64(salt)}$${b64(hash)}`;
 }
 
-// Returns { ok, needsRehash }. A stored hash made with fewer iterations than we
-// now use is upgraded on the next successful login.
 export async function verifyPassword(password, stored, targetIterations) {
   try {
     const [scheme, hash, iterStr, saltB64, hashB64] = String(stored).split('$');
@@ -64,14 +52,10 @@ export async function verifyPassword(password, stored, targetIterations) {
   }
 }
 
-// A hash that is cheap on purpose, so "no such user" costs about the same as a
-// real comparison and cannot be told apart by timing.
 export async function dummyVerify(password) {
   await derive(password, new Uint8Array(16), 1000);
   return { ok: false, needsRehash: false };
 }
-
-// ---- sessions --------------------------------------------------------------
 
 async function sha256Hex(value) {
   const bits = await crypto.subtle.digest('SHA-256', enc.encode(value));
@@ -87,7 +71,6 @@ export async function startSession(env, userId) {
   return token;
 }
 
-// Returns { user: {id, username}, tokenHash } or null.
 export async function readSession(env, request) {
   const token = parseCookies(request.headers.get('cookie'))[COOKIE];
   if (!token) return null;
@@ -106,8 +89,6 @@ export async function readSession(env, request) {
 export async function endSession(env, tokenHash) {
   if (tokenHash) await deleteSession(env, tokenHash);
 }
-
-// ---- cookies ---------------------------------------------------------------
 
 export function parseCookies(header) {
   const out = {};
@@ -135,8 +116,6 @@ export function clearedCookie(secure) {
   return cookieString('', 0, secure);
 }
 
-// Proof that this client passed the gate. Separate from the session: it exists
-// before anyone signs in, and it is bound to the IP that solved the challenge.
 export const HUMAN_COOKIE = 'esm_hp';
 
 export function humanCookie(token, secure, maxAge = 24 * 60 * 60) {
@@ -151,14 +130,10 @@ export function humanCookie(token, secure, maxAge = 24 * 60 * 60) {
   return bits.join('; ');
 }
 
-// ---- request helpers -------------------------------------------------------
-
 export function isSecure(request) {
   return new URL(request.url).protocol === 'https:';
 }
 
-// Same-origin check for state-changing requests. SameSite=Lax already blocks
-// cross-site POSTs in current browsers; this is the belt to that braces.
 export function sameOrigin(request) {
   const origin = request.headers.get('origin');
   if (!origin) return true;
@@ -172,10 +147,6 @@ export function sameOrigin(request) {
 export function clientIp(request) {
   return request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || 'unknown';
 }
-
-// ---- brute-force guard -----------------------------------------------------
-// D1-backed rather than in-memory: Workers isolates are not shared, so a Map
-// would only throttle a single instance.
 
 const WINDOW_SEC = 10 * 60;
 const MAX_ATTEMPTS = 12;

@@ -3,9 +3,6 @@
 <head>
 <meta charset="utf-8">
 <script>
-  // boot() removes this once it has something real to show. If the script never
-  // runs - failed load, syntax error, old cached bundle - the page would stay
-  // black forever, so drop it anyway after a few seconds.
   setTimeout(function () { document.documentElement.classList.remove('booting'); }, 4000);
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -20,9 +17,6 @@
 </head>
 <body>
 
-<!-- Two layers so a track change cross-fades instead of snapping. The colour
-     here comes from the album art, blurred past recognition: it is the
-     artwork's colour, not a palette. -->
 <div class="ambient" id="ambientA" aria-hidden="true"></div>
 <div class="ambient" id="ambientB" aria-hidden="true"></div>
 

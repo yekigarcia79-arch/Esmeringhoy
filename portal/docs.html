@@ -7,9 +7,6 @@
 <meta name="description" content="Play a track from Esmeringhoy in your own app: search, start a track, stream the audio. Examples in curl, JavaScript, TypeScript, Python, Go and C#.">
 <meta name="theme-color" content="#000000">
 <script>
-  // Applied before first paint so a returning visitor never sees the curl block
-  // flash before their language appears. The module at the end of the body owns
-  // every later change.
   try {
     var saved = localStorage.getItem('esmDocsLang');
     if (saved) document.documentElement.dataset.lang = saved;
@@ -61,9 +58,6 @@
       <h2>Pick your language</h2>
     </div>
 
-    <!-- One choice governs every snippet below. The blocks are all in the HTML
-         and toggled with CSS, so the page still shows working code with the
-         script blocked, and there is no fetch-and-render step to fail. -->
     <div class="langbar" id="langBar" role="radiogroup" aria-label="Code language">
       <button class="lang on" data-lang="curl" role="radio" aria-checked="true">curl</button>
       <button class="lang" data-lang="js" role="radio" aria-checked="false">JavaScript</button>
@@ -353,7 +347,6 @@ record Signed(string Url, int ExpiresInSeconds);</code></pre>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<!-- Written by scripts/deploy-portal.mjs at deploy time; absent in local dev. -->
 <script src="/config.js"></script>
 <script type="module" src="/js/docs.js"></script>
 </body>

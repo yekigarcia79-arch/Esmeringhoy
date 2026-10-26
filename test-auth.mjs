@@ -1,8 +1,3 @@
-// Auth and isolation tests. Run against a live server:
-//   node test-auth.mjs
-//
-// Each run uses throwaway usernames, so it is safe to repeat.
-
 const BASE = process.env.BASE || 'http://127.0.0.1:8788';
 
 let pass = 0;
@@ -12,7 +7,6 @@ function check(label, ok, detail = '') {
   else { fail++; console.log(`  FAIL  ${label}${detail ? '  ·  ' + detail : ''}`); }
 }
 
-// A tiny cookie jar: Node's fetch does not keep cookies between calls.
 function makeClient() {
   let cookie = '';
   return async function call(path, opts = {}) {
@@ -113,7 +107,6 @@ const run = async () => {
   const aState2 = await (await a('/api/state')).json();
   check('user A still has their playlist', aState2.playlists.some((p) => p.id === adaList.id));
 
-  // Playback state must not leak either.
   await a('/api/cmd', jsonPost({ cmd: 'volume', pct: 23 }));
   const bVol = (await (await c('/api/state')).json()).volume;
   const aVol = (await (await a('/api/state')).json()).volume;
@@ -124,7 +117,6 @@ const run = async () => {
   check('logout returns ok', res.status === 200);
   check('session is dead afterwards', (await c('/api/state')).status === 401);
 
-  // A different session for the same user must survive another session's logout.
   const d = makeClient();
   await d('/api/auth/login', jsonPost({ username: userA, password: 'correct horse battery' }));
   await a('/api/auth/logout', jsonPost({}));

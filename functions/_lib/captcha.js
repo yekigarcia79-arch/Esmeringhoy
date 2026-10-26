@@ -1,28 +1,15 @@
-// A drag-the-piece gate, shown before the site.
-//
-// The artwork is generated per challenge from a random seed, so every popup is a
-// different picture with the notch in a different place - there is nothing to
-// memorise and nothing to replay.
-//
-// The notch position is visible in the image by necessity (that is how a person
-// aims at it), so the secret is not the position: it is that solving requires a
-// plausible pointer path, one use per challenge, and a short expiry. A script
-// that simply posts a coordinate is rejected by the behavioural checks.
-
 import { readCache, writeCache } from './db.js';
 
 export const W = 320;
 export const H = 180;
 export const PIECE = 56;
-const TOLERANCE = 7;      // px either side of the notch
-const TTL = 180;          // seconds a challenge stays valid
-const MIN_MOVES = 6;      // fewer than this is not a drag
+const TOLERANCE = 7;
+const TTL = 180;
+const MIN_MOVES = 6;
 const MIN_MS = 250;
 
 const now = () => Math.floor(Date.now() / 1000);
 
-// Small deterministic PRNG so the same seed renders the same art twice (once
-// full-size, once for the piece) without shipping the shapes to the client.
 function rng(seed) {
   let a = seed >>> 0;
   return () => {
@@ -37,8 +24,6 @@ function rng(seed) {
 function art(r) {
   const out = [];
 
-  // Soft light pools. The range has to be wide: if the art stays near-black the
-  // notch and the piece look identical and there is nothing to aim at.
   const n = 6 + Math.floor(r() * 4);
   for (let i = 0; i < n; i++) {
     const cx = (r() * W).toFixed(1);
@@ -49,7 +34,6 @@ function art(r) {
     out.push(`<circle cx="${cx}" cy="${cy}" r="${rad}" fill="rgb(${l},${l},${l})" opacity="${o}"/>`);
   }
 
-  // Hard edges, so the notch has something to sit against.
   for (let i = 0; i < 4; i++) {
     const x = (r() * W).toFixed(1);
     const y = (r() * H).toFixed(1);
@@ -73,7 +57,6 @@ function backgroundSvg(shapes, x, y) {
 </svg>`;
 }
 
-// The piece is the same art, translated so the notch region fills the tile.
 function pieceSvg(shapes, x, y) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${PIECE}" height="${PIECE}" viewBox="0 0 ${PIECE} ${PIECE}">
 <defs>
@@ -112,15 +95,13 @@ export async function newChallenge(env, ip) {
   };
 }
 
-// Returns { ok, reason }. The challenge is burned on every attempt, right or
-// wrong, so a wrong answer costs a fresh image rather than a retry loop.
 export async function verifyChallenge(env, id, x, moves, ms, ip) {
   if (!id) return { ok: false, reason: 'missing' };
 
   const row = await readCache(env, `captcha:${id}`);
   if (!row || row.expiresAt <= now()) return { ok: false, reason: 'expired' };
 
-  await writeCache(env, `captcha:${id}`, { used: true }, 0); // single use
+  await writeCache(env, `captcha:${id}`, { used: true }, 0);
 
   const c = row.value || {};
   if (c.ip !== ip) return { ok: false, reason: 'ip' };

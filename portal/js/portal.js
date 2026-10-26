@@ -1,11 +1,3 @@
-// Portal page: sign in, generate and revoke API keys. Nothing else — the API
-// documentation and the playground live on /docs.
-//
-// Login asks for the session token in the body (`token: true`) because a
-// cookie would never be sent to another origin; the token rides
-// sessionStorage. The last generated key is also kept in sessionStorage so the
-// /docs playground can pre-fill it in the same tab.
-
 import { api, copy, esc, toast, wireApiBase } from './shared.js';
 
 let API = wireApiBase((v) => { API = v; });
@@ -13,18 +5,13 @@ let API = wireApiBase((v) => { API = v; });
 let TOKEN = sessionStorage.getItem('esmPortalToken') || '';
 export const LAST_KEY_STORAGE = 'esmPortalLastKey';
 
-// ---- auth --------------------------------------------------------------------
-
 const USERNAME_RE = /^[a-zA-Z0-9_.-]{3,24}$/;
 const MIN_PASSWORD = 8;
 
-let mode = 'login';      // login | register | code
+let mode = 'login';
 let codeSent = false;
 let codeEmail = '';
 
-// 'open' | 'invite' | 'closed', asked of /api/health on load. The invite field
-// is only worth showing when the server actually reads it — an always-visible
-// box that does nothing reads as a broken control.
 let regMode = 'open';
 
 (async () => {
@@ -157,8 +144,6 @@ document.getElementById('authForm').addEventListener('submit', async (e) => {
     }
     const r = await api(API, `/api/auth/${mode === 'register' ? 'register' : 'login'}`, { method: 'POST', body });
     if (!r.ok) {
-      // Wanted a code but the field was hidden — reveal it rather than leaving
-      // no way to enter one.
       if (/invite/i.test(r.data.error || '')) {
         regMode = 'invite';
         renderAuthFields();
@@ -171,8 +156,6 @@ document.getElementById('authForm').addEventListener('submit', async (e) => {
   } catch { authErr('Cannot reach the API. Check the API base.'); }
   finally { finish(); }
 });
-
-// ---- keys --------------------------------------------------------------------
 
 const fmtDate = (sec) => {
   const d = new Date(Number(sec) * 1000);
@@ -217,7 +200,6 @@ document.getElementById('newKeyForm').addEventListener('submit', async (e) => {
     const r = await api(API, '/api/keys', { method: 'POST', body: { name: name || 'Untitled key' }, token: TOKEN });
     if (!r.ok) { toast(r.data.error || 'Could not create the key.'); return; }
     document.getElementById('newKeyName').value = '';
-    // The /docs playground (same tab) pre-fills from here.
     sessionStorage.setItem(LAST_KEY_STORAGE, r.data.key.token);
     showReveal(r.data.key.token);
     loadKeys();
@@ -245,11 +227,8 @@ document.getElementById('revealDone').addEventListener('click', () => {
   document.getElementById('reveal').hidden = true;
 });
 document.getElementById('revealTry').addEventListener('click', () => {
-  // The key travels in sessionStorage, so the docs playground picks it up.
   location.href = '/docs';
 });
-
-// ---- boot --------------------------------------------------------------------
 
 (async () => {
   if (!TOKEN) return;

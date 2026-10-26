@@ -1,12 +1,3 @@
-// Access rules and rate-limit counters, tested without a server.
-//
-//   node test-rules.mjs
-//
-// Two things live here because both are pure: what the fixed-window counter
-// does over time, and who is allowed to stream or register. D1 is stubbed with
-// a Map and Date.now is pinned, so a ten-minute window can be walked in
-// milliseconds. The live behaviour of the same rules is test-access.mjs.
-
 import { hit, reset, peek, commit } from './functions/_lib/limits.js';
 import { mayStream, registrationRefusal, registrationMode } from './functions/_lib/access.js';
 
@@ -16,8 +7,6 @@ function check(label, ok, detail = '') {
   if (ok) { pass++; console.log(`  PASS  ${label}${detail ? '  ·  ' + detail : ''}`); }
   else { fail++; console.log(`  FAIL  ${label}${detail ? '  ·  ' + detail : ''}`); }
 }
-
-// ---- the stub --------------------------------------------------------------
 
 function fakeDb() {
   const rows = new Map();
@@ -48,13 +37,10 @@ function fakeDb() {
   return { env: { DB }, rows, breakIt() { broken = true; } };
 }
 
-// Pin the clock: limits.js reads Date.now()/1000.
 const realNow = Date.now;
 let clock = 1_700_000_000;
 Date.now = () => clock * 1000;
 const advance = (sec) => { clock += sec; };
-
-// ---- counters --------------------------------------------------------------
 
 async function counters() {
   console.log('\n[1] counting inside one window');
@@ -79,7 +65,7 @@ async function counters() {
   r = await hit(env, 'k', 3, 60);
   check('mid-window, still refused', r.over === true, `count ${r.count}`);
 
-  advance(31); // 61s past the window's start
+  advance(31);
   r = await hit(env, 'k', 3, 60);
   check('after the window, counting starts over', r.count === 1 && r.over === false, `count ${r.count}`);
   check('and a fresh window was opened', rows.get('k').expires_at === clock + 60);
@@ -93,8 +79,6 @@ async function counters() {
   }
   check('2 hits per window against a limit of 5: never refused', refused === 0, `${refused} refusals`);
 
-  // The regression: a sliding expiry pushed the boundary forward on every
-  // write, so a client that kept asking never reached the end of its window.
   const cont = fakeDb();
   let overAtSixty = null;
   for (let t = 0; t <= 70; t += 10) {
@@ -120,8 +104,6 @@ async function counters() {
   check('reset forgives earlier hits', r.count === 1 && r.over === false);
 }
 
-// ---- who may stream --------------------------------------------------------
-
 function streaming() {
   console.log('\n[6] a stream request has to name a track you have');
   const track = (id) => ({ videoId: id, title: id, artist: 'x' });
@@ -146,13 +128,11 @@ function streaming() {
   check('a non-object document is refused', mayStream('nope', 'abc') === false);
 }
 
-// ---- the audio budget ------------------------------------------------------
-
 async function budgets() {
   console.log('\n[8] the 4 GB audio budget');
   const { env } = fakeDb();
-  const TRACK = 5_400_000;          // a 3.5-minute track at ~207 kbps
-  const CAP = 4_000_000_000;        // STREAM_MAX_BYTES in the router
+  const TRACK = 5_400_000;
+  const CAP = 4_000_000_000;
 
   let s = await peek(env, 'stream:1');
   check('an unseen account starts at zero', s.count === 0 && s.bytes === 0 && !s.failed);
@@ -162,8 +142,6 @@ async function budgets() {
   check('one track recorded', s.count === 1 && s.bytes === TRACK, `${s.bytes} bytes`);
   check('the window is a day', s.expiresAt === clock + 86400);
 
-  // A heavy day: 70 tracks is about four hours of playback, five Range
-  // requests each. That is the realistic ceiling for one person.
   for (let i = 1; i < 70; i++) {
     s = await peek(env, 'stream:1');
     await commit(env, 'stream:1', s, { requests: 5, bytes: TRACK }, 86400);
@@ -173,7 +151,6 @@ async function budgets() {
     s.bytes === 70 * TRACK && s.bytes < CAP * 0.10,
     `${(s.bytes / 1e6).toFixed(0)} MB, ${((s.bytes / CAP) * 100).toFixed(1)}%`);
 
-  // A ripper: tracks as fast as the key limit allows, until it stops.
   let taken = 70;
   while (s.bytes < CAP && taken < 2000) {
     s = await peek(env, 'stream:1');
@@ -196,8 +173,6 @@ async function budgets() {
   check('an unreadable budget does not silence the account', st.failed === true && st.bytes === 0);
 }
 
-// ---- who may register ------------------------------------------------------
-
 function registration() {
   console.log('\n[7] registration modes');
   check('defaults to open', registrationMode({}) === 'open');
@@ -218,8 +193,6 @@ function registration() {
   check('an unset invite code rejects a guess',
     registrationRefusal({ REGISTRATION: 'invite' }, { invite: 'sesame' }) !== null);
 }
-
-// ---- run -------------------------------------------------------------------
 
 const run = async () => {
   await counters();

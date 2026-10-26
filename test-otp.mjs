@@ -1,11 +1,3 @@
-// Email-code tests.
-//
-// The code is emailed, so a test cannot read it. Instead this plants a known
-// code directly into the local D1, which is the same thing the server would
-// have stored. Needs `wrangler pages dev` running locally.
-//
-//   node test-otp.mjs
-
 import { execSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -25,9 +17,6 @@ const check = (label, ok, detail = '') => {
 };
 
 const post = async (p, body) => {
-  // Planting a code shells out to `wrangler d1 execute`, which briefly locks the
-  // local database; a request landing in that window fails to connect. Retry
-  // rather than report a product failure that is really test setup.
   for (let attempt = 0; ; attempt++) {
     try {
       const res = await fetch(`${BASE}${p}`, {
@@ -47,8 +36,6 @@ function plant(email, code) {
   const h = crypto.createHash('sha256').update(`${email}:${code}`).digest('hex');
   const exp = Math.floor(Date.now() / 1000) + 600;
   const value = JSON.stringify({ h, a: 0, ip: '127.0.0.1' });
-  // Outside the project: a cancelled run would otherwise leave a stray .sql in
-  // the repo root, which happened once.
   const file = path.join(os.tmpdir(), `esmeringhoy-otp-${Date.now()}.sql`);
   fs.writeFileSync(file, `INSERT OR REPLACE INTO cache (key, value, expires_at) VALUES ('otp:${email}', '${value}', ${exp});\n`);
   try {
@@ -60,7 +47,6 @@ function plant(email, code) {
   } finally {
     fs.unlinkSync(file);
   }
-  // Let the write settle before the next request hits the same database.
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 900);
 }
 

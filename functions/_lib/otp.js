@@ -1,16 +1,10 @@
-// Email one-time codes.
-//
-// Six digits, hashed at rest, single use, ten minutes. The code is stored under
-// the email so a second request replaces the first rather than stacking codes
-// that all still work.
-
 import { readCache, writeCache } from './db.js';
 import { hit } from './limits.js';
 import { sendOtp, mailProvider } from './mail.js';
 
-const TTL = 600;                 // 10 minutes
+const TTL = 600;
 const MAX_ATTEMPTS = 5;
-const COOLDOWN = 45;             // seconds between codes for one address
+const COOLDOWN = 45;
 const EMAILS_PER_HOUR = 10;
 const IPS_PER_HOUR = 15;
 
@@ -42,8 +36,6 @@ export async function startOtp(env, rawEmail, ip) {
   const email = normEmail(rawEmail);
   if (!validEmail(email)) return { ok: false, status: 400, error: 'That does not look like an email address.' };
 
-  // Configuration mistakes are not "the email failed" — say which one it is,
-  // and say it before storing a code that can never be sent.
   const provider = mailProvider(env);
   if (provider === 'none') {
     console.error('[otp] no mail provider configured: set BREVO_API_KEY (or RESEND_API_KEY)');
@@ -56,9 +48,6 @@ export async function startOtp(env, rawEmail, ip) {
 
   const t = now();
 
-  // A short cooldown rather than a hard cap: it stops a double-click or an
-  // impatient retry from burning the hourly quota, and unlike a cap it cannot
-  // lock someone out for an hour because they refreshed twice.
   const last = await readCache(env, `otpcd:${email}`).catch(() => null);
   if (last && last.expiresAt > t) {
     return { ok: false, status: 429, error: `Wait ${last.expiresAt - t}s before asking for another code.` };
@@ -74,8 +63,6 @@ export async function startOtp(env, rawEmail, ip) {
   }
 
   const code = randomCode();
-  // Stored before sending: if the send fails the code is simply unused, which
-  // is better than a delivered code that does not work.
   await writeCache(env, `otp:${email}`, { h: await digest(email, code), a: 0, ip }, now() + TTL);
 
   try {
@@ -84,9 +71,6 @@ export async function startOtp(env, rawEmail, ip) {
     console.error('[otp] send failed:', e.message);
 
     if (e.status === 403 && provider === 'resend') {
-      // No verified domain: Resend only permits the account owner's address.
-      // That address is the operator's own email, so it stays in the log rather
-      // than being shown to whoever asked for a code.
       return {
         ok: false,
         status: 502,
@@ -102,8 +86,6 @@ export async function startOtp(env, rawEmail, ip) {
     return { ok: false, status: 502, error: 'Could not send the email. Check the mail provider settings.' };
   }
 
-  // Only after a send that actually worked: a provider failure must not lock
-  // the user out of retrying.
   await writeCache(env, `otpcd:${email}`, 1, now() + COOLDOWN);
 
   return { ok: true, ttl: TTL };
@@ -121,7 +103,7 @@ export async function verifyOtp(env, rawEmail, rawCode, ip) {
 
   const rec = row.value || {};
   if (Number(rec.a) >= MAX_ATTEMPTS) {
-    await writeCache(env, key, rec, 0); // burn it
+    await writeCache(env, key, rec, 0);
     return { ok: false, error: 'Too many wrong guesses. Ask for a new code.' };
   }
 
@@ -133,7 +115,6 @@ export async function verifyOtp(env, rawEmail, rawCode, ip) {
     return { ok: false, error: 'That code is not right.' };
   }
 
-  // Single use.
   await writeCache(env, key, { used: true }, 0);
   return { ok: true, ip: rec.ip };
 }

@@ -1,19 +1,7 @@
-// Who may stream, and who may register. Run against a live server:
-//
-//   node test-access.mjs
-//
-// Optional, to test a locked-down deployment instead of the default:
-//
-//   EXPECT_REGISTRATION=closed node test-access.mjs
-//   EXPECT_REGISTRATION=invite INVITE_CODE=… node test-access.mjs
-//
-// Each run uses a throwaway username, so it is safe to repeat.
-
 const BASE = process.env.BASE || 'http://127.0.0.1:8788';
 const EXPECT = process.env.EXPECT_REGISTRATION || 'open';
 const INVITE = process.env.INVITE_CODE || '';
 
-// A known-good YouTube id. The point is that it is NOT this account's track.
 const STRANGER_ID = 'dQw4w9WgXcQ';
 
 let pass = 0;
@@ -116,8 +104,6 @@ const run = async () => {
   res = await me(`/api/stream/${first.videoId}`, range);
   check('the current track streams', res.status !== 401 && res.status !== 403,
     `status ${res.status}`);
-  // 206 is the real answer; 502 means the upstream relay failed, which is a
-  // YouTube problem rather than an access one, so it is reported but not fatal.
   if (res.status === 502) console.log('  note  upstream relay failed — access was allowed');
 
   if (second) {

@@ -1,15 +1,3 @@
-// Outbound mail.
-//
-// Two providers, same job, because they have different setup costs:
-//
-//   Resend  needs a domain whose DNS you control (a free subdomain counts).
-//   Brevo   needs only a verified sender address - no domain at all.
-//
-// Whichever key is present wins. RESEND_API_KEY is checked first so an existing
-// Resend setup keeps working; set BREVO_API_KEY instead and Resend is skipped.
-//
-// Server-side only: neither key ever reaches the browser.
-
 const RESEND = 'https://api.resend.com/emails';
 const BREVO = 'https://api.brevo.com/v3/smtp/email';
 
@@ -19,9 +7,6 @@ export function mailProvider(env) {
   return 'none';
 }
 
-// "Name <addr@host>" or a bare address. Surrounding double quotes are stripped
-// first: `echo "…" | wrangler secret put` on Windows stores the quotes
-// literally, which used to make the whole quoted string parse as the address.
 function parseFrom(raw, fallbackName) {
   const s = String(raw || '').replace(/^"(.*)"$/s, '$1').trim();
   const m = /^\s*(.*?)\s*<([^>]+)>\s*$/.exec(s);
@@ -62,9 +47,6 @@ function fail(status, message, owner = '') {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// One dropped connection must not read as "could not send". Both providers fail
-// at the TCP layer occasionally, and the retry is safe: the code stored before
-// sending is the same one being re-sent, so a duplicate is just the same code.
 async function postJson(url, headers, payload, tries = 3) {
   let last;
   for (let i = 0; i < tries; i++) {
@@ -73,7 +55,7 @@ async function postJson(url, headers, payload, tries = 3) {
         method: 'POST',
         headers,
         body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(15000), // fresh per attempt
+        signal: AbortSignal.timeout(15000),
       });
       if (res.status >= 500 && i < tries - 1) {
         last = fail(res.status, `HTTP ${res.status}`);

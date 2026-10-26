@@ -1,14 +1,3 @@
-// Lyrics: a provider chain, not a single API.
-//
-// Rules ported from music_core.h:
-//   * first SYNCED result wins outright
-//   * the first plain-text result is held as a fallback but the chain keeps
-//     running, so a later synced hit still beats an earlier plain one
-//   * a candidate whose length disagrees by more than 5 s is rejected
-//   * a "not found" is cached with a TTL, because lyric databases grow daily
-//
-// Cache is the Cache API rather than the filesystem: no disk exists here.
-
 import { classifyLyrics, bestDurationIdx, cleanQueryTitle } from './core.js';
 import { readCache, writeCache } from './db.js';
 
@@ -49,9 +38,6 @@ const b64 = (s) => {
   return new TextDecoder().decode(bytes);
 };
 
-// D1-backed, not the Cache API: the Cache API is per-colo and is not reliably
-// shared between requests, which meant the whole six-provider chain re-ran on
-// every poll.
 async function cacheGet(env, key) {
   const row = await readCache(env, key);
   if (!row) return null;
@@ -64,9 +50,6 @@ async function cachePut(env, key, value, ttl) {
     await writeCache(env, key, value, Date.now() / 1000 + ttl);
   } catch {}
 }
-
-// ---- providers -------------------------------------------------------------
-// Each returns { kind, lines, plain }: 2 synced, 1 plain, 0 none, 3 instrumental.
 
 async function lyricsplus(t) {
   const title = cleanQueryTitle(t.title);
@@ -241,8 +224,6 @@ async function kugou(t) {
   return r.kind === 2 ? { kind: 2, lines: r.lines } : { kind: 0 };
 }
 
-// The order the user sees in the picker, and the default chain. Each account
-// can reorder and disable these; the chain is whatever order it saved.
 export const SOURCES = [
   { id: 'lyricsplus', name: 'LyricsPlus', note: 'synced, widest coverage' },
   { id: 'lrclib', name: 'LRCLIB', note: 'synced, strong on western releases' },
@@ -258,8 +239,6 @@ const PROVIDERS = { lyricsplus, lrclib, boidu, netease, qq, kugou };
 
 const SOURCE_IDS = new Set(DEFAULT_ORDER);
 
-// Anything unknown or repeated is dropped; an empty result falls back to the
-// default so a corrupt preference cannot leave the account with no lyrics.
 export function sanitizeSources(list) {
   if (!Array.isArray(list)) return DEFAULT_ORDER.slice();
   const seen = new Set();
@@ -273,8 +252,6 @@ export function sanitizeSources(list) {
   return out.length ? out : DEFAULT_ORDER.slice();
 }
 
-// The cache key includes the enabled set: disabling the source that produced a
-// result has to re-fetch, or the setting would appear to do nothing.
 const orderKey = (order) => (order && order.length ? order.join(',') : DEFAULT_ORDER.join(','));
 
 const empty = () => ({
@@ -282,15 +259,11 @@ const empty = () => ({
   plain: '', lines: [], source: '', sourceName: '',
 });
 
-// Cache read with no network. The router calls this on every state poll, so it
-// must never start a provider chain.
 export async function peekLyrics(env, videoId, order) {
   if (!videoId) return null;
   return cacheGet(env, `lyrics:${videoId}:${orderKey(order)}`);
 }
 
-// Several polls can land while the first chain is still running; only one of
-// them should do the work.
 const running = new Set();
 
 export async function getLyrics(env, track, order) {

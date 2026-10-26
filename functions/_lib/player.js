@@ -1,15 +1,3 @@
-// One player per account, built fresh from its stored document on every request.
-//
-// This is the JS port of the controller half of music_core.h: queue, playlist
-// mode, the next-track cascade, shuffle/repeat, taste profile and the mix
-// builder.
-//
-// The difference from a long-running server: Workers have no memory between
-// requests, so there is no singleton and no debounced save. Each command loads
-// the document, mutates it, and the caller writes it back. Work that outlives
-// the response (radio, mix building) is tracked in `pending()` so the caller can
-// hand it to waitUntil and save once it settles.
-
 import * as core from './core.js';
 import * as it from './innertube.js';
 import { DEFAULT_ORDER, SOURCES, sanitizeSources } from './lyrics.js';
@@ -20,10 +8,6 @@ export const REPEAT_ONE = 2;
 
 function freshState() {
   return {
-    // Monotonic revision. The client polls while commands are in flight, so a
-    // poll that started before a command can return an older snapshot and
-    // overwrite the newer one. Every snapshot carries this number and the
-    // client ignores anything older than what it already has.
     rev: 0,
     view: 'home',
     status: 'Ready',
@@ -50,8 +34,6 @@ function freshState() {
     homePicksSource: 0,
 
     lyricOffsets: {},
-    // Ordered lyrics providers. Whatever order this holds is the order the
-    // chain tries, so the picker is the setting.
     lyricSources: DEFAULT_ORDER.slice(),
     taste: {},
     playlistCtx: { active: false, id: '', index: 0, shuffleLeft: [], shufflePassLive: false },
@@ -74,7 +56,6 @@ const validPlaylist = (p) =>
 export function createPlayer({ initial, trending = [], regionName = 'Worldwide' }) {
   const S = freshState();
 
-  // Async work started by a command that must finish after the response.
   const inflight = new Set();
   let autoplayArmed = false;
 
@@ -117,8 +98,6 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       };
     }
 
-    // UI state that must survive between requests, because each request builds
-    // a fresh player from this document.
     if (typeof blob.view === 'string') S.view = blob.view;
     if (typeof blob.status === 'string') S.status = blob.status;
     if (Array.isArray(blob.results)) S.results = blob.results.filter(validTrack);
@@ -127,8 +106,6 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     if (Array.isArray(blob.homePicks)) S.homePicks = blob.homePicks.filter(validTrack);
     if (Number.isFinite(blob.homePicksSource)) S.homePicksSource = blob.homePicksSource;
 
-    // A build that died with its isolate would otherwise leave the UI showing
-    // "building…" forever.
     if (blob.mixLoading) {
       const started = Number(blob.mixStartedAt || 0);
       S.mixLoading = started > 0 && Date.now() - started < 120000;
@@ -140,10 +117,6 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       if (!S.status || S.status === 'Ready') S.status = `Restored ${S.queue.length} queued`;
     }
 
-    // The picker's open/closed state must be PERSISTED, not derived from the
-    // selection count: deriving it meant picking one artist closed the gate on
-    // the next poll, making multi-select impossible. Older documents without
-    // the field fall back to the old rule.
     if (typeof blob.artistGate === 'boolean') S.artistGate = blob.artistGate;
     else S.artistGate = S.selectedArtists.length === 0 && !S.gateSkipped;
   }
@@ -151,15 +124,9 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
   hydrate(initial);
 
   function serialize() {
-    // Everything the UI renders has to survive the round trip: the next request
-    // builds a brand-new player from this document, so anything omitted here is
-    // silently lost between polls.
     return {
       rev: S.rev,
       volume: S.volume,
-      // `transport` is the user's INTENT and has to survive the round trip.
-      // Omitting it meant every poll reported "idle" and the client paused
-      // playback 1.5 s after it started.
       transport: S.transport,
       shuffle: S.shuffle,
       repeat: S.repeat,
@@ -174,8 +141,6 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       taste: S.taste,
       gateSkipped: S.gateSkipped,
       artistGate: S.artistGate,
-      // Playlist mode has to survive too: without it, "next" inside a playlist
-      // falls through to the radio queue on the very next request.
       playlistCtx: S.playlistCtx,
       view: S.view,
       status: S.status,
@@ -188,8 +153,6 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       homePicksSource: S.homePicksSource,
     };
   }
-
-  // ---- snapshot -----------------------------------------------------------
 
   function lightPlaylist(p) {
     let duration = 0;
@@ -222,21 +185,12 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       busy: S.searchBusy || S.radioBusy || S.mixLoading,
       hasCurrent: S.hasCurrent,
       current: S.current,
-      // Only the list the current view actually renders is sent. A poll on Home
-      // is ~4 KB instead of ~34 KB, and the command that changes the view
-      // already carries its list, so switching is still instant.
       results: S.view === 'search' ? S.results : [],
       queue: S.view === 'queue' ? S.queue : [],
       queueCount: S.queue.length,
-      // The next track, when it is knowable without side effects. The client
-      // warms its signed URL while this one plays; a cold resolve is ~800 ms,
-      // which is exactly the gap you hear between tracks. Left null when a
-      // playlist or shuffle decides it, because then the guess would be wrong.
       nextId: !S.playlistCtx.active && !S.shuffle && S.queue.length ? S.queue[0].videoId : null,
       mix: S.view === 'mix' ? S.mix : [],
       playlists: S.playlists.map(lightPlaylist),
-      // The catalogue (artist list, home feed) is NOT here on purpose - it is
-      // ~40 KB and barely changes. The client fetches /api/catalog once.
       jump,
       picks: S.homePicks.slice(0, 6),
       countryName: regionName,
@@ -247,7 +201,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       perArtist: core.tracksPerArtist(S.selectedArtists.length),
       mixTotal: core.mixTotalEstimate(S.selectedArtists.length),
       artistGate: S.artistGate,
-      lyrics: null, // filled in by the router from the lyric cache
+      lyrics: null,
       lyricsPending: false,
       lyOffset: S.hasCurrent ? S.lyricOffsets[S.current.videoId] || 0 : 0,
       lyricSources: S.lyricSources,
@@ -262,8 +216,6 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     if (!p) return null;
     return { ...lightPlaylist(p), tracks: p.tracks };
   }
-
-  // ---- taste --------------------------------------------------------------
 
   function tasteRecord(artist, fraction) {
     if (!artist) return;
@@ -285,8 +237,6 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     S.homePicks = scored.map((s) => pool[s.i]);
     S.homePicksSource = pool.length;
   }
-
-  // ---- playlist mode ------------------------------------------------------
 
   function clearPlaylistMode() {
     S.playlistCtx = { active: false, id: '', index: 0, shuffleLeft: [], shufflePassLive: false };
@@ -345,17 +295,11 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     }
     if (advance) {
       cx.index = idx;
-      // Seed radio when this draw leaves nothing after it (the sequential last
-      // entry, or a shuffle draw that emptied the pass), so the fall-through at
-      // the end lands on music instead of silence. Only when the queue is
-      // already empty - stale leftovers are used as-is.
       const passDone = S.shuffle && n > 1 ? cx.shuffleLeft.length === 0 : idx === n - 1;
       if (!S.queue.length && passDone) background(startRadio(track));
     }
     return { track };
   }
-
-  // ---- playback -----------------------------------------------------------
 
   function play(track, { pushHistory = true, keepPlaylist = false } = {}) {
     if (!validTrack(track)) return false;
@@ -382,10 +326,6 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
   }
 
   function next({ naturalEnd = false, pos = 0, dur = 0 } = {}) {
-    // Score the outgoing track before `current` is replaced. A Next pressed ten
-    // seconds in is a skip signal and is only observable here. Like the C++
-    // player: a natural end is a full play, an explicit skip only scores when
-    // playback was actually running and the position is known.
     if (S.hasCurrent && S.current) {
       if (naturalEnd) {
         tasteRecord(S.current.artist, 1);
@@ -458,14 +398,10 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
   }
 
   function togglePlay() {
-    // The button now reads "pause" as soon as a load starts, so pressing it
-    // mid-load has to actually cancel rather than re-issue the load.
     if (S.transport === 'playing' || S.transport === 'loading') S.transport = 'paused';
     else if (S.transport === 'paused') S.transport = 'playing';
     else if (S.hasCurrent) S.transport = 'loading';
   }
-
-  // ---- queue --------------------------------------------------------------
 
   function queueAppend(t) {
     if (!validTrack(t)) return;
@@ -499,10 +435,6 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     play(t);
   }
 
-  // ---- radio --------------------------------------------------------------
-
-  // Queue fill after a play: YouTube radio (similar tone) first, the selected
-  // artist mix as fallback. Mirrors MusicStartRadioAsync.
   async function startRadio(seed, { autoplay = false } = {}) {
     if (S.radioBusy || !seed?.videoId) return;
     S.radioBusy = true;
@@ -515,8 +447,6 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
         up = [];
       }
 
-      // Radio failed (offline / no personalisation): queue the user's own mix
-      // instead. Same artist first, then the rest, cap 50, never the seed.
       if (!up.length) {
         const pool = S.mix.length ? S.mix : trending;
         for (const t of pool) {
@@ -531,9 +461,6 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
         }
       }
 
-      // Radio echoes the seed and repeats entries; the queue must never show
-      // the playing track or the same song twice. SameSong, not just videoId:
-      // separate uploads of one recording share art and titles.
       const clean = [];
       for (const t of up) {
         if (!validTrack(t) || t.videoId === seed.videoId) continue;
@@ -541,10 +468,6 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
         clean.push(t);
       }
 
-      // Autoplay was armed but the user queued tracks while radio was still
-      // fetching: keep theirs first and append radio behind. Otherwise radio
-      // REPLACES the queue - that is what the C++ player does, and it is why
-      // playing a track after building a queue starts a fresh station.
       const merge = autoplay && autoplayArmed && S.queue.length > 0;
       if (merge) {
         for (const t of clean) {
@@ -556,8 +479,6 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       }
       S.status = S.queue.length ? `Queue: ${S.queue.length} tracks` : 'Queue empty';
 
-      // Autoplay Landing: play the first result, unless the user has started
-      // something of their own in the meantime.
       if (autoplay && autoplayArmed) {
         autoplayArmed = false;
         const first = S.queue.shift();
@@ -572,8 +493,6 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       S.radioBusy = false;
     }
   }
-
-  // ---- playlists ----------------------------------------------------------
 
   function playlistCreate(rawName) {
     const base = core.cleanPlaylistName(rawName);
@@ -638,15 +557,11 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     const t = p.tracks[index];
     if (!validTrack(t)) return false;
     S.playlistCtx = { active: true, id, index, shuffleLeft: [], shufflePassLive: false };
-    // Starting directly on the last entry seeds radio, so the fall-through when
-    // it ends lands on music instead of silence.
     const seed = S.queue.length === 0 && index === p.tracks.length - 1;
     play(t, { keepPlaylist: true });
     if (seed) background(startRadio(t));
     return true;
   }
-
-  // ---- mix ----------------------------------------------------------------
 
   async function mapLimit(items, limit, fn) {
     let cursor = 0;
@@ -707,9 +622,6 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     return true;
   }
 
-  // Rebuild costs one search per artist, so a selection that already produced
-  // the mix in memory reuses it. `force` is the explicit Rebuild button, which
-  // must always actually rebuild.
   function confirmArtists(force = false) {
     const fresh = !force &&
       S.mix.length > 0 &&
@@ -727,8 +639,6 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     if (snapped === 0) delete S.lyricOffsets[S.current.videoId];
     else S.lyricOffsets[S.current.videoId] = snapped;
   }
-
-  // ---- dispatch -----------------------------------------------------------
 
   async function dispatch(msg) {
     const cmd = String(msg?.cmd || '');
@@ -827,8 +737,6 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       case 'setLyricSources':
         S.lyricSources = sanitizeSources(msg.sources);
         S.status = `Lyrics: ${S.lyricSources.length} source${S.lyricSources.length === 1 ? '' : 's'}`;
-        // The cached result came from the previous set; drop the per-track
-        // skips so the next poll re-resolves with the new order.
         if (S.hasCurrent) S.current = { ...S.current, skipSources: [] };
         break;
 

@@ -1,8 +1,3 @@
-// Gate tests. No dependencies: the correct position is found by sweeping,
-// which also proves the tolerance window behaves.
-//
-//   node test-captcha.mjs
-
 const BASE = process.env.BASE || 'http://127.0.0.1:8788';
 
 let pass = 0;
@@ -12,10 +7,6 @@ const check = (label, ok, detail = '') => {
   else { fail++; console.log(`  FAIL  ${label}${detail ? '  ·  ' + detail : ''}`); }
 };
 
-// A previous suite (test-otp) shells out to `wrangler d1 execute`, which locks
-// the local database for a moment. A request landing in that window fails to
-// connect, so retry rather than report a product failure that is really test
-// setup.
 async function req(url, opts, tries = 4) {
   for (let i = 0; ; i++) {
     try {

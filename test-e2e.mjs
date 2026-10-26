@@ -1,13 +1,7 @@
-// End-to-end exercise of the player's mechanics against the running server.
-// Mirrors the exact command sequence the browser sends, as a signed-in account.
-//
-//   node test-e2e.mjs
-
 import fs from 'node:fs';
 
 const BASE = process.env.BASE || 'http://127.0.0.1:8788';
 
-// Cookie-carrying fetch: Node does not persist cookies between calls.
 let cookie = '';
 async function api(path, opts = {}) {
   const res = await fetch(BASE + path, {
@@ -60,8 +54,6 @@ const run = async () => {
   let s = await state();
   let cat = await catalog();
 
-  // The catalogue warms in the background on a cold start, so poll the way a
-  // browser does rather than expecting it on the first reply.
   for (let i = 0; i < 40 && !cat.ready; i++) {
     await sleep(1500);
     cat = await catalog();
@@ -72,8 +64,6 @@ const run = async () => {
   check('trending loaded', cat.trending.length > 0, `${cat.trending.length} tracks`);
   check('region resolved', !!cat.countryName, cat.countryName);
 
-  // Reset anything a previous run left behind, so the assertions below are
-  // about behaviour rather than about test order.
   s = await cmd('queueClear');
   for (let i = 0; i < 3 && s.repeat !== 0; i++) s = await cmd('repeat');
   if (s.shuffle) s = await cmd('shuffle');
@@ -86,8 +76,6 @@ const run = async () => {
   const a2 = cat.country[1]?.name;
   const a3 = cat.country[2]?.name;
 
-  // The picker must stay open while artists are being chosen. It used to be
-  // derived from "no artists selected", so the first pick closed it.
   s = await cmd('changeArtists');
   check('gate opens for picking', s.artistGate === true);
   s = await cmd('toggleArtist', { name: a1 });
@@ -113,8 +101,6 @@ const run = async () => {
   }
   check('no same-song duplicates', dupes === 0, `${dupes} dupes in ${s.mix.length}`);
 
-  // Rebuild must actually rebuild. The gate's Build button is allowed to reuse
-  // a mix that already matches the selection; the Rebuild button is not.
   s = await cmd('buildMix');
   check('plain build reuses the existing mix', s.mixLoading === false);
   s = await cmd('buildMix', { force: true });
@@ -127,13 +113,8 @@ const run = async () => {
   check('transport loading', s.transport === 'loading');
   check('current set', s.current?.videoId === s.mix[0].videoId, s.current?.title);
 
-  // Background radio must not drag the view back when it lands: it saves a
-  // document that predates this setView.
   await cmd('setView', { view: 'home' });
 
-  // Playback intent must survive the request boundary: every poll rebuilds the
-  // player from D1, and an unpersisted `transport` reported "idle" and paused
-  // the audio 1.5 s after it started.
   s = await cmd('transport', { state: 'playing' });
   const afterPoll = await state();
   check('transport survives between requests', afterPoll.transport === 'playing', afterPoll.transport);
@@ -141,8 +122,6 @@ const run = async () => {
   check('radio filled the queue', s.queueCount > 40, `${s.queueCount} tracks`);
   check('view survives background radio', s.view === 'home', s.view);
 
-  // The queue is only sent to the queue view, so look at it the way a client
-  // would before asserting on its contents.
   s = await cmd('setView', { view: 'queue' });
   check('queue excludes the seed', !s.queue.some((t) => t.videoId === s.current.videoId));
 
@@ -207,7 +186,6 @@ const run = async () => {
   s = await cmd('next', { pos: 200, dur: 210 });
   check('next stayed in playlist', plIds.has(s.current.videoId), s.current.title);
 
-  // The last entry seeds radio so the fall-through lands on music, not silence.
   s = await cmd('queueClear');
   s = await cmd('playlistPlay', { id: pl.id, index: 1 });
   for (let i = 0; i < 20 && s.queueCount === 0; i++) { await sleep(500); s = await state(); }
@@ -222,7 +200,6 @@ const run = async () => {
   if (health.backend === 'cloudflare-d1') {
     check('state is stored in D1', true, 'skipping file assertion');
   } else {
-    // The save is debounced (~1.2 s) so a volume drag is not 60 writes a second.
     await sleep(1800);
     const file = `./data/state/${userId}.json`;
     const ok = fs.existsSync(file);

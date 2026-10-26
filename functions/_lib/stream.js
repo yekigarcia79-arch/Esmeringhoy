@@ -1,10 +1,3 @@
-// Audio proxy.
-//
-// The resolved googlevideo URL is signed for the Worker's egress IP (`ip=` in
-// the query string), so handing it to the browser would both fail and leak the
-// signed URL. The Function holds it and relays byte ranges instead — the same
-// shape as the loopback proxy inside the C++ player.
-
 import * as it from './innertube.js';
 import { noteDuration, noteLoudness } from './catalog.js';
 import { readCache, writeCache } from './db.js';
@@ -15,11 +8,6 @@ const UA =
 
 const TTL_MARGIN_SEC = 60;
 
-// Two levels, because one is not enough on Cloudflare. The Map dies with the
-// isolate, and isolates are recycled constantly, so on its own it mostly misses
-// in production — a cold miss costs ~800 ms of innertube before the first byte.
-// The D1 row outlives the isolate, which is the difference between a track
-// starting instantly and the spinner you see.
 const cache = new Map();
 
 function expiryOf(url) {
@@ -53,9 +41,6 @@ export async function resolve(videoId, { force = false, env = null } = {}) {
   };
   cache.set(videoId, entry);
 
-  // The signed URL is bound to the Worker's egress IP, so a row written in one
-  // colo may be refused in another. That is fine: proxyAudio retries a 403 by
-  // resolving again, so a cross-colo miss degrades to the old behaviour.
   if (env && entry.expiresAt - TTL_MARGIN_SEC > now) {
     await writeCache(env, `stream:${videoId}`, entry, entry.expiresAt - TTL_MARGIN_SEC).catch(() => {});
   }
@@ -92,8 +77,6 @@ export async function proxyAudio(request, videoId, env) {
     return new Response(`resolve failed: ${e.message}`, { status: 502 });
   }
 
-  // An expired or rejected URL is the one error worth retrying. A cached row
-  // from another colo lands here too, since the signature is IP-bound.
   if (upstream.status === 403 || upstream.status === 410) {
     try {
       entry = await resolve(videoId, { force: true, env });

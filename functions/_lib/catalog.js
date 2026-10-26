@@ -1,25 +1,10 @@
-// Shared catalogue: the chart, the region and the home feed.
-//
-// Stored as ONE row in D1 rather than in the Cache API. The Cache API is
-// per-colo and is not reliably shared between requests, so anything that must
-// survive a request boundary lives in the database.
-//
-// This data is deliberately NOT part of the polled snapshot: the artist list is
-// ~40 KB, and sending it every 1.5 s would be absurd. The client fetches it once
-// from /api/catalog and keeps it.
-
 import * as it from './innertube.js';
 import { readCache, writeCache } from './db.js';
 
-// Versioned on purpose: the row lives for a week, so a change to what this
-// function produces would otherwise stay invisible until the TTL expired. Bump
-// the suffix whenever the shape or the limits change.
 const KEY = 'catalog:v2';
 const WEEK = 7 * 24 * 3600;
 const DAY = 24 * 3600;
 const SIX_HOURS = 6 * 3600;
-
-// ---- region ----------------------------------------------------------------
 
 const COUNTRY_NAMES = {
   US: 'United States', GB: 'United Kingdom', PH: 'Philippines', CA: 'Canada',
@@ -38,8 +23,6 @@ async function fetchText(url, timeout = 2500) {
   return res.text();
 }
 
-// The country is a LABEL and a cache key only - YouTube personalises the chart
-// by egress IP, so it is never a request parameter.
 async function resolveRegion() {
   let code = '';
   let name = '';
@@ -87,14 +70,6 @@ async function resolveRegion() {
     : { code: 'GLOBAL', name: 'Worldwide' };
 }
 
-// ---- artists ---------------------------------------------------------------
-
-// 40 from the YouTube chart plus up to 120 global names from kworb's Spotify
-// totals. The tiles lazy-load their artwork, so a long list costs nothing until
-// it is actually scrolled — the cap is only about how much scrolling is useful.
-// kworb is a third-party HTML scrape and does fail; an empty Global tab is worse
-// than a generic one, so a failed scrape falls back to a curated list and is
-// cached for an hour instead of a week, so it retries soon.
 async function fetchArtists() {
   const [country, kworb] = await Promise.all([
     it.chartArtists().catch(() => []),
@@ -122,24 +97,14 @@ async function fetchArtists() {
   }
 
   if (degraded && global.length === 0) {
-    // Nothing at all came back. Do not pretend this is a valid catalogue.
     throw new Error('artist fetch returned nothing');
   }
 
   return { value: { country, global }, ttl: degraded ? 3600 : WEEK };
 }
 
-// ---- read / warm -----------------------------------------------------------
-
 const fresh = (section, now) => (section && section.exp > now ? section.value : null);
 
-// One D1 row, one read. Returns whatever is still valid plus the raw document
-// so the caller can hand it back to warmCatalog without a second read.
-//
-// Memoised per isolate for a few seconds. The row is ~40 KB of JSON and changes
-// about once a week, but it was read and parsed on EVERY command — including a
-// tab switch, which needs none of it. A burst of clicks now costs one read
-// instead of one per click.
 let memo = null;
 const MEMO_SEC = 15;
 
@@ -161,8 +126,6 @@ export async function getCatalog(env) {
   return value;
 }
 
-// Fills only the sections that are missing or expired, then writes the row back
-// once. Concurrent warms simply overwrite each other with equivalent data.
 export async function warmCatalog(env, snap) {
   const now = Date.now() / 1000;
   const data = { ...(snap?.data || {}) };
@@ -181,17 +144,13 @@ export async function warmCatalog(env, snap) {
       data.trending = { value: { tracks, country }, exp: now + SIX_HOURS };
     }
     await writeCache(env, KEY, data, now + WEEK);
-    memo = null; // the next read must see what was just written
+    memo = null;
     return true;
   } catch (e) {
     console.error('[catalog] warm failed', e?.message || e);
     return false;
   }
 }
-
-// ---- artist artwork --------------------------------------------------------
-// One iTunes lookup per tile, cached per name. Doing it here rather than during
-// the artist fetch keeps that fetch at two subrequests instead of sixty.
 
 export async function resolveArtistThumb(env, name) {
   if (!name) return '';
@@ -200,16 +159,9 @@ export async function resolveArtistThumb(env, name) {
   if (row && row.expiresAt > Date.now() / 1000) return row.value;
 
   const url = await it.artistArt(name).catch(() => '');
-  // A hit is good for a week; a miss only for an hour. Caching a miss for a
-  // week made every failed tile permanently blank.
   await writeCache(env, key, url || '', Date.now() / 1000 + (url ? WEEK : 3600));
   return url;
 }
-
-// ---- per-track metadata ----------------------------------------------------
-// Best-effort and isolate-local. Workers cannot keep this across requests, so a
-// cold isolate forgets it; the /player resolve fills it in again on the next
-// play. It only ever affects whether a duration shows as "—".
 
 const durations = new Map();
 const loudness = new Map();
