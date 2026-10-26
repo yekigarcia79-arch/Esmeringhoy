@@ -192,6 +192,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       mix: S.view === 'mix' ? S.mix : [],
       playlists: S.playlists.map(lightPlaylist),
       jump,
+      history: S.view === 'history' ? S.history.slice().reverse() : [],
       picks: S.homePicks.slice(0, 6),
       countryName: regionName,
       selectedArtists: S.selectedArtists,
@@ -648,7 +649,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
         S.view = 'home';
         break;
       case 'setView':
-        if (['home', 'mix', 'playlists', 'queue', 'lyrics', 'now', 'search'].includes(msg.view)) {
+        if (['home', 'mix', 'playlists', 'queue', 'lyrics', 'now', 'search', 'history'].includes(msg.view)) {
           S.view = msg.view;
         }
         break;

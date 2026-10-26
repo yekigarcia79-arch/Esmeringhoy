@@ -8,6 +8,7 @@ let viewCtx = {};
 let plDetail = null;
 let lastRev = -1;
 let lastViewSig = '';
+let histQuery = '';
 
 let regMode = 'open';
 
@@ -306,6 +307,7 @@ function viewSignature() {
     case 'queue': return `q:${S.queueCount}:${S.current?.videoId || ''}:${S.transport}`;
     case 'lyrics': return `ly:${S.current?.videoId || ''}:${S.lyrics?.source || ''}:${S.lyrics?.lines?.length || 0}`;
     case 'now': return `now:${S.current?.videoId || ''}`;
+    case 'history': return `hist:${S.history?.length || 0}:${S.current?.videoId || ''}`;
     default: return `home:${S.picks.length}:${S.jump.length}:${CAT.trending.length}:${S.mixCount}`;
   }
 }
@@ -328,7 +330,14 @@ function renderView() {
     case 'queue': view.innerHTML = renderQueueView(); break;
     case 'lyrics': view.innerHTML = renderLyricsView(); break;
     case 'now': view.innerHTML = renderNowView(); break;
+    case 'history': view.innerHTML = renderHistoryView(); break;
     default: view.innerHTML = renderHomeView(); break;
+  }
+
+  if (S.view === 'history') {
+    const q = $('#histQ');
+    if (q) q.value = histQuery;
+    paintHistoryRows();
   }
 
   $('#content').scrollTop = scroll;
@@ -734,6 +743,52 @@ function renderNowView() {
         <div class="np-lyric-teaser">${teaser}</div>
       </div>
     </div>`;
+}
+
+function renderHistoryView() {
+  const total = (S.history || []).length;
+
+  if (!total) {
+    return `<header class="hero">
+        <p class="eyebrow">History</p>
+        <h1>Nothing played yet</h1>
+        <p>Tracks land here once they have played. The list keeps the last 100.</p>
+      </header>`;
+  }
+
+  return `
+    <header class="hero">
+      <p class="eyebrow">History</p>
+      <h1>${total} track${total === 1 ? '' : 's'}</h1>
+      <p>Newest first. The filter runs in this tab, so typing does not wait on the server.</p>
+    </header>
+    <div class="hist-bar">
+      <input id="histQ" type="search" placeholder="Filter by title, artist or album" aria-label="Filter history" autocomplete="off" spellcheck="false">
+      <span class="hist-count" id="histCount"></span>
+    </div>
+    <div id="histRows"></div>`;
+}
+
+function historyMatches(t, q) {
+  if (!q) return true;
+  const hay = `${t.title || ''} ${t.artist || ''} ${t.album || ''}`.toLowerCase();
+  return q.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
+}
+
+function paintHistoryRows() {
+  const all = S.history || [];
+  const rows = all.filter((t) => historyMatches(t, histQuery));
+  viewList = rows;
+
+  const box = $('#histRows');
+  if (!box) return;
+
+  box.innerHTML = rows.length
+    ? `<div class="rows">${rows.map((t, i) => trackRow(t, i)).join('')}</div>`
+    : `<div class="empty"><div class="big">Nothing matches</div><div>Try another word, or clear the filter.</div></div>`;
+
+  const count = $('#histCount');
+  if (count) count.textContent = histQuery ? `${rows.length} of ${all.length}` : `${all.length}`;
 }
 
 let lastLyricIdx = -2;
@@ -1297,8 +1352,13 @@ $('#view').addEventListener('submit', (e) => {
   toast('Playlist created');
 });
 
-$('#content').addEventListener('wheel', () => { userScrolledAt = Date.now(); }, { passive: true });
-$('#content').addEventListener('touchmove', () => { userScrolledAt = Date.now(); }, { passive: true });
+$('#view').addEventListener('input', (e) => {
+  if (e.target.id !== 'histQ') return;
+  histQuery = e.target.value;
+  paintHistoryRows();
+});
+
+$('#content').addEventListener('wheel', () => { userScrolledAt = Date.now(); }, { passive: true });$('#content').addEventListener('touchmove', () => { userScrolledAt = Date.now(); }, { passive: true });
 
 async function reloadDetail(id) {
   const res = await fetch(`/api/playlist/${encodeURIComponent(id)}`);
@@ -1531,6 +1591,7 @@ function resetClientState() {
   lastLyricIdx = -2;
   lastRev = -1;
   loadedId = null;
+  histQuery = '';
   activeTab = 'country';
   gateSig = '';
   CAT = { country: [], global: [], trending: [], countryName: 'Worldwide', ready: false };

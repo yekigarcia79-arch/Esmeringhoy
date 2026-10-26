@@ -785,6 +785,38 @@ button.lyr-line:active { transform: scale(0.995); }
   margin-bottom: 8px;
 }
 
+.hist-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 18px;
+}
+
+.hist-bar input {
+  flex: 1;
+  min-width: 0;
+  max-width: 420px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 10px 16px;
+  font: 400 13px var(--font-ui);
+  color: var(--ink);
+  outline: none;
+  transition: border-color var(--t-fast) var(--ease);
+}
+
+.hist-bar input::placeholder { color: var(--ink-4); }
+.hist-bar input:focus-visible { border-color: var(--line-3); }
+
+.hist-count {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-3);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
 .sk { background: linear-gradient(90deg, var(--surface-2) 25%, var(--surface-3) 37%, var(--surface-2) 63%); background-size: 400% 100%; animation: shimmer 1.4s infinite linear; border-radius: 4px; }
 @keyframes shimmer { 0% { background-position: 100% 0; } 100% { background-position: 0 0; } }
 
