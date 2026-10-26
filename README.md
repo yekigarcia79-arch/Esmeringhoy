@@ -193,6 +193,30 @@ from the Spotify display name, and the `REGISTRATION` rules still apply.
    reports whether it is configured, and the sign-in screen hides the button and its
    "or" divider when it is not.
 
+#### The five-account ceiling
+
+A new Spotify app starts in **Development Mode**, and Spotify limits that hard:
+
+| | |
+|---|---|
+| Authenticated users | **5**, including the app owner |
+| Each one | must be added under **Settings → Users Management → Add new user** |
+| App owner | needs a Spotify **Premium** account for the app to function |
+| Anyone not on the list | signs in fine, then every Web API call returns **403** |
+
+That last row is the confusing one, and it is what the app reports as "not on
+the app's allowlist": Spotify hands out a token to an account it has not
+approved, and only refuses at `/v1/me`. Nothing about the flow is wrong — the
+account is simply not permitted.
+
+**Lifting the limit is not available to individuals.** Since 15 May 2025 Spotify
+only accepts Extended Quota applications from **organisations**, and the
+requirements include a registered business, a launched service, **250,000 monthly
+active users**, presence in key markets, and a review of up to six weeks.
+
+So for a personal project this feature is **five Spotify accounts, permanently**.
+Esmeringhoy's own accounts have no such limit — that is the login that scales.
+
 For local development, `.dev.vars` (gitignored) takes the same three names; see
 `.dev.vars.example`. `SPOTIFY_REDIRECT_URI` is optional — without it the callback URL
 is derived from the request origin, which is correct for both `127.0.0.1:8788` and
