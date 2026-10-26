@@ -2,8 +2,10 @@ import { hit, reset, peek, commit } from './functions/_lib/limits.js';
 import { mayStream, registrationRefusal, registrationMode } from './functions/_lib/access.js';
 import {
   spotifyConfig, authorizeUrl, usernameSeed, newState, stateCookie, clearedStateCookie, STATE_COOKIE, STATE_TTL,
+  normalizeTrack, normalizePlaylist, cleanName, matchScore, bestMatch, sealSecret, openSecret, vaultEnabled,
 } from './functions/_lib/spotify.js';
 import { USERNAME_RE } from './functions/_lib/auth.js';
+import { createPlayer } from './functions/_lib/player.js';
 
 let pass = 0;
 let fail = 0;
@@ -222,8 +224,12 @@ async function spotify() {
   check('authorize carries the challenge', url.searchParams.get('code_challenge') === 'ch-456');
   check('authorize uses S256', url.searchParams.get('code_challenge_method') === 'S256');
   check('authorize redirect matches config', url.searchParams.get('redirect_uri') === cfg.redirectUri);
-  check('scope is identity only',
-    url.searchParams.get('scope') === 'user-read-private user-read-email', url.searchParams.get('scope'));
+  const scope = url.searchParams.get('scope');
+  check('scope can read the profile', scope.includes('user-read-private') && scope.includes('user-read-email'));
+  check('scope can read private playlists', scope.includes('playlist-read-private'));
+  check('scope can read collaborative playlists', scope.includes('playlist-read-collaborative'));
+  check('scope can read saved tracks', scope.includes('user-library-read'));
+  check('scope never asks for write access', !/\b(user-|playlist-)?(modify|follow|write)/.test(scope), scope);
   check('the secret never reaches the browser', !url.toString().includes('shh'));
 
   const a = await newState();
@@ -267,12 +273,134 @@ async function spotify() {
   const empty = usernameSeed({});
   check('no profile still yields a valid name', USERNAME_RE.test(empty), empty);
 }
+async function library() {
+  console.log('\n[11] spotify library: normalising');
+
+  check('a missing track is dropped', normalizeTrack(null) === null);
+  check('a local file is dropped', normalizeTrack({ id: 'x', is_local: true }) === null);
+  check('a podcast episode is dropped', normalizeTrack({ id: 'x', type: 'episode' }) === null);
+  check('a track without an id is dropped', normalizeTrack({ name: 'x' }) === null);
+
+  const t = normalizeTrack({
+    id: '4uLU6hMCjMI75M1A2tKUQC',
+    name: 'Never Gonna Give You Up',
+    type: 'track',
+    duration_ms: 213573,
+    artists: [{ name: 'Rick Astley' }, { name: 'Guest' }],
+    album: { name: 'Whenever You Need Somebody', images: [{ url: 'https://i/1.jpg' }, { url: 'https://i/2.jpg' }] },
+  });
+  check('the id survives', t.id === '4uLU6hMCjMI75M1A2tKUQC');
+  check('artists are joined', t.artist === 'Rick Astley, Guest', t.artist);
+  check('duration is converted to seconds', t.duration_sec === 214, String(t.duration_sec));
+  check('the largest artwork is taken first', t.thumb === 'https://i/1.jpg');
+  check('the album name survives', t.album === 'Whenever You Need Somebody');
+
+  const bare = normalizeTrack({ id: 'x', name: 'y' });
+  check('a track without artwork is still usable', bare && bare.thumb === '' && bare.artist === '');
+
+  const p = normalizePlaylist({
+    id: 'pl1', name: '  Road trip  ', snapshot_id: 'snap',
+    images: [{ url: 'https://i/pl.jpg' }], owner: { display_name: 'Ada' }, tracks: { total: 42 },
+  });
+  check('playlist id', p.playlist_id === 'pl1');
+  check('playlist name is trimmed', p.name === 'Road trip', p.name);
+  check('playlist cover', p.image === 'https://i/pl.jpg');
+  check('playlist owner', p.owner === 'Ada');
+  check('playlist track count', p.track_count === 42);
+  check('playlist snapshot', p.snapshot_id === 'snap');
+  check('a nameless playlist gets a label', normalizePlaylist({ id: 'z' }).name === 'Untitled');
+  check('a playlist without an id is dropped', normalizePlaylist({ name: 'x' }) === null);
+
+  console.log('\n[12] spotify library: matching a track to youtube');
+
+  check('bracketed credits are ignored', cleanName('Song (feat. Someone)') === 'song', cleanName('Song (feat. Someone)'));
+  check('square brackets are ignored too', cleanName('Song [Remastered]') === 'song');
+  check('non-latin titles survive', cleanName('夜に駆ける') === '夜に駆ける', cleanName('夜に駆ける'));
+  check('punctuation collapses', cleanName('Hey,   Jude!') === 'hey jude');
+
+  const want = { title: 'Never Gonna Give You Up', artist: 'Rick Astley', duration_sec: 214 };
+  const studio = { videoId: 'dQw4w9WgXcQ', title: 'Never Gonna Give You Up (Official Video)', artist: 'Rick Astley', durationSec: 213 };
+  const live = { videoId: 'live123', title: 'Never Gonna Give You Up (Live)', artist: 'Rick Astley', durationSec: 214 };
+  const cover = { videoId: 'cover123', title: 'Never Gonna Give You Up', artist: 'Some Cover Band', durationSec: 214 };
+  const wrong = { videoId: 'other123', title: 'Bohemian Rhapsody', artist: 'Queen', durationSec: 355 };
+
+  const studioScore = matchScore(want, studio);
+  check('an exact match scores high', studioScore >= 0.9, studioScore.toFixed(2));
+  check('a live version scores lower than the studio cut', matchScore(want, live) < studioScore,
+    `${matchScore(want, live).toFixed(2)} < ${studioScore.toFixed(2)}`);
+  check('a live version is refused outright', matchScore(want, live) < 0.6, matchScore(want, live).toFixed(2));
+  check('a different song scores zero', matchScore(want, wrong) === 0);
+  check('a cover by an unknown artist is not preferred', matchScore(want, cover) < studioScore);
+
+  check('the best candidate wins', bestMatch(want, [wrong, cover, studio])?.track.videoId === 'dQw4w9WgXcQ');
+  check('nothing is returned when nothing matches', bestMatch(want, [wrong]) === null);
+  check('candidates without a video id are skipped', bestMatch(want, [{ ...studio, videoId: '' }]) === null);
+
+  console.log('\n[13] spotify library: the token vault');
+
+  check('the vault is off without a key', vaultEnabled({}) === false);
+  check('without a key the token is stored raw', (await sealSecret({}, 'rt-1')) === 'raw:rt-1');
+  check('a raw token reads back', (await openSecret({}, 'raw:rt-1')) === 'rt-1');
+
+  const env = { SPOTIFY_TOKEN_KEY: 'a long random passphrase' };
+  check('the vault reports on with a key', vaultEnabled(env) === true);
+
+  const sealed = await sealSecret(env, 'rt-secret-value');
+  check('a sealed token is not the plaintext', !sealed.includes('rt-secret-value'), sealed.slice(0, 12) + '…');
+  check('a sealed token is marked as encrypted', sealed.startsWith('enc:'));
+  check('a sealed token reads back', (await openSecret(env, sealed)) === 'rt-secret-value');
+  check('a different key cannot read it', (await openSecret({ SPOTIFY_TOKEN_KEY: 'other' }, sealed)) === '');
+  check('garbage reads as empty', (await openSecret(env, 'enc:nope')) === '');
+  check('two seals of the same value differ', (await sealSecret(env, 'x')) !== (await sealSecret(env, 'x')));
+  check('an empty token stays empty', (await sealSecret(env, '')) === '');
+}
+
+async function playback() {
+  console.log('\n[14] playing a spotify playlist');
+
+  const t = (n) => ({ videoId: `vid-${n}`, title: `Song ${n}`, artist: 'Artist', album: 'Album', thumb: '', durationSec: 200 });
+
+  const player = createPlayer({ initial: null });
+
+  await player.dispatch({ cmd: 'play', track: t(1), radio: false });
+  check('the track becomes current', player.S.current?.videoId === 'vid-1');
+  check('radio is not started when asked not to', player.S.queue.length === 0, String(player.S.queue.length));
+  check('nothing is pending', (await player.pending(), true));
+
+  await player.dispatch({ cmd: 'queueBulk', tracks: [t(2), t(3), t(4)] });
+  check('the rest of the playlist fills the queue', player.S.queue.length === 3, String(player.S.queue.length));
+  check('the queue keeps playlist order', player.serialize().queue.map((x) => x.videoId).join(',') === 'vid-2,vid-3,vid-4');
+
+  await player.dispatch({ cmd: 'next' });
+  check('next takes the first queued track', player.S.current?.videoId === 'vid-2');
+  check('and shortens the queue', player.S.queue.length === 2, String(player.S.queue.length));
+  check('the replaced track is remembered', player.S.history.at(-1)?.videoId === 'vid-1');
+
+  await player.dispatch({ cmd: 'queueBulk', tracks: [t(9), { title: 'no id' }, t(10)] });
+  check('bulk insert drops tracks without an id', player.S.queue.length === 2, String(player.S.queue.length));
+
+  const many = Array.from({ length: 260 }, (_, i) => t(i + 20));
+  await player.dispatch({ cmd: 'queueBulk', tracks: many });
+  check('bulk insert is capped at 200', player.S.queue.length === 200, String(player.S.queue.length));
+
+  await player.dispatch({ cmd: 'queueBulk', tracks: [] });
+  check('an empty bulk clears the queue', player.S.queue.length === 0);
+
+  const restored = createPlayer({ initial: player.serialize() });
+  check('the queue survives a round trip through storage', restored.S.queue.length === 0);
+
+  const kept = createPlayer({ initial: { queue: [t(7), t(8)], current: t(7), hasCurrent: true } });
+  check('a stored queue is read back', kept.S.queue.length === 2, String(kept.S.queue.length));
+}
+
 const run = async () => {
   await counters();
   streaming();
   await budgets();
   registration();
   await spotify();
+  await library();
+  await playback();
   Date.now = realNow;
   console.log(`\n${pass} passed, ${fail} failed\n`);
   process.exit(fail ? 1 : 0);

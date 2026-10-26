@@ -1,6 +1,7 @@
 import {
   ensureSchema, loadState, saveState, createUser, findUserByUsername, findUserByEmail, updateUserPass,
   setUserEmail, readCache, writeCache, findUserBySpotify, setUserSpotify, createSpotifyUser,
+  findUserById, saveSpotifyAccount, loadSpotifyAccount, deleteSpotifyAccount,
 } from '../_lib/db.js';
 import * as auth from '../_lib/auth.js';
 import { startOtp, verifyOtp, normEmail, validEmail } from '../_lib/otp.js';
@@ -14,6 +15,7 @@ import * as keys from '../_lib/keys.js';
 import * as limits from '../_lib/limits.js';
 import { mayStream, registrationRefusal, registrationMode } from '../_lib/access.js';
 import * as spotify from '../_lib/spotify.js';
+import * as spLib from '../_lib/spotifylibrary.js';
 
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
 
@@ -171,6 +173,25 @@ function backTo(location, extra = {}) {
     status: 302,
     headers: { location, 'cache-control': 'no-store', ...extra },
   });
+}
+
+function sameSiteNavigation(request) {
+  const site = request.headers.get('sec-fetch-site');
+  if (site && site !== 'same-origin' && site !== 'none') return false;
+  return auth.sameOrigin(request);
+}
+
+function spotifyFailure(e) {
+  const code = e?.code || '';
+  if (code === 'reconnect' || code === 'unlinked') {
+    return json({ error: 'Spotify needs to be connected again.', reconnect: true }, 409, CORS_H);
+  }
+  if (code === 'missing') return json({ error: 'That playlist is not imported yet.' }, 404, CORS_H);
+  if (e?.status === 403) {
+    return json({ error: 'Spotify refused the request for this account.' }, 403, CORS_H);
+  }
+  console.error('[spotify] library', String(e?.message || e).slice(0, 160));
+  return json({ error: 'Spotify did not answer. Try again in a moment.' }, 502, CORS_H);
 }
 
 async function handleRegister(ctx, env, request) {
@@ -401,6 +422,7 @@ export async function onRequest(ctx) {
           backend: 'cloudflare-d1',
           registration: registrationMode(env),
           spotify: spotify.spotifyConfig(env, url.origin).configured,
+          spotifyVault: spotify.vaultEnabled(env),
         },
         200,
         CORS_H,
@@ -502,10 +524,15 @@ export async function onRequest(ctx) {
       const ip = auth.clientIp(request);
       if ((await limits.hit(env, 'spstart:' + ip, 20, 600)).over) return backTo('/?spotify=rate');
 
+      const wantsLink = url.searchParams.get('link') === '1';
+      const session = wantsLink ? await auth.readSession(env, request) : null;
+      if (wantsLink && (!session || !sameSiteNavigation(request))) return backTo('/?spotify=state');
+
       const { state, verifier, challenge } = await spotify.newState();
       const invite = String(url.searchParams.get('invite') || '').slice(0, 64);
+      const link = session ? Number(session.user.id) : 0;
 
-      await writeCache(env, 'spstate:' + state, { verifier, ip, invite }, secs() + spotify.STATE_TTL);
+      await writeCache(env, 'spstate:' + state, { verifier, ip, invite, link }, secs() + spotify.STATE_TTL);
 
       return backTo(spotify.authorizeUrl(cfg, state, challenge), {
         'set-cookie': spotify.stateCookie(state, auth.isSecure(request)),
@@ -557,32 +584,60 @@ export async function onRequest(ctx) {
       if (!spotifyId) return fail('profile', 'no id in the profile');
 
       const email = normEmail(String(profile?.email || ''));
+      const linkUserId = Number(row.value?.link || 0);
 
-      let user = await findUserBySpotify(env, spotifyId);
+      let user = null;
 
-      if (!user && email) {
-        const byEmail = await findUserByEmail(env, email);
-        if (byEmail && !byEmail.spotify_id) {
-          await setUserSpotify(env, byEmail.id, spotifyId);
-          user = byEmail;
+      if (linkUserId) {
+        const target = await findUserById(env, linkUserId);
+        if (!target) return fail('state');
+
+        const owner = await findUserBySpotify(env, spotifyId);
+        if (owner && Number(owner.id) !== linkUserId) return fail('taken');
+        if (target.spotify_id && String(target.spotify_id) !== spotifyId) return fail('taken');
+
+        if (!target.spotify_id) await setUserSpotify(env, target.id, spotifyId);
+        user = target;
+      } else {
+        user = await findUserBySpotify(env, spotifyId);
+
+        if (!user && email) {
+          const byEmail = await findUserByEmail(env, email);
+          if (byEmail && !byEmail.spotify_id) {
+            await setUserSpotify(env, byEmail.id, spotifyId);
+            user = byEmail;
+          }
+        }
+
+        if (!user) {
+          const refused = registrationRefusal(env, { invite: row.value?.invite });
+          if (refused) return fail('closed');
+
+          const name = await uniqueName(env, spotify.usernameSeed(profile));
+          const id = await createSpotifyUser(env, name, name.toLowerCase(), spotifyId, email || null);
+          if (!id) return fail('error');
+
+          user = await findUserBySpotify(env, spotifyId);
+          if (!user) return fail('error');
         }
       }
 
-      if (!user) {
-        const refused = registrationRefusal(env, { invite: row.value?.invite });
-        if (refused) return fail('closed');
-
-        const name = await uniqueName(env, spotify.usernameSeed(profile));
-        const id = await createSpotifyUser(env, name, name.toLowerCase(), spotifyId, email || null);
-        if (!id) return fail('error');
-
-        user = await findUserBySpotify(env, spotifyId);
-        if (!user) return fail('error');
+      try {
+        await saveSpotifyAccount(env, user.id, {
+          spotify_id: spotifyId,
+          secret: await spotify.sealSecret(env, tokens.refresh_token || ''),
+          scope: String(tokens.scope || spotify.SCOPE),
+          access_token: String(tokens.access_token || ''),
+          access_expires: secs() + Math.max(60, Number(tokens.expires_in || 3600)),
+          linked_at: secs(),
+        });
+      } catch (e) {
+        console.error('[spotify] token store', String(e?.message || e).slice(0, 120));
       }
 
       const token = await auth.startSession(env, user.id);
 
-      const headers = new Headers({ location: '/', 'cache-control': 'no-store' });
+      const headers = new Headers({ location: '/?spotify=linked', 'cache-control': 'no-store' });
       headers.append('set-cookie', auth.sessionCookie(token, secure));
       headers.append('set-cookie', spotify.clearedStateCookie(secure));
 
@@ -598,6 +653,7 @@ export async function onRequest(ctx) {
           required,
           registration: registrationMode(env),
           spotify: spotify.spotifyConfig(env, url.origin).configured,
+          spotifyVault: spotify.vaultEnabled(env),
         },
         200,
         CORS_H,
@@ -681,6 +737,79 @@ export async function onRequest(ctx) {
     if (path === '/state' && method === 'GET') {
       const player = await loadPlayer(ctx, env, userId);
       return json(await decorate(ctx, env, player.snapshot()));
+    }
+
+    if (path === '/spotify/library' && method === 'GET') {
+      const cfg = spotify.spotifyConfig(env, url.origin);
+      const account = await loadSpotifyAccount(env, userId);
+
+      if (!account) return json({ configured: cfg.configured, linked: false, playlists: [] }, 200, CORS_H);
+
+      const secret = await spotify.openSecret(env, account.secret).catch(() => '');
+
+      return json(
+        {
+          configured: cfg.configured,
+          linked: true,
+          reconnect: !secret,
+          spotifyId: String(account.spotify_id || ''),
+          playlists: await spLib.library(env, userId),
+        },
+        200,
+        CORS_H,
+      );
+    }
+
+    if (path === '/spotify/sync' && method === 'POST') {
+      if ((await limits.hit(env, `spsync:${userId}`, 90, 600)).over) {
+        return json({ error: 'Slow down a moment, then continue the import.' }, 429, CORS_H);
+      }
+
+      const cfg = spotify.spotifyConfig(env, url.origin);
+      if (!cfg.configured) return json({ error: 'Spotify is not configured on this server.' }, 400, CORS_H);
+
+      const body = await readJson(request);
+      const id = String(body.id || '');
+
+      try {
+        if (id) {
+          const out = await spLib.syncTracks(env, cfg, userId, id, { offset: Number(body.offset) || 0 });
+          return json(out, 200, CORS_H);
+        }
+        return json({ playlists: await spLib.syncPlaylists(env, cfg, userId) }, 200, CORS_H);
+      } catch (e) {
+        return spotifyFailure(e);
+      }
+    }
+
+    if (path === '/spotify/resolve' && method === 'POST') {
+      if ((await limits.hit(env, `spres:${userId}`, 240, 600)).over) {
+        return json({ error: 'Slow down a moment, then continue.' }, 429, CORS_H);
+      }
+
+      const body = await readJson(request);
+      const id = String(body.id || '');
+      if (!id) return json({ error: 'Pass a playlist id.' }, 400, CORS_H);
+
+      try {
+        return json(await spLib.resolveSome(env, userId, id, Number(body.limit) || 8), 200, CORS_H);
+      } catch (e) {
+        return spotifyFailure(e);
+      }
+    }
+
+    if (path.startsWith('/spotify/playlist/') && method === 'GET') {
+      const id = decodeURIComponent(path.slice('/spotify/playlist/'.length));
+      const detail = await spLib.playlistDetail(env, userId, id, {
+        offset: Number(url.searchParams.get('offset')) || 0,
+        limit: Number(url.searchParams.get('limit')) || 100,
+      });
+      return detail ? json(detail, 200, CORS_H) : json({ error: 'not found' }, 404, CORS_H);
+    }
+
+    if (path === '/spotify/unlink' && method === 'POST') {
+      await deleteSpotifyAccount(env, userId);
+      return json({ ok: true }, 200, CORS_H);
     }
 
     if (path === '/catalog' && method === 'GET') {

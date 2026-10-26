@@ -2231,3 +2231,48 @@ body:not(.is-playing) .eq i { animation-play-state: paused; }
   30%, 70% { transform: translateX(4px); }
   50%      { transform: translateX(-6px); }
 }
+
+.sp-connect { max-width: 320px; margin: 2px 0 26px; }
+
+.dot-sep { margin: 0 8px; color: var(--ink-4); }
+
+.sp-prog {
+  position: relative;
+  height: 3px;
+  margin: 18px 0 10px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.sp-prog i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--ink-3);
+  transition: width 400ms var(--ease);
+}
+
+.sp-note { margin: 0 0 22px; font-size: 11.5px; color: var(--ink-3); }
+
+.row.is-pending .r-title,
+.row.is-pending .r-sub { color: var(--ink-3); }
+.row.is-missing .r-title { color: var(--ink-4); }
+.row.is-missing .r-dur { color: var(--ink-4); }
+
+.sp-wait {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ink-3);
+  animation: spPulse 1.1s var(--ease) infinite;
+}
+
+@keyframes spPulse {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sp-wait { animation: none; opacity: 0.6; }
+}

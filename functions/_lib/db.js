@@ -43,6 +43,39 @@ const SCHEMA = [
      value TEXT NOT NULL,
      expires_at INTEGER NOT NULL DEFAULT 0
    )`,
+  `CREATE TABLE IF NOT EXISTS spotify_accounts (
+     user_id INTEGER PRIMARY KEY,
+     spotify_id TEXT NOT NULL,
+     secret TEXT NOT NULL DEFAULT '',
+     scope TEXT NOT NULL DEFAULT '',
+     access_token TEXT NOT NULL DEFAULT '',
+     access_expires INTEGER NOT NULL DEFAULT 0,
+     linked_at INTEGER NOT NULL DEFAULT 0
+   )`,
+  `CREATE TABLE IF NOT EXISTS spotify_playlists (
+     user_id INTEGER NOT NULL,
+     playlist_id TEXT NOT NULL,
+     name TEXT NOT NULL DEFAULT '',
+     image TEXT NOT NULL DEFAULT '',
+     owner TEXT NOT NULL DEFAULT '',
+     track_count INTEGER NOT NULL DEFAULT 0,
+     track_ids TEXT NOT NULL DEFAULT '[]',
+     snapshot_id TEXT NOT NULL DEFAULT '',
+     updated_at INTEGER NOT NULL DEFAULT 0,
+     PRIMARY KEY (user_id, playlist_id)
+   )`,
+  `CREATE TABLE IF NOT EXISTS sp_tracks (
+     id TEXT PRIMARY KEY,
+     title TEXT NOT NULL DEFAULT '',
+     artist TEXT NOT NULL DEFAULT '',
+     album TEXT NOT NULL DEFAULT '',
+     thumb TEXT NOT NULL DEFAULT '',
+     duration_sec INTEGER NOT NULL DEFAULT 0,
+     video_id TEXT,
+     score REAL NOT NULL DEFAULT 0,
+     tried INTEGER NOT NULL DEFAULT 0,
+     at INTEGER NOT NULL DEFAULT 0
+   )`,
 ];
 
 let schemaPromise = null;
@@ -102,6 +135,11 @@ export async function createSpotifyUser(env, username, usernameLc, spotifyId, em
 export async function findUserByEmail(env, emailLc) {
   if (!emailLc) return null;
   return env.DB.prepare('SELECT * FROM users WHERE email_lc = ?').bind(emailLc).first();
+}
+
+export async function findUserById(env, id) {
+  if (!id) return null;
+  return env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(Number(id)).first();
 }
 
 export async function findUserByUsername(env, usernameLc) {
@@ -180,4 +218,207 @@ export async function writeCache(env, key, value, expiresAt) {
     )
     .bind(key, JSON.stringify(value), expiresAt)
     .run();
+}
+
+export async function saveSpotifyAccount(env, userId, row) {
+  await env.DB
+    .prepare(
+      `INSERT INTO spotify_accounts (user_id, spotify_id, secret, scope, access_token, access_expires, linked_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         spotify_id = excluded.spotify_id,
+         secret = excluded.secret,
+         scope = excluded.scope,
+         access_token = excluded.access_token,
+         access_expires = excluded.access_expires`,
+    )
+    .bind(
+      Number(userId),
+      String(row.spotify_id || ''),
+      String(row.secret || ''),
+      String(row.scope || ''),
+      String(row.access_token || ''),
+      Number(row.access_expires || 0),
+      Number(row.linked_at || now()),
+    )
+    .run();
+}
+
+export async function loadSpotifyAccount(env, userId) {
+  return env.DB.prepare('SELECT * FROM spotify_accounts WHERE user_id = ?').bind(Number(userId)).first();
+}
+
+export async function deleteSpotifyAccount(env, userId) {
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM spotify_accounts WHERE user_id = ?').bind(Number(userId)),
+    env.DB.prepare('DELETE FROM spotify_playlists WHERE user_id = ?').bind(Number(userId)),
+  ]);
+}
+
+export async function upsertSpotifyPlaylist(env, userId, p) {
+  await env.DB
+    .prepare(
+      `INSERT INTO spotify_playlists
+         (user_id, playlist_id, name, image, owner, track_count, track_ids, snapshot_id, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id, playlist_id) DO UPDATE SET
+         name = excluded.name,
+         image = excluded.image,
+         owner = excluded.owner,
+         track_count = excluded.track_count,
+         track_ids = excluded.track_ids,
+         snapshot_id = excluded.snapshot_id,
+         updated_at = excluded.updated_at`,
+    )
+    .bind(
+      Number(userId),
+      String(p.playlist_id),
+      String(p.name || ''),
+      String(p.image || ''),
+      String(p.owner || ''),
+      Number(p.track_count || 0),
+      JSON.stringify(Array.isArray(p.track_ids) ? p.track_ids : []),
+      String(p.snapshot_id || ''),
+      Number(p.updated_at || now()),
+    )
+    .run();
+}
+
+function playlistRow(row) {
+  let ids = [];
+  try {
+    ids = JSON.parse(row.track_ids || '[]');
+  } catch {
+    ids = [];
+  }
+  return {
+    playlist_id: String(row.playlist_id),
+    name: String(row.name || ''),
+    image: String(row.image || ''),
+    owner: String(row.owner || ''),
+    track_count: Number(row.track_count || 0),
+    track_ids: Array.isArray(ids) ? ids.filter((x) => typeof x === 'string') : [],
+    snapshot_id: String(row.snapshot_id || ''),
+    updated_at: Number(row.updated_at || 0),
+  };
+}
+
+export async function listSpotifyPlaylists(env, userId) {
+  const { results } = await env.DB
+    .prepare('SELECT * FROM spotify_playlists WHERE user_id = ? ORDER BY track_count DESC, name ASC')
+    .bind(Number(userId))
+    .all();
+  return (results || []).map(playlistRow);
+}
+
+export async function getSpotifyPlaylist(env, userId, playlistId) {
+  const row = await env.DB
+    .prepare('SELECT * FROM spotify_playlists WHERE user_id = ? AND playlist_id = ?')
+    .bind(Number(userId), String(playlistId))
+    .first();
+  return row ? playlistRow(row) : null;
+}
+
+export async function dropSpotifyPlaylist(env, userId, playlistId) {
+  await env.DB
+    .prepare('DELETE FROM spotify_playlists WHERE user_id = ? AND playlist_id = ?')
+    .bind(Number(userId), String(playlistId))
+    .run();
+}
+
+const SP_COLS = '(id, title, artist, album, thumb, duration_sec, video_id, score, tried, at)';
+const SP_VALUES = '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
+
+const SP_META_SET = `title = excluded.title,
+         artist = excluded.artist,
+         album = excluded.album,
+         thumb = CASE WHEN excluded.thumb <> '' THEN excluded.thumb ELSE sp_tracks.thumb END,
+         duration_sec = CASE WHEN excluded.duration_sec > 0 THEN excluded.duration_sec ELSE sp_tracks.duration_sec END`;
+
+const SP_MATCH_SET = `${SP_META_SET},
+         video_id = excluded.video_id,
+         score = excluded.score,
+         tried = excluded.tried,
+         at = excluded.at`;
+
+function spBind(t) {
+  return [
+    String(t.id),
+    String(t.title || ''),
+    String(t.artist || ''),
+    String(t.album || ''),
+    String(t.thumb || ''),
+    Number(t.duration_sec || 0),
+    t.video_id === null || t.video_id === undefined ? null : String(t.video_id),
+    Number(t.score || 0),
+    t.tried ? 1 : 0,
+    Number(t.at || now()),
+  ];
+}
+
+function spStatement(env, t, setClause) {
+  return env.DB
+    .prepare(`INSERT INTO sp_tracks ${SP_COLS} VALUES ${SP_VALUES} ON CONFLICT(id) DO UPDATE SET ${setClause}`)
+    .bind(...spBind(t));
+}
+
+export async function saveSpTrack(env, t) {
+  await spStatement(env, t, SP_MATCH_SET).run();
+}
+
+export async function saveSpTrackMetaMany(env, list) {
+  for (const part of chunks(list, 40)) {
+    if (!part.length) continue;
+    await env.DB.batch(part.map((t) => spStatement(env, { ...t, video_id: null, score: 0, tried: 0 }, SP_META_SET)));
+  }
+}
+
+const ID_CHUNK = 90;
+
+function chunks(list, size) {
+  const out = [];
+  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
+  return out;
+}
+
+export async function spTracksById(env, ids) {
+  const map = new Map();
+  for (const part of chunks(ids, ID_CHUNK)) {
+    if (!part.length) continue;
+    const { results } = await env.DB
+      .prepare(`SELECT * FROM sp_tracks WHERE id IN (${part.map(() => '?').join(',')})`)
+      .bind(...part)
+      .all();
+    for (const r of results || []) map.set(String(r.id), r);
+  }
+  return map;
+}
+
+export async function pendingSpTracks(env, ids, limit) {
+  const known = await spTracksById(env, ids);
+  const out = [];
+  for (const id of ids) {
+    const r = known.get(id);
+    if (r && Number(r.tried)) continue;
+    if (r) {
+      out.push(r);
+    } else {
+      out.push({ id, title: '', artist: '', album: '', thumb: '', duration_sec: 0, video_id: null, score: 0, tried: 0 });
+    }
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+export async function countSpResolved(env, ids) {
+  if (!ids.length) return 0;
+  let n = 0;
+  for (const part of chunks(ids, ID_CHUNK)) {
+    const { results } = await env.DB
+      .prepare(`SELECT id FROM sp_tracks WHERE tried = 1 AND id IN (${part.map(() => '?').join(',')})`)
+      .bind(...part)
+      .all();
+    n += (results || []).length;
+  }
+  return n;
 }
