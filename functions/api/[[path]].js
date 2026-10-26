@@ -396,7 +396,12 @@ export async function onRequest(ctx) {
   try {
     if (path === '/health') {
       return json(
-        { ok: true, backend: 'cloudflare-d1', registration: registrationMode(env) },
+        {
+          ok: true,
+          backend: 'cloudflare-d1',
+          registration: registrationMode(env),
+          spotify: spotify.spotifyConfig(env, url.origin).configured,
+        },
         200,
         CORS_H,
       );
