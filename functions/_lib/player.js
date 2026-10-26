@@ -168,11 +168,12 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
   }
 
   function snapshot() {
-    const jump = [];
-    for (let i = S.history.length - 1; i >= 0 && jump.length < 6; i--) {
+    const recent = [];
+    for (let i = S.history.length - 1; i >= 0 && recent.length < 8; i--) {
       const t = S.history[i];
-      if (!jump.some((j) => j.videoId === t.videoId)) jump.push(t);
+      if (!recent.some((j) => j.videoId === t.videoId)) recent.push(t);
     }
+    const jump = recent.slice(0, 6);
 
     return {
       rev: S.rev,
@@ -192,7 +193,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       mix: S.view === 'mix' ? S.mix : [],
       playlists: S.playlists.map(lightPlaylist),
       jump,
-      history: S.view === 'history' ? S.history.slice().reverse() : [],
+      recent,
       picks: S.homePicks.slice(0, 6),
       countryName: regionName,
       selectedArtists: S.selectedArtists,
@@ -649,7 +650,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
         S.view = 'home';
         break;
       case 'setView':
-        if (['home', 'mix', 'playlists', 'queue', 'lyrics', 'now', 'search', 'history'].includes(msg.view)) {
+        if (['home', 'mix', 'playlists', 'queue', 'lyrics', 'now', 'search'].includes(msg.view)) {
           S.view = msg.view;
         }
         break;

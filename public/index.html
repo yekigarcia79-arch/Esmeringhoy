@@ -63,6 +63,13 @@
       <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
       <input id="q" type="search" placeholder="Search songs, artists, albums" autocomplete="off" spellcheck="false" aria-label="Search music">
       <kbd class="hint">/</kbd>
+      <div class="sug" id="sug" hidden>
+        <div class="sug-head">
+          <span>Recently played</span>
+          <button type="button" class="link" id="sugClear">Clear</button>
+        </div>
+        <div class="sug-list" id="sugList"></div>
+      </div>
     </form>
 
     <div class="topbar-right">
@@ -87,7 +94,6 @@
         <button class="nav-item" data-nav="mix" aria-label="Your mix"><svg class="ic"><use href="#i-mix"/></svg><span>Your mix</span></button>
         <button class="nav-item" data-nav="playlists" aria-label="Playlists"><svg class="ic"><use href="#i-list"/></svg><span>Playlists</span><em class="badge" id="badgePl"></em></button>
         <button class="nav-item" data-nav="queue" aria-label="Queue"><svg class="ic"><use href="#i-queue"/></svg><span>Queue</span><em class="badge" id="badgeQ"></em></button>
-        <button class="nav-item" data-nav="history" aria-label="History"><svg class="ic"><use href="#i-clock"/></svg><span>History</span></button>
         <button class="nav-item" data-nav="lyrics" aria-label="Lyrics"><svg class="ic"><use href="#i-lyrics"/></svg><span>Lyrics</span><em class="badge" id="badgeL"></em></button>
       </nav>
 

@@ -8,7 +8,6 @@ let viewCtx = {};
 let plDetail = null;
 let lastRev = -1;
 let lastViewSig = '';
-let histQuery = '';
 
 let regMode = 'open';
 
@@ -307,7 +306,6 @@ function viewSignature() {
     case 'queue': return `q:${S.queueCount}:${S.current?.videoId || ''}:${S.transport}`;
     case 'lyrics': return `ly:${S.current?.videoId || ''}:${S.lyrics?.source || ''}:${S.lyrics?.lines?.length || 0}`;
     case 'now': return `now:${S.current?.videoId || ''}`;
-    case 'history': return `hist:${S.history?.length || 0}:${S.current?.videoId || ''}`;
     default: return `home:${S.picks.length}:${S.jump.length}:${CAT.trending.length}:${S.mixCount}`;
   }
 }
@@ -330,15 +328,9 @@ function renderView() {
     case 'queue': view.innerHTML = renderQueueView(); break;
     case 'lyrics': view.innerHTML = renderLyricsView(); break;
     case 'now': view.innerHTML = renderNowView(); break;
-    case 'history': view.innerHTML = renderHistoryView(); break;
     default: view.innerHTML = renderHomeView(); break;
   }
 
-  if (S.view === 'history') {
-    const q = $('#histQ');
-    if (q) q.value = histQuery;
-    paintHistoryRows();
-  }
 
   $('#content').scrollTop = scroll;
   refreshLiveBits();
@@ -745,53 +737,6 @@ function renderNowView() {
     </div>`;
 }
 
-function renderHistoryView() {
-  const total = (S.history || []).length;
-
-  if (!total) {
-    return `<header class="hero">
-        <p class="eyebrow">History</p>
-        <h1>Nothing played yet</h1>
-        <p>Tracks land here once they have played. The list keeps the last 100.</p>
-      </header>`;
-  }
-
-  return `
-    <header class="hero">
-      <p class="eyebrow">History</p>
-      <h1>${total} track${total === 1 ? '' : 's'}</h1>
-      <p>Newest first. The filter runs in this tab, so typing does not wait on the server.</p>
-    </header>
-    <div class="hist-bar">
-      <input id="histQ" type="search" placeholder="Filter by title, artist or album" aria-label="Filter history" autocomplete="off" spellcheck="false">
-      <span class="hist-count" id="histCount"></span>
-      <button class="btn ghost sm hist-clear" data-act="histClear" type="button">Clear</button>
-    </div>
-    <div id="histRows"></div>`;
-}
-
-function historyMatches(t, q) {
-  if (!q) return true;
-  const hay = `${t.title || ''} ${t.artist || ''} ${t.album || ''}`.toLowerCase();
-  return q.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
-}
-
-function paintHistoryRows() {
-  const all = S.history || [];
-  const rows = all.filter((t) => historyMatches(t, histQuery));
-  viewList = rows;
-
-  const box = $('#histRows');
-  if (!box) return;
-
-  box.innerHTML = rows.length
-    ? `<div class="rows">${rows.map((t, i) => trackRow(t, i)).join('')}</div>`
-    : `<div class="empty"><div class="big">Nothing matches</div><div>Try another word, or clear the filter.</div></div>`;
-
-  const count = $('#histCount');
-  if (count) count.textContent = histQuery ? `${rows.length} of ${all.length}` : `${all.length}`;
-}
-
 let lastLyricIdx = -2;
 let userScrolledAt = 0;
 
@@ -1104,6 +1049,7 @@ $('#searchForm').addEventListener('submit', (e) => {
   const q = $('#q').value.trim();
   if (q) {
     clearTimeout(searchTimer);
+    hideSuggestions();
     runSearch(q);
   }
 });
@@ -1112,8 +1058,60 @@ let searchTimer = null;
 $('#q').addEventListener('input', (e) => {
   const q = e.target.value.trim();
   clearTimeout(searchTimer);
+  if (q.length) hideSuggestions();
+  else renderSuggestions();
   if (q.length < 2) return;
   searchTimer = setTimeout(() => runSearch(q), 380);
+});
+
+function renderSuggestions() {
+  const panel = $('#sug');
+  const list = $('#sugList');
+  if (!panel || !list) return;
+
+  const items = (S && S.recent) || [];
+  if (!items.length) {
+    panel.hidden = true;
+    return;
+  }
+
+  list.innerHTML = items.map((t, i) => `
+    <button class="sug-row" type="button" data-sug="${i}">
+      <span class="sug-art">${art(t.thumb, t.title)}</span>
+      <span class="sug-main">
+        <span class="sug-title">${esc(t.title)}</span>
+        <span class="sug-sub">${esc(t.artist || '')}</span>
+      </span>
+    </button>`).join('');
+
+  panel.hidden = false;
+}
+
+function hideSuggestions() {
+  const panel = $('#sug');
+  if (panel) panel.hidden = true;
+}
+
+$('#q').addEventListener('focus', () => {
+  if (!$('#q').value.trim()) renderSuggestions();
+});
+
+$('#q').addEventListener('blur', () => setTimeout(hideSuggestions, 140));
+
+$('#sugList').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-sug]');
+  if (!btn || !S) return;
+  const t = (S.recent || [])[Number(btn.dataset.sug)];
+  if (!t) return;
+  hideSuggestions();
+  $('#q').value = '';
+  send('play', { track: t });
+});
+
+$('#sugClear').addEventListener('click', (e) => {
+  e.preventDefault();
+  hideSuggestions();
+  send('clearHistory');
 });
 
 $('#btnPlay').addEventListener('click', () => send('togglePlay'));
@@ -1256,9 +1254,6 @@ $('#view').addEventListener('click', async (e) => {
     case 'qclear':
       send('queueClear');
       break;
-    case 'histClear':
-      if (confirm('Clear your listening history? This cannot be undone.')) send('clearHistory');
-      break;
     case 'changeArtists':
       send('changeArtists');
       break;
@@ -1356,12 +1351,6 @@ $('#view').addEventListener('submit', (e) => {
   toast('Playlist created');
 });
 
-$('#view').addEventListener('input', (e) => {
-  if (e.target.id !== 'histQ') return;
-  histQuery = e.target.value;
-  paintHistoryRows();
-});
-
 $('#content').addEventListener('wheel', () => { userScrolledAt = Date.now(); }, { passive: true });$('#content').addEventListener('touchmove', () => { userScrolledAt = Date.now(); }, { passive: true });
 
 async function reloadDetail(id) {
@@ -1382,6 +1371,7 @@ document.addEventListener('keydown', (e) => {
     if (!$('#acctModal').hidden) closeAcctModal();
     else if (!$('#srcModal').hidden) closeSourceModal();
     else if (!$('#plModal').hidden) closePlaylistModal();
+    else if (!$('#sug').hidden) hideSuggestions();
     else if (document.activeElement === $('#q')) $('#q').blur();
   }
   if (e.code === 'Space' && !typing && $('#plModal').hidden) {
@@ -1595,7 +1585,6 @@ function resetClientState() {
   lastLyricIdx = -2;
   lastRev = -1;
   loadedId = null;
-  histQuery = '';
   activeTab = 'country';
   gateSig = '';
   CAT = { country: [], global: [], trending: [], countryName: 'Worldwide', ready: false };
