@@ -489,6 +489,7 @@ functions/
   _lib/core.js      pure algorithms (sameSong, interleave, LRC/TTML)
   _lib/keys.js      developer API: API keys, bearer auth, signed stream URLs
   _lib/limits.js    fixed-window counters: key rate limit, stream quota, captcha
+  _lib/access.js    pure rules: who may stream a track, who may register
 public/
   index.html        shell, SVG sprite, gate, auth screen, modals
   css/styles.css
