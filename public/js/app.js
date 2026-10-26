@@ -2055,13 +2055,16 @@ function restoreAudio() {
   }
 }
 
-function spotifyMessage(code) {
+function spotifyMessage(code, detail) {
+  const tail = detail ? ' — ' + detail : '';
   switch (code) {
     case 'denied': return 'Spotify sign-in was cancelled.';
     case 'state': return 'That sign-in link expired. Start again.';
     case 'rate': return 'Too many attempts. Wait a minute and try again.';
     case 'config': return 'Spotify sign-in is not set up on this server.';
     case 'closed': return 'Registration here is closed or needs an invite code.';
+    case 'exchange': return 'Spotify rejected the token exchange' + tail + '.';
+    case 'profile': return 'Spotify did not return a profile' + tail + '.';
     default: return 'Spotify could not complete the sign-in. Try again.';
   }
 }
@@ -2082,14 +2085,16 @@ async function boot() {
   try {
     await runGate();
 
-    const oauth = new URLSearchParams(location.search).get('spotify');
+    const params = new URLSearchParams(location.search);
+    const oauth = params.get('spotify');
+    const oauthDetail = params.get('d') || '';
     if (oauth) history.replaceState(null, '', location.pathname);
 
     const meRes = await fetch('/api/auth/me');
     if (meRes.status === 401) {
       setUser(null);
       showAuth('login');
-      if (oauth) authError(spotifyMessage(oauth));
+      if (oauth) authError(spotifyMessage(oauth, oauthDetail));
       return;
     }
     const info = await meRes.json();

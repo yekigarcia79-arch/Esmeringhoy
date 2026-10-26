@@ -515,9 +515,10 @@ export async function onRequest(ctx) {
     if (path === '/auth/spotify/callback' && method === 'GET') {
       const cfg = spotify.spotifyConfig(env, url.origin);
       const secure = auth.isSecure(request);
-      const fail = (reason) => backTo('/?spotify=' + reason, {
-        'set-cookie': spotify.clearedStateCookie(secure),
-      });
+      const fail = (reason, detail) => backTo(
+        '/?spotify=' + reason + (detail ? '&d=' + encodeURIComponent(detail) : ''),
+        { 'set-cookie': spotify.clearedStateCookie(secure) },
+      );
 
       if (!cfg.configured) return fail('config');
       if (url.searchParams.get('error')) return fail('denied');
@@ -534,17 +535,26 @@ export async function onRequest(ctx) {
 
       if (row.value?.ip !== auth.clientIp(request)) return fail('state');
 
+      let tokens;
+      try {
+        tokens = await spotify.exchangeCode(cfg, code, row.value.verifier);
+      } catch (e) {
+        const detail = String(e?.message || e).slice(0, 120);
+        console.error('[spotify] exchange', detail);
+        return fail('exchange', detail);
+      }
+
       let profile;
       try {
-        const tokens = await spotify.exchangeCode(cfg, code, row.value.verifier);
         profile = await spotify.fetchProfile(tokens.access_token);
       } catch (e) {
-        console.error('[spotify]', e?.message || e);
-        return fail('error');
+        const detail = String(e?.message || e).slice(0, 120);
+        console.error('[spotify] profile', detail);
+        return fail('profile', detail);
       }
 
       const spotifyId = String(profile?.id || '');
-      if (!spotifyId) return fail('error');
+      if (!spotifyId) return fail('profile', 'no id in the profile');
 
       const email = normEmail(String(profile?.email || ''));
 
