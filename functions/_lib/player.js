@@ -171,12 +171,18 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
   }
 
   function snapshot() {
+    const jump = [];
+    for (let i = S.history.length - 1; i >= 0 && jump.length < 6; i--) {
+      const t = S.history[i];
+      if (!jump.some((j) => j.videoId === t.videoId)) jump.push(t);
+    }
+
     const recent = [];
+    if (S.hasCurrent && S.current) recent.push(S.current);
     for (let i = S.history.length - 1; i >= 0 && recent.length < 8; i--) {
       const t = S.history[i];
       if (!recent.some((j) => j.videoId === t.videoId)) recent.push(t);
     }
-    const jump = recent.slice(0, 6);
 
     return {
       rev: S.rev,
