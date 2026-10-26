@@ -1792,7 +1792,11 @@ input[type="range"]:hover::-moz-range-thumb { opacity: 1; }
   --glass: rgba(255, 255, 255, 0.055);
   --glass-2: rgba(255, 255, 255, 0.09);
   --glass-line: rgba(255, 255, 255, 0.13);
-  --blur: 22px;
+  /* Backdrop-filter cost scales with the radius, and it is re-sampled on every
+     frame that the content behind the fixed bars moves — so this is the number
+     that decides whether scrolling is smooth. 12px still reads as frosted over
+     a near-black wash; 22px was visibly expensive on integrated graphics. */
+  --blur: 12px;
 
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --t-slow: 420ms;
@@ -1920,8 +1924,10 @@ body.is-playing .np-art::after { opacity: 1; }
   background-position: center;
   /* Far past recognition: this is a wash, not a picture. Brightness stays low:
      the colour has to read as light in the room without lifting the surface
-     behind body text. */
-  filter: blur(78px) saturate(2.1) brightness(0.5);
+     behind body text. 56px rather than 78px: this is a full-viewport filter on
+     two stacked layers, so the radius is GPU memory as much as it is looks, and
+     at this scale the difference is not visible. */
+  filter: blur(56px) saturate(2.1) brightness(0.5);
   opacity: 0;
   /* Scaled by transform, NOT by negative insets: a fixed element larger than
      the viewport expands the mobile layout viewport (390 -> 476 px here), which
@@ -2008,30 +2014,35 @@ body::after {
   50%      { transform: scaleY(1); }
 }
 
+/* The halo used to animate box-shadow, which repaints the button on every frame
+   for as long as music plays — the only animation on the page that never stops.
+   A scaled, faded ring is the same picture drawn with transform and opacity,
+   which the compositor handles without touching paint. */
 @keyframes halo {
-  0%   { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.22); }
-  70%  { box-shadow: 0 0 0 14px rgba(255, 255, 255, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); }
+  0%   { transform: scale(1);    opacity: 0.5; }
+  70%  { transform: scale(1.45); opacity: 0; }
+  100% { transform: scale(1.45); opacity: 0; }
 }
 
 /* Section blocks rise in; lists stagger so a page assembles rather than
-   appearing. The stagger is capped so a 60-row list is not still arriving
-   two seconds later. */
-.view > * { animation: rise 520ms var(--ease-out) both; }
+   appearing. Kept short on purpose: these run again on every view render, so a
+   long one is a delay the user reads as the click not working. The stagger is
+   capped so a 60-row list is not still arriving a second later. */
+.view > * { animation: rise 260ms var(--ease-out) both; }
 
 .cards .card {
-  animation: rise 560ms var(--ease-out) both;
-  animation-delay: calc(min(var(--i, 0), 11) * 42ms);
+  animation: rise 280ms var(--ease-out) both;
+  animation-delay: calc(min(var(--i, 0), 6) * 26ms);
 }
 
 .rows .row {
-  animation: rise 400ms var(--ease-out) both;
-  animation-delay: calc(min(var(--i, 0), 13) * 20ms);
+  animation: rise 220ms var(--ease-out) both;
+  animation-delay: calc(min(var(--i, 0), 8) * 14ms);
 }
 
 .tile {
-  animation: rise 480ms var(--ease-out) both;
-  animation-delay: calc(min(var(--i, 0), 23) * 18ms);
+  animation: rise 240ms var(--ease-out) both;
+  animation-delay: calc(min(var(--i, 0), 10) * 12ms);
 }
 
 /* ---- hover and press ---------------------------------------------------- */
@@ -2070,7 +2081,15 @@ body::after {
 .play-btn:hover { transform: scale(1.07); }
 .play-btn:active { transform: scale(0.94); }
 /* A slow halo only while sound is actually coming out. */
-body.is-playing .play-btn { animation: halo 2.8s ease-out infinite; }
+body.is-playing .play-btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  animation: halo 2.8s ease-out infinite;
+  pointer-events: none;
+}
 
 /* While the stream is being resolved the button is already a pause button, so
    it needs to say "working" rather than look inert. */

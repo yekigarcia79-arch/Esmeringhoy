@@ -532,11 +532,19 @@ On top of that:
 
 - **Glass** — the fixed chrome (topbar, player, menus, modals, gate footer) is
   translucent with `backdrop-filter`, so the bloom and the scrolling content
-  pass underneath instead of being covered.
-- **Motion** — sections rise in, cards and rows stagger (capped, so a 60-row
-  list is not still arriving two seconds later), cards lift on hover, the play
-  button carries a slow halo only while sound is actually coming out, and the
-  playing row shows a three-bar equaliser.
+  pass underneath instead of being covered. The radius is a budget, not a taste
+  choice: `backdrop-filter` is re-sampled on every frame the content behind a
+  fixed bar moves, so `--blur` is the number that decides whether scrolling is
+  smooth. 12px reads the same as 22px over a near-black wash and costs half as
+  much; the ambient layer behind it is 56px for the same reason.
+- **Motion** — sections rise in, cards and rows stagger, cards lift on hover, the
+  play button carries a slow halo only while sound is actually coming out, and
+  the playing row shows a three-bar equaliser. These run again on every view
+  render, so they are kept short (~260 ms, stagger capped at 6–10 steps): a long
+  entrance animation is a delay the user reads as the click not working. The halo
+  is a scaled, faded ring rather than an animated `box-shadow`, because a
+  box-shadow keyframe repaints on every frame for as long as music plays — it was
+  the only animation on the page that never stopped.
 - **Texture** — a 3% noise layer, because flat black bands on an OLED panel.
 - **Accessibility** — `prefers-reduced-motion` removes every decorative
   animation and hover transform; `:focus-visible` gets a real ring; text
