@@ -49,7 +49,7 @@
       A key acts as the account that made it — plays land on that account's queue, history and taste.
       Need a key? <a class="inline-link" href="/">Generate one on the portal</a>.
     </p>
-    <p class="hero-meta">Keys are limited to 60 requests per minute · CORS is open for token-authenticated calls</p>
+    <p class="hero-meta">60 requests/minute per key · 4 GB of audio per account per day · CORS is open for token-authenticated calls</p>
   </section>
 
   <section class="card" id="quickstart">
@@ -281,8 +281,8 @@ record Signed(string Url, int ExpiresInSeconds);</code></pre>
         <tr><td><code>GET</code></td><td><code>/api/v1/search?q=</code></td><td>song search</td></tr>
         <tr><td><code>POST</code></td><td><code>/api/v1/play</code></td><td>start a track on the key's account</td></tr>
         <tr><td><code>GET</code></td><td><code>/api/v1/state</code></td><td>player snapshot (queue, current, …)</td></tr>
-        <tr><td><code>POST</code></td><td><code>/api/v1/stream-url/:id</code></td><td>5-minute signed stream URL</td></tr>
-        <tr><td><code>GET</code></td><td><code>/api/v1/stream/:id?st=</code></td><td>ranged audio relay (206)</td></tr>
+        <tr><td><code>POST</code></td><td><code>/api/v1/stream-url/:id</code></td><td>5-minute signed URL, for a track in your player</td></tr>
+        <tr><td><code>GET</code></td><td><code>/api/v1/stream/:id?st=</code></td><td>ranged audio relay (206) <span class="dim">— counts against the daily budget</span></td></tr>
         <tr><td><code>POST</code></td><td><code>/api/keys</code></td><td>generate a key <span class="dim">(session)</span></td></tr>
         <tr><td><code>GET</code></td><td><code>/api/keys</code></td><td>list keys <span class="dim">(session)</span></td></tr>
         <tr><td><code>DELETE</code></td><td><code>/api/keys/:id</code></td><td>revoke <span class="dim">(session)</span></td></tr>
@@ -297,8 +297,10 @@ record Signed(string Url, int ExpiresInSeconds);</code></pre>
       <h2>Rules of the road</h2>
     </div>
     <ul class="rules">
-      <li><strong>Signed stream URLs</strong> live 5 minutes and are bound to one video — they are the credential on the stream endpoint, which is why a browser can use them without headers.</li>
-      <li><strong>Rate limit:</strong> 60 requests per minute per key. Bursts get <code>429</code>; steady integrations never see it.</li>
+      <li><strong>Signed stream URLs</strong> live 5 minutes and are bound to one video — they are the credential on the stream endpoint, which is why a browser can use them without headers. One is only issued for a track the account has played or queued.</li>
+      <li><strong>Rate limit:</strong> 60 requests per minute per key, counted on the API calls themselves — <code>search</code>, <code>play</code>, <code>state</code>, <code>stream-url</code>. Bursts get <code>429</code>; steady integrations never see it.</li>
+      <li><strong>Daily budget:</strong> 4 GB of audio and 4,000 audio requests per account per 24 hours. 4 GB is roughly 44 hours of playback, so listening never approaches it — it exists so one key cannot pull a catalogue. The window opens on your first audio request, not at midnight. Over it, the audio endpoint answers <code>429</code> until it rolls over.</li>
+      <li><strong>The budget follows the key, not the URL.</strong> Any request carrying a key is counted, including one made against the site's own stream path. Only the website's browser session is exempt.</li>
       <li><strong>CORS:</strong> <code>/api/v1/*</code>, <code>/api/keys*</code> and <code>/api/auth/*</code> answer cross-origin with <code>Access-Control-Allow-Origin: *</code> — no credentials, so cookie sessions are never usable from another origin.</li>
       <li><strong>Keys are account-shaped.</strong> What a key plays becomes that account's history and taste profile. Make a separate account per integration if you want them separated.</li>
       <li><strong>Audio is relayed per request</strong> and never cached or redistributed upstream.</li>
