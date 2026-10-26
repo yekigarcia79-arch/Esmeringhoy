@@ -169,10 +169,30 @@ async function streamCharge(env, userId, state, res, method) {
   await limits.commit(env, `stream:${userId}`, state, { requests: 1, bytes }, STREAM_WINDOW_SEC);
 }
 
+// A positive answer is cached per (account, video). Without it, every Range
+// request re-read and re-parsed the whole player document — and that document
+// carries the queue, history, results and every playlist, so it is not small.
+// A track is a dozen Range requests, which put real CPU on the free plan's
+// hard 10 ms budget for no benefit: the answer cannot change while the track is
+// playing. Misses are never cached, so a track that was just played is allowed
+// on its first request.
+const allowedTracks = new Map();
+const ALLOWED_TTL_MS = 10 * 60 * 1000;
+const ALLOWED_MAX = 500;
+
 async function streamAllowed(env, userId, videoId) {
   if (!videoId) return false;
+
+  const key = `${userId}:${videoId}`;
+  const seen = allowedTracks.get(key);
+  if (seen && Date.now() - seen < ALLOWED_TTL_MS) return true;
+
   const doc = await loadState(env, userId).catch(() => null);
-  return mayStream(doc, videoId);
+  if (!mayStream(doc, videoId)) return false;
+
+  if (allowedTracks.size >= ALLOWED_MAX) allowedTracks.clear();
+  allowedTracks.set(key, Date.now());
+  return true;
 }
 
 async function humanPass(env, request, ip) {
