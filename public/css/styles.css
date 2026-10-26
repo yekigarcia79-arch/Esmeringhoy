@@ -1232,42 +1232,6 @@ input[type="range"]:hover::-moz-range-thumb { opacity: 1; }
   animation: authCardIn 720ms var(--ease-out) 120ms both;
 }
 
-.spotify {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  width: 100%;
-  padding: 12px 18px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.055);
-  border: 1px solid var(--line-2);
-  color: var(--ink);
-  font: 500 13.5px var(--font-ui);
-  cursor: pointer;
-  transition: background-color var(--t) var(--ease), border-color var(--t) var(--ease), transform var(--t-fast) var(--ease);
-}
-
-.spotify:hover { background: rgba(255, 255, 255, 0.1); border-color: var(--line-3); }
-.spotify:active { transform: scale(0.985); }
-.spotify:disabled { opacity: 0.55; cursor: default; transform: none; }
-.spotify .sp-mark { width: 19px; height: 19px; flex: none; }
-.spotify:hover .sp-mark circle { fill: #1db954; }
-
-.auth-or {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 16px 0 2px;
-  color: var(--ink-4);
-  font: 500 10px var(--font-mono);
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-}
-
-.auth-or::before,
-.auth-or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
-
 .auth-tabs {
   display: flex;
   gap: 4px;
@@ -2230,49 +2194,4 @@ body:not(.is-playing) .eq i { animation-play-state: paused; }
   10%, 90% { transform: translateX(-2px); }
   30%, 70% { transform: translateX(4px); }
   50%      { transform: translateX(-6px); }
-}
-
-.sp-connect { max-width: 320px; margin: 2px 0 26px; }
-
-.dot-sep { margin: 0 8px; color: var(--ink-4); }
-
-.sp-prog {
-  position: relative;
-  height: 3px;
-  margin: 18px 0 10px;
-  border-radius: 999px;
-  background: var(--line);
-  overflow: hidden;
-}
-
-.sp-prog i {
-  position: absolute;
-  inset: 0 auto 0 0;
-  background: var(--ink-3);
-  transition: width 400ms var(--ease);
-}
-
-.sp-note { margin: 0 0 22px; font-size: 11.5px; color: var(--ink-3); }
-
-.row.is-pending .r-title,
-.row.is-pending .r-sub { color: var(--ink-3); }
-.row.is-missing .r-title { color: var(--ink-4); }
-.row.is-missing .r-dur { color: var(--ink-4); }
-
-.sp-wait {
-  display: inline-block;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--ink-3);
-  animation: spPulse 1.1s var(--ease) infinite;
-}
-
-@keyframes spPulse {
-  0%, 100% { opacity: 0.25; }
-  50% { opacity: 1; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sp-wait { animation: none; opacity: 0.6; }
 }

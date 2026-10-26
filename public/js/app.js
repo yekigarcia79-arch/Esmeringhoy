@@ -10,13 +10,6 @@ let lastRev = -1;
 let lastViewSig = '';
 
 let regMode = 'open';
-let spotifyOn = false;
-
-let spLibrary = null;
-let spDetail = null;
-let spBusy = '';
-let spProgress = '';
-let spLoopToken = 0;
 
 let CAT = { country: [], global: [], trending: [], countryName: 'Worldwide', ready: false };
 let activeTab = 'country';
@@ -311,7 +304,7 @@ function viewSignature() {
   switch (S.view) {
     case 'search': return `search:${S.results.length}:${S.status}`;
     case 'mix': return `mix:${S.mix?.length}:${S.mixLoading}:${S.selectedArtists.join(',')}`;
-    case 'playlists': return `pl:${plDetail?.id || ''}:${plDetail?.tracks?.length ?? -1}:${S.playlists.length}:${spDetail?.id || ''}:${spDetail?.tracks?.length ?? -1}:${spDetail?.resolved ?? -1}:${spLibrary?.playlists?.length ?? -1}:${spBusy}`;
+    case 'playlists': return `pl:${plDetail?.id || ''}:${plDetail?.tracks?.length ?? -1}:${S.playlists.length}`;
     case 'queue': return `q:${S.queueCount}:${S.current?.videoId || ''}:${S.transport}`;
     case 'lyrics': return `ly:${S.current?.videoId || ''}:${S.lyrics?.source || ''}:${S.lyrics?.lines?.length || 0}`;
     case 'now': return `now:${S.current?.videoId || ''}`;
@@ -320,11 +313,6 @@ function viewSignature() {
 }
 
 function renderView() {
-  if (S && S.view !== 'playlists' && spDetail) {
-    spDetail = null;
-    spLoopToken++;
-  }
-
   const sig = viewSignature();
   if (sig === lastViewSig) {
     refreshLiveBits();
@@ -551,330 +539,6 @@ function skeletonRows(n) {
      <div class="sk" style="height:9px;width:28%;margin-top:7px"></div></div></div>`).join('');
 }
 
-async function spFetch(path, opts = {}) {
-  try {
-    const res = await fetch(path, {
-      ...opts,
-      headers: { 'content-type': 'application/json', ...(opts.headers || {}) },
-    });
-    let body = null;
-    try { body = await res.json(); } catch {}
-    return { ok: res.ok, status: res.status, body: body || {} };
-  } catch {
-    return { ok: false, status: 0, body: {} };
-  }
-}
-
-async function loadSpotifyLibrary() {
-  if (!spotifyOn) return null;
-  const r = await spFetch('/api/spotify/library');
-  spLibrary = r.ok ? r.body : { configured: true, linked: false, playlists: [] };
-  return spLibrary;
-}
-
-let spLoading = false;
-
-async function ensureSpotifyLibrary(force = false) {
-  if (!spotifyOn || spLoading) return;
-  if (spLibrary && !force) return;
-
-  spLoading = true;
-  try {
-    await loadSpotifyLibrary();
-  } finally {
-    spLoading = false;
-  }
-
-  lastViewSig = '';
-  if (S?.view === 'playlists') renderView();
-}
-
-const spTrackOf = (t) => ({
-  videoId: t.videoId,
-  title: t.title,
-  artist: t.artist,
-  album: t.album,
-  thumb: t.thumb,
-  durationSec: t.durationSec,
-});
-
-function spSection() {
-  if (!spotifyOn) return '';
-
-  if (!spLibrary) {
-    return `<div class="sec"><div><h2>From Spotify</h2><p class="sub">Reading your account…</p></div></div>`;
-  }
-  if (!spLibrary.configured) return '';
-
-  if (!spLibrary.linked || spLibrary.reconnect) {
-    const why = spLibrary.reconnect
-      ? 'The saved Spotify connection stopped working. Connect again to read your playlists.'
-      : 'Connect once and your Spotify playlists appear here, matched to YouTube as you open them.';
-    return `
-      <div class="sec"><div><h2>From Spotify</h2><p class="sub">${esc(why)}</p></div></div>
-      <div class="sp-connect">
-        <button class="spotify" data-act="splink" type="button">
-          <svg class="ic sp-mark" aria-hidden="true"><use href="#i-spotify"/></svg>
-          <span>${spLibrary.reconnect ? 'Reconnect Spotify' : 'Connect Spotify'}</span>
-        </button>
-      </div>`;
-  }
-
-  const lists = spLibrary.playlists || [];
-  const meta = spBusy === 'sync'
-    ? `<span class="sec-meta">${esc(spProgress || 'Importing…')}</span>`
-    : `<span class="sec-meta"><button class="link" data-act="spsync">Refresh</button><span class="dot-sep">·</span><button class="link" data-act="spunlink">Disconnect</button></span>`;
-
-  let html = `<div class="sec"><div><h2>From Spotify</h2><p class="sub">${
-    lists.length ? `${lists.length} playlist${lists.length === 1 ? '' : 's'}` : 'Nothing imported yet'
-  }</p></div>${meta}</div>`;
-
-  if (!lists.length) {
-    html += `<div class="empty" style="margin-top:16px"><div class="big">No Spotify playlists yet</div><div>Press Refresh to read them from your account.</div></div>`;
-    return html;
-  }
-
-  html += `<div class="cards">${lists.map((p, i) => `
-    <button class="card" style="--i:${i}" data-act="spopen" data-id="${esc(p.id)}">
-      <div class="card-art">${art(p.image, p.name)}</div>
-      <div class="card-title">${esc(p.name)}</div>
-      <div class="card-sub">${p.count} track${p.count === 1 ? '' : 's'} · Spotify</div>
-    </button>`).join('')}</div>`;
-
-  return html;
-}
-
-function spRow(t, i) {
-  const isCurrent = Boolean(t.videoId) && S.current && S.current.videoId === t.videoId;
-  const pending = t.videoId === null;
-  const missing = t.videoId === '';
-
-  return `
-    <div class="row ${isCurrent ? 'on is-current' : ''} ${pending ? 'is-pending' : ''} ${missing ? 'is-missing' : ''}"
-         style="--i:${i}" data-act="spplay" data-i="${i}" tabindex="0" role="button"
-         aria-label="${pending ? 'Matching' : 'Play'} ${esc(t.title)}">
-      <div class="r-idx">${isCurrent ? '<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>' : i + 1}</div>
-      <div class="r-art">${art(t.thumb, t.title)}<span class="play-hint">${icon(pending || missing ? 'search' : 'play')}</span></div>
-      <div class="r-main">
-        <div class="r-title">${esc(t.title || 'Unknown track')}</div>
-        <div class="r-sub">${esc(t.artist || 'Unknown artist')}</div>
-      </div>
-      <div class="r-album">${esc(t.album || '')}</div>
-      <div class="r-dur">${pending ? '<i class="sp-wait"></i>' : missing ? '—' : fmt(t.durationSec)}</div>
-      <div class="r-act"></div>
-    </div>`;
-}
-
-function renderSpotifyDetail() {
-  const d = spDetail;
-  const tracks = d.tracks || [];
-  viewList = [];
-  viewCtx = { spotifyId: d.id };
-
-  if (d.loading) {
-    return `
-      <button class="btn ghost" data-act="spback" style="margin-bottom:22px">${icon('back')} All playlists</button>
-      <header class="pl-hero">
-        <div class="pl-cover"><div class="sk" style="height:100%;border-radius:inherit"></div></div>
-        <div class="pl-info">
-          <p class="eyebrow">Spotify playlist</p>
-          <h1>Loading…</h1>
-          <div class="chips"><span class="chip">reading tracks</span></div>
-        </div>
-      </header>`;
-  }
-
-  const known = d.resolved ?? 0;
-  const total = d.count || tracks.length;
-  const pct = total ? Math.round((known / total) * 100) : 0;
-  const working = known < total;
-
-  let html = `
-    <button class="btn ghost" data-act="spback" style="margin-bottom:22px">${icon('back')} All playlists</button>
-    <header class="pl-hero">
-      <div class="pl-cover">${art(d.image, d.name)}</div>
-      <div class="pl-info">
-        <p class="eyebrow">Spotify playlist</p>
-        <h1>${esc(d.name || 'Playlist')}</h1>
-        <div class="chips">
-          <span class="chip solid">${total} track${total === 1 ? '' : 's'}</span>
-          ${d.owner ? `<span class="chip">${esc(d.owner)}</span>` : ''}
-          <span class="chip">${known} on YouTube</span>
-        </div>
-        <div class="pl-actions">
-          <button class="btn primary" data-act="spplayall" ${tracks.some((t) => t.videoId) ? '' : 'disabled'}>Play</button>
-        </div>
-      </div>
-    </header>`;
-
-  if (working) {
-    html += `<div class="sp-prog" aria-hidden="true"><i style="width:${pct}%"></i></div>
-      <p class="sp-note">Matching tracks to YouTube — ${known} of ${total}. You can play anything already matched.</p>`;
-  }
-
-  if (!tracks.length) {
-    html += `<div class="empty" style="margin-top:26px"><div class="big">No tracks imported yet</div><div>Press Refresh on the playlists page to read this one again.</div></div>`;
-    return html;
-  }
-
-  html += `<div class="sec"><div><h2>Tracks</h2></div><span class="sec-meta">${tracks.length}</span></div>
-    <div class="rows">${tracks.map((t, i) => spRow(t, i)).join('')}</div>`;
-
-  return html;
-}
-
-async function openSpotifyPlaylist(id) {
-  spDetail = { id, loading: true, name: '', tracks: [], count: 0, resolved: 0 };
-  lastViewSig = '';
-  renderView();
-
-  const merged = { tracks: [], next: 0, count: 0, resolved: 0 };
-  let offset = 0;
-
-  for (let guard = 0; guard < 20; guard++) {
-    const r = await spFetch(`/api/spotify/playlist/${encodeURIComponent(id)}?offset=${offset}&limit=200`);
-    if (!r.ok) {
-      spDetail = null;
-      lastViewSig = '';
-      renderView();
-      toast(r.status === 404 ? 'That playlist is not imported yet' : 'Could not open that playlist');
-      return;
-    }
-
-    Object.assign(merged, {
-      name: r.body.name, image: r.body.image, owner: r.body.owner,
-      count: r.body.count, total: r.body.total, resolved: r.body.resolved,
-    });
-    merged.tracks.push(...(r.body.tracks || []));
-    if (r.body.next === null || r.body.next === undefined) break;
-    offset = r.body.next;
-  }
-
-  spDetail = merged;
-  lastViewSig = '';
-  renderView();
-
-  if (spDetail.resolved < spDetail.count) resolveLoop(id);
-}
-
-async function resolveLoop(id) {
-  const mine = ++spLoopToken;
-  let lastResolved = -1;
-
-  for (;;) {
-    if (mine !== spLoopToken || !spDetail || spDetail.id !== id) return;
-
-    const r = await spFetch('/api/spotify/resolve', {
-      method: 'POST',
-      body: JSON.stringify({ id, limit: 8 }),
-    });
-
-    if (mine !== spLoopToken || !spDetail || spDetail.id !== id) return;
-    if (!r.ok) {
-      if (r.body.reconnect) toast('Spotify needs to be reconnected');
-      return;
-    }
-
-    const byId = new Map(spDetail.tracks.map((t) => [t.spId, t]));
-    for (const row of r.body.rows || []) {
-      const t = byId.get(row.spId);
-      if (!t) continue;
-      t.videoId = row.videoId;
-      t.thumb = t.thumb || row.thumb;
-      t.durationSec = t.durationSec || row.durationSec;
-    }
-
-    const resolved = Number(r.body.resolved || 0);
-    spDetail.resolved = resolved;
-    spDetail.count = Number(r.body.total || spDetail.count);
-
-    lastViewSig = '';
-    renderView();
-
-    if (!r.body.pending) return;
-
-    if (resolved <= lastResolved) {
-      toast('Some tracks could not be matched — open the playlist again to retry');
-      return;
-    }
-    lastResolved = resolved;
-  }
-}
-
-async function syncSpotify({ silent = false } = {}) {
-  if (spBusy) return;
-  spBusy = 'sync';
-  spProgress = 'Reading your Spotify playlists…';
-  lastViewSig = '';
-  if (S?.view === 'playlists') renderView();
-
-  try {
-    const list = await spFetch('/api/spotify/sync', { method: 'POST', body: '{}' });
-    if (!list.ok) {
-      if (list.body.reconnect) {
-        spLibrary = { ...(spLibrary || {}), linked: true, reconnect: true, playlists: [] };
-        toast('Spotify needs to be reconnected');
-      } else {
-        toast(list.body.error || 'Spotify did not answer');
-      }
-      return;
-    }
-
-    spLibrary = { configured: true, linked: true, reconnect: false, playlists: list.body.playlists || [] };
-    lastViewSig = '';
-    if (S?.view === 'playlists') renderView();
-
-    for (const p of spLibrary.playlists) {
-      let stored = Number(p.stored || 0);
-      const want = Number(p.count || 0);
-
-      for (let guard = 0; guard < 20 && stored < want; guard++) {
-        spProgress = `${p.name}: ${stored}/${want}`;
-        lastViewSig = '';
-        if (S?.view === 'playlists') renderView();
-
-        const step = await spFetch('/api/spotify/sync', {
-          method: 'POST',
-          body: JSON.stringify({ id: p.id, offset: stored }),
-        });
-
-        if (!step.ok) break;
-        stored = Number(step.body.stored || stored);
-        if (step.body.done) break;
-      }
-
-      p.stored = stored;
-    }
-
-    if (!silent) toast('Spotify playlists updated');
-  } finally {
-    spBusy = '';
-    spProgress = '';
-    lastViewSig = '';
-    if (S?.view === 'playlists') renderView();
-  }
-}
-
-async function playSpotifyTrack(index) {
-  const t = spDetail?.tracks?.[index];
-  if (!t) return;
-
-  if (t.videoId === null) {
-    toast('Matching this playlist to YouTube — try again in a moment');
-    resolveLoop(spDetail.id);
-    return;
-  }
-  if (!t.videoId) {
-    toast('No YouTube match for this track');
-    return;
-  }
-
-  await send('play', { track: spTrackOf(t), radio: false });
-
-  const rest = spDetail.tracks.slice(index + 1).filter((x) => x.videoId).map(spTrackOf);
-  await send('queueBulk', { tracks: rest });
-}
-
 function renderPlaylistsView() {
   if (plDetail) {
     viewList = plDetail.tracks || [];
@@ -915,8 +579,6 @@ function renderPlaylistsView() {
     return html;
   }
 
-  if (spDetail) return renderSpotifyDetail();
-
   const lists = S.playlists || [];
   viewList = [];
   viewCtx = {};
@@ -927,7 +589,6 @@ function renderPlaylistsView() {
       <h1>Playlists</h1>
       <p>Kept on the machine that runs the server. Deleting a playlist never touches playback or the queue.</p>
     </header>
-    ${spSection()}
     <div class="sec"><div><h2>New playlist</h2></div></div>
     <form class="pl-new" id="plNewForm" style="display:flex;gap:8px;max-width:460px">
       <input id="plNewName" placeholder="Name it" maxlength="60" aria-label="New playlist name"
@@ -1349,14 +1010,7 @@ function toast(msg) {
 document.querySelectorAll('[data-nav]').forEach((b) => {
   b.addEventListener('click', (e) => {
     e.preventDefault();
-    if (b.dataset.nav === 'playlists') {
-      if (S?.view !== 'playlists') {
-        plDetail = null;
-        spDetail = null;
-        spLoopToken++;
-      }
-      ensureSpotifyLibrary();
-    }
+    if (b.dataset.nav === 'playlists' && S?.view !== 'playlists') plDetail = null;
     send('setView', { view: b.dataset.nav });
   });
 });
@@ -1711,41 +1365,6 @@ $('#view').addEventListener('click', async (e) => {
       }
       break;
 
-    case 'spopen':
-      await openSpotifyPlaylist(node.dataset.id || '');
-      break;
-    case 'spback':
-      spLoopToken++;
-      spDetail = null;
-      lastViewSig = '';
-      renderView();
-      break;
-    case 'splink':
-      location.href = '/api/auth/spotify/start?link=1';
-      break;
-    case 'spsync':
-      await syncSpotify();
-      break;
-    case 'spunlink': {
-      if (!confirm('Disconnect Spotify? The imported playlists are removed from this site.')) break;
-      await spFetch('/api/spotify/unlink', { method: 'POST', body: '{}' });
-      spLoopToken++;
-      spDetail = null;
-      await loadSpotifyLibrary();
-      lastViewSig = '';
-      renderView();
-      toast('Spotify disconnected');
-      break;
-    }
-    case 'spplay':
-      await playSpotifyTrack(i);
-      break;
-    case 'spplayall': {
-      const first = (spDetail?.tracks || []).findIndex((t) => t.videoId);
-      if (first >= 0) await playSpotifyTrack(first);
-      break;
-    }
-
     case 'lyrplus':
       send('lyricsOffset', { sec: (S.lyOffset || 0) + 0.5 });
       break;
@@ -1846,8 +1465,6 @@ function renderAuthFields() {
   $('#fieldUser').hidden = isCode;
   $('#fieldPass').hidden = isCode;
   $('#authConfirmField').hidden = !isRegister;
-  $('#spotifyBtn').hidden = !spotifyOn;
-  $('#authOr').hidden = !spotifyOn;
   $('#fieldInvite').hidden = !isRegister || regMode !== 'invite';
 
   $('#fieldEmail').hidden = !(isRegister || (isCode && !sent));
@@ -2414,7 +2031,6 @@ async function runGate() {
       const body = await res.json();
       required = Boolean(body.required);
       regMode = body.registration || 'open';
-      spotifyOn = Boolean(body.spotify);
     }
   } catch {
     return true;
@@ -2435,49 +2051,14 @@ function restoreAudio() {
   }
 }
 
-function spotifyMessage(code, detail) {
-  const tail = detail ? ' — ' + detail : '';
-  switch (code) {
-    case 'denied': return 'Spotify sign-in was cancelled.';
-    case 'state': return 'That sign-in link expired. Start again.';
-    case 'rate': return 'Too many attempts. Wait a minute and try again.';
-    case 'config': return 'Spotify sign-in is not set up on this server.';
-    case 'closed': return 'Registration here is closed or needs an invite code.';
-    case 'exchange': return 'Spotify rejected the token exchange' + tail + '.';
-    case 'profile': return 'Spotify did not return a profile' + tail + '.';
-    case 'taken': return 'That Spotify account is already linked to a different user here.';
-    case 'linked': return 'Spotify connected.';
-    case 'notallowed': return 'This Spotify account is not on the app\u2019s allowlist. In the Spotify dashboard, open the app and add it under User Management.';
-    default: return 'Spotify could not complete the sign-in. Try again.';
-  }
-}
-
-$('#spotifyBtn').addEventListener('click', () => {
-  const btn = $('#spotifyBtn');
-  if (btn.disabled) return;
-
-  btn.disabled = true;
-  $('#spotifyLabel').textContent = 'Connecting to Spotify…';
-
-  const invite = !$('#fieldInvite').hidden ? $('#authInvite').value.trim() : '';
-  const suffix = invite ? '?invite=' + encodeURIComponent(invite) : '';
-  location.href = '/api/auth/spotify/start' + suffix;
-});
-
 async function boot() {
   try {
     await runGate();
-
-    const params = new URLSearchParams(location.search);
-    const oauth = params.get('spotify');
-    const oauthDetail = params.get('d') || '';
-    if (oauth) history.replaceState(null, '', location.pathname);
 
     const meRes = await fetch('/api/auth/me');
     if (meRes.status === 401) {
       setUser(null);
       showAuth('login');
-      if (oauth) authError(spotifyMessage(oauth, oauthDetail));
       return;
     }
     const info = await meRes.json();
@@ -2492,15 +2073,6 @@ async function boot() {
     connectStream();
     loadCatalog();
     restoreAudio();
-
-    if (spotifyOn) {
-      if (oauth === 'linked') {
-        toast('Spotify connected — reading your playlists…');
-        syncSpotify({ silent: true });
-      } else {
-        ensureSpotifyLibrary();
-      }
-    }
   } catch {
     $('#view').innerHTML = `<div class="empty"><div class="big">Server not reachable</div><div>Start it with <code>npm start</code>, then reload.</div></div>`;
   } finally {

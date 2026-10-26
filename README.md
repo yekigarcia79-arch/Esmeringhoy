@@ -137,136 +137,6 @@ npx wrangler pages secret put BREVO_API_KEY # only if using Brevo
 The email itself is plain HTML with inline styles — dark, monospaced code, no
 images, so it renders in a text-only client too.
 
-### Signing in with Spotify
-
-The third tab-free option on the sign-in screen. It authenticates a **Spotify
-identity**, then issues this app's own session — the same cookie a password login
-gets, with the same 30-day expiry and the same logout. Nothing about the player
-changes once you are in.
-
-| | |
-|---|---|
-| Flow | Authorization Code **with PKCE** (S256) |
-| CSRF | random `state`, stored server-side **and** in an HttpOnly cookie scoped to the callback path |
-| Lifetime | the challenge and verifier expire after 10 minutes and are single-use |
-| Scopes | `user-read-private user-read-email playlist-read-private playlist-read-collaborative user-library-read` — identity, and read-only access to your library |
-| Tokens | the access token is kept with its expiry, and a refresh token is stored encrypted so the library can be read later. Both live in `spotify_accounts`, never in a cookie |
-| Secret | **optional.** PKCE alone is enough. If `SPOTIFY_CLIENT_SECRET` is set it is sent too, and the exchange retries without it when Spotify rejects that |
-
-**What it does not do.** It does not grant Spotify Premium, does not write
-anything to your library, and does not control playback on Spotify. The scopes are
-read-only.
-
-**Account linking.** The callback looks up `spotify_id` first. Failing that, if
-Spotify returns a verified address that already belongs to a local account with no
-Spotify link yet, the two are joined — the same trust the email-code flow places in
-control of an address. Otherwise a new account is created with a username derived
-from the Spotify display name, and the `REGISTRATION` rules still apply.
-
-An account that was created before the library scopes existed has a `spotify_id`
-but no stored token. The Playlists view notices and offers **Reconnect Spotify**,
-which links the same Spotify account to the same local account instead of making a
-second one.
-
-#### Your playlists, on this site
-
-The Playlists view grows a **From Spotify** section: your playlists and **Liked
-Songs**, each opening to a track list that plays like any other. Nothing is copied
-into the local playlists — they stay separate so Disconnect removes exactly what it
-added.
-
-The tracks are Spotify tracks and this player streams YouTube, so every track is
-**matched** once: search `title + first artist`, then score the candidates on title,
-artist and duration. A candidate whose title says *Live*, *Cover*, *Karaoke*,
-*Instrumental*, *sped up*, *nightcore* or *remix* when the Spotify title does not is
-penalised below the threshold rather than guessed at, and a track with no acceptable
-match is marked and skipped. The match is cached in `sp_tracks` by Spotify track id,
-so it is resolved once for **every** user who has that track.
-
-Matching runs while you browse, not during the import: opening a playlist resolves it
-eight tracks at a time and the rows fill in as they land, so a long playlist is
-playable from the top immediately.
-
-Import is driven by the browser in small steps — one playlist's tracks per request,
-one batch of matches per request — because a Worker cannot hold a job. **Refresh**
-resumes where it stopped, and a playlist whose `snapshot_id` changed on Spotify has
-its stored track list dropped and re-read while the matches themselves are kept.
-
-The refresh token is the one third-party secret this app holds on someone's behalf,
-so it is encrypted at rest (AES-GCM, `SPOTIFY_TOKEN_KEY`) and never leaves the
-server. Without that key it is stored as plain text, which works but is worth
-knowing. Changing the key later invalidates every stored token; the view reports
-"reconnect" instead of failing silently.
-
-#### What you have to configure
-
-1. **Create an app** at [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard)
-   → *Create app*. Any name and description; the website URL does not matter.
-2. **Add the redirect URI** under *Redirect URIs*. It must match **exactly**,
-   including the trailing path and no trailing slash:
-   
-   ```
-   https://esmeringhoy.pages.dev/api/auth/spotify/callback
-   http://127.0.0.1:8788/api/auth/spotify/callback      # for local dev
-   ```
-   
-   Spotify refuses anything not on this list, and does not allow wildcards.
-3. **Copy the Client ID** into `wrangler.toml` (it is public, it appears in the
-   authorize URL):
-   
-   ```toml
-   SPOTIFY_CLIENT_ID = "…"
-   ```
-4. **The Client Secret is optional** — PKCE stands on its own, so the Client ID is
-   the only credential required. If you set one anyway it is a Worker secret and
-   never goes in the repo:
-   
-   ```bash
-   npx wrangler pages secret put SPOTIFY_CLIENT_SECRET
-   ```
-5. Redeploy. The button appears only when `SPOTIFY_CLIENT_ID` is set — `/api/gate`
-   reports whether it is configured, and the sign-in screen hides the button and its
-   "or" divider when it is not.
-
-#### The five-account ceiling
-
-A new Spotify app starts in **Development Mode**, and Spotify limits that hard:
-
-| | |
-|---|---|
-| Authenticated users | **5**, including the app owner |
-| Each one | must be added under **Settings → Users Management → Add new user** |
-| App owner | needs a Spotify **Premium** account for the app to function |
-| Anyone not on the list | signs in fine, then every Web API call returns **403** |
-
-That last row is the confusing one, and it is what the app reports as "not on
-the app's allowlist": Spotify hands out a token to an account it has not
-approved, and only refuses at `/v1/me`. Nothing about the flow is wrong — the
-account is simply not permitted.
-
-**Lifting the limit is not available to individuals.** Since 15 May 2025 Spotify
-only accepts Extended Quota applications from **organisations**, and the
-requirements include a registered business, a launched service, **250,000 monthly
-active users**, presence in key markets, and a review of up to six weeks.
-
-So for a personal project this feature is **five Spotify accounts, permanently**.
-Esmeringhoy's own accounts have no such limit — that is the login that scales.
-
-For local development, `.dev.vars` (gitignored) takes the same names plus
-`SPOTIFY_TOKEN_KEY`; see
-`.dev.vars.example`. `SPOTIFY_REDIRECT_URI` is optional — without it the callback URL
-is derived from the request origin, which is correct for both `127.0.0.1:8788` and
-`esmeringhoy.pages.dev`.
-
-**Check it landed** at `/api/health`: it reports `"spotify": true` once the Client
-ID reached the Worker. **If Spotify shows its own page saying INVALID_CLIENT or
-"Invalid redirect URI"**, the dashboard list does not hold that exact callback
-address — Spotify stops the request before it ever comes back here.
-
-**If the button does not appear**, `SPOTIFY_CLIENT_ID` is empty in the deployed
-environment. **If Spotify says "redirect_uri: not registered"**, the URI in the
-dashboard differs from the one being sent — compare them character by character.
-
 ### The 10 ms budget
 
 Workers Free allows **10 ms of CPU per request, hard**. Password hashing is the
@@ -479,14 +349,6 @@ the last playlist entry seeds radio so the fall-through lands on music.
 | `POST` | `/api/account/email` | ✓ | `{email}` → attaches an address to the signed-in account |
 | `POST` | `/api/auth/logout` | ✓ | revokes this session only |
 | `GET` | `/api/auth/me` | ✓ | current user, or 401 |
-| `GET` | `/api/auth/spotify/start` | — | 302 to Spotify (PKCE challenge + state) |
-| `GET` | `/api/auth/spotify/callback` | — | exchanges the code, stores the tokens, issues a session, 302 home |
-| `GET` | `/api/auth/spotify/start?link=1` | ✓ | the same flow, attached to the signed-in account |
-| `GET` | `/api/spotify/library` | ✓ | linked?, and the imported playlists |
-| `POST` | `/api/spotify/sync` | ✓ | `{}` reads the playlist list, `{id, offset}` reads one playlist's tracks |
-| `GET` | `/api/spotify/playlist/:id` | ✓ | one playlist with `?offset=&limit=` |
-| `POST` | `/api/spotify/resolve` | ✓ | `{id, limit}` matches the next few tracks to YouTube |
-| `POST` | `/api/spotify/unlink` | ✓ | forgets the tokens and the imported playlists |
 | `GET` | `/api/state` | ✓ | polled snapshot |
 | `GET` | `/api/catalog` | ✓ | artists, home feed, region (fetched once) |
 | `POST` | `/api/cmd` | ✓ | `{cmd, ...}` |
@@ -500,7 +362,7 @@ the last playlist entry seeds radio so the fall-through lands on music.
 
 Commands: `search`, `play`, `next`, `prev`, `ended`, `togglePlay`, `transport`,
 `volume`, `shuffle`, `repeat`, `queueAppend`, `queueNext`, `queuePlayAt`,
-`queueRemove`, `queueMove`, `queueClear`, `queueBulk`, `playlistCreate`, `playlistDelete`,
+`queueRemove`, `queueMove`, `queueClear`, `playlistCreate`, `playlistDelete`,
 `playlistRename`, `playlistAdd`, `playlistRemove`, `playlistMove`, `playlistPlay`,
 `toggleArtist`, `clearArtists`, `buildMix`, `changeArtists`, `skipGate`,
 `lyricsOffset`, `setView`.
@@ -623,8 +485,6 @@ functions/
   _lib/lyrics.js    6-provider chain, per-account order, D1-cached
   _lib/captcha.js   gate challenge: seeded artwork, notch, verification
   _lib/otp.js       6-digit email codes: hashing, expiry, rate limits
-  _lib/spotify.js   OAuth: PKCE, state cookie, token exchange, profile, token vault
-  _lib/spotifylibrary.js  playlists → YouTube matches, stored in D1
   _lib/mail.js      Resend or Brevo, chosen by which key is present
   _lib/core.js      pure algorithms (sameSong, interleave, LRC/TTML)
   _lib/keys.js      developer API: API keys, bearer auth, signed stream URLs

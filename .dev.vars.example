@@ -26,14 +26,6 @@ MAIL_FROM=
 #
 # If this is set and RESEND_API_KEY is empty, Brevo is used.
 # ---------------------------------------------------------------------------
-SPOTIFY_CLIENT_ID=
-SPOTIFY_CLIENT_SECRET=
-SPOTIFY_REDIRECT_URI=http://127.0.0.1:8788/api/auth/spotify/callback
-
-# Encrypts the stored Spotify refresh token (AES-GCM). Any long random string
-# works, e.g. `openssl rand -base64 32`. Without it the token is stored as
-# plain text; changing it later makes every linked account reconnect.
-SPOTIFY_TOKEN_KEY=
 
 # BREVO_API_KEY=
 # MAIL_FROM must be the address you verified: "Esmeringhoy <you@gmail.com>"

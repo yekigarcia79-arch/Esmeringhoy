@@ -4,15 +4,11 @@ CREATE TABLE IF NOT EXISTS users (
   username_lc TEXT    NOT NULL UNIQUE,
   pass        TEXT    NOT NULL,
   email_lc    TEXT,
-  spotify_id  TEXT,
   created_at  INTEGER NOT NULL
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email
   ON users (email_lc) WHERE email_lc IS NOT NULL;
-
-CREATE UNIQUE INDEX IF NOT EXISTS idx_users_spotify
-  ON users (spotify_id) WHERE spotify_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT    PRIMARY KEY,
@@ -55,40 +51,4 @@ CREATE TABLE IF NOT EXISTS cache (
   key        TEXT    PRIMARY KEY,
   value      TEXT    NOT NULL,
   expires_at INTEGER NOT NULL DEFAULT 0
-);
-
-CREATE TABLE IF NOT EXISTS spotify_accounts (
-  user_id        INTEGER PRIMARY KEY,
-  spotify_id     TEXT    NOT NULL,
-  secret         TEXT    NOT NULL DEFAULT '',
-  scope          TEXT    NOT NULL DEFAULT '',
-  access_token   TEXT    NOT NULL DEFAULT '',
-  access_expires INTEGER NOT NULL DEFAULT 0,
-  linked_at      INTEGER NOT NULL DEFAULT 0
-);
-
-CREATE TABLE IF NOT EXISTS spotify_playlists (
-  user_id     INTEGER NOT NULL,
-  playlist_id TEXT    NOT NULL,
-  name        TEXT    NOT NULL DEFAULT '',
-  image       TEXT    NOT NULL DEFAULT '',
-  owner       TEXT    NOT NULL DEFAULT '',
-  track_count INTEGER NOT NULL DEFAULT 0,
-  track_ids   TEXT    NOT NULL DEFAULT '[]',
-  snapshot_id TEXT    NOT NULL DEFAULT '',
-  updated_at  INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY (user_id, playlist_id)
-);
-
-CREATE TABLE IF NOT EXISTS sp_tracks (
-  id           TEXT    PRIMARY KEY,
-  title        TEXT    NOT NULL DEFAULT '',
-  artist       TEXT    NOT NULL DEFAULT '',
-  album        TEXT    NOT NULL DEFAULT '',
-  thumb        TEXT    NOT NULL DEFAULT '',
-  duration_sec INTEGER NOT NULL DEFAULT 0,
-  video_id     TEXT,
-  score        REAL    NOT NULL DEFAULT 0,
-  tried        INTEGER NOT NULL DEFAULT 0,
-  at           INTEGER NOT NULL DEFAULT 0
 );

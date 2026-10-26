@@ -331,9 +331,9 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     return true;
   }
 
-  function playFromUI(track, radio = true) {
+  function playFromUI(track) {
     if (!play(track)) return false;
-    if (radio) background(startRadio(track));
+    background(startRadio(track));
     return true;
   }
 
@@ -686,19 +686,13 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
         break;
       }
 
-      case 'play': playFromUI(msg.track, msg.radio !== false); break;
+      case 'play': playFromUI(msg.track); break;
       case 'queuePlayAt': queuePlayAt(Number(msg.index) || 0); break;
       case 'queueAppend': queueAppend(msg.track); break;
       case 'queueNext': queuePlayNext(msg.track); break;
       case 'queueRemove': queueRemoveAt(Number(msg.index) || 0); break;
       case 'queueMove': queueMove(Number(msg.index) || 0, Number(msg.delta) || 0); break;
       case 'queueClear': queueClear(); break;
-      case 'queueBulk': {
-        const list = Array.isArray(msg.tracks) ? msg.tracks.filter(validTrack).slice(0, 200) : [];
-        S.queue = list;
-        S.status = list.length ? `Queue: ${list.length} tracks` : 'Queue cleared';
-        break;
-      }
 
       case 'next': next({ pos: Number(msg.pos) || 0, dur: Number(msg.dur) || 0 }); break;
       case 'ended':
