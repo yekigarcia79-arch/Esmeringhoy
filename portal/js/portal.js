@@ -22,6 +22,21 @@ let mode = 'login';      // login | register | code
 let codeSent = false;
 let codeEmail = '';
 
+// 'open' | 'invite' | 'closed', asked of /api/health on load. The invite field
+// is only worth showing when the server actually reads it — an always-visible
+// box that does nothing reads as a broken control.
+let regMode = 'open';
+
+(async () => {
+  try {
+    const r = await api(API, '/api/health');
+    if (r.ok && r.data?.registration) {
+      regMode = r.data.registration;
+      renderAuthFields();
+    }
+  } catch {}
+})();
+
 function authErr(msg) {
   const el = document.getElementById('authErr');
   el.textContent = msg || '';
@@ -35,7 +50,7 @@ function renderAuthFields() {
   document.getElementById('fUser').hidden = isCode;
   document.getElementById('fPass').hidden = isCode;
   document.getElementById('fConfirm').hidden = !isRegister;
-  document.getElementById('fInvite').hidden = !isRegister;
+  document.getElementById('fInvite').hidden = !isRegister || regMode !== 'invite';
   document.getElementById('fEmail').hidden = !(isRegister || (isCode && !sent));
   document.getElementById('fCode').hidden = !sent;
   document.getElementById('hEmail').textContent = isRegister
@@ -141,7 +156,16 @@ document.getElementById('authForm').addEventListener('submit', async (e) => {
       if (invite) body.invite = invite;
     }
     const r = await api(API, `/api/auth/${mode === 'register' ? 'register' : 'login'}`, { method: 'POST', body });
-    if (!r.ok) return authErr(r.data.error || 'Something went wrong.');
+    if (!r.ok) {
+      // Wanted a code but the field was hidden — reveal it rather than leaving
+      // no way to enter one.
+      if (/invite/i.test(r.data.error || '')) {
+        regMode = 'invite';
+        renderAuthFields();
+        document.getElementById('auInvite').focus();
+      }
+      return authErr(r.data.error || 'Something went wrong.');
+    }
     if (!r.data.token) return authErr('This server has no developer API yet — redeploy it.');
     signedIn(r.data.user, r.data.token);
   } catch { authErr('Cannot reach the API. Check the API base.'); }

@@ -19,7 +19,7 @@ import { getLyrics, peekLyrics } from '../_lib/lyrics.js';
 import { proxyAudio } from '../_lib/stream.js';
 import * as keys from '../_lib/keys.js';
 import * as limits from '../_lib/limits.js';
-import { mayStream, registrationRefusal } from '../_lib/access.js';
+import { mayStream, registrationRefusal, registrationMode } from '../_lib/access.js';
 
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
 
@@ -473,7 +473,15 @@ export async function onRequest(ctx) {
 
   try {
     if (path === '/health') {
-      return json({ ok: true, backend: 'cloudflare-d1' });
+      // `registration` is public on purpose: it lets both sign-up forms show the
+      // invite field only when the server actually asks for one. A box that is
+      // always visible but never read is worse than no box — it looks like the
+      // code was supposed to do something.
+      return json(
+        { ok: true, backend: 'cloudflare-d1', registration: registrationMode(env) },
+        200,
+        CORS_H,
+      );
     }
 
     // Preflight for the developer API and the portal. One global answer: the
@@ -590,7 +598,7 @@ export async function onRequest(ctx) {
       const ip = auth.clientIp(request);
       const decision = await gateDecision(env, ip);
       const required = decision === 'challenge' && !(await humanPass(env, request, ip));
-      return json({ required }, 200, CORS_H);
+      return json({ required, registration: registrationMode(env) }, 200, CORS_H);
     }
 
     if (path === '/captcha' && method === 'GET') {

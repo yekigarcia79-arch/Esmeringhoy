@@ -26,6 +26,11 @@ let pendingTimer = null;
 // one rendered, so a revisit draws immediately instead of going blank.
 const viewCache = { queue: [], search: [], mix: [] };
 
+// 'open' | 'invite' | 'closed', as reported by /api/gate. Only 'invite' makes
+// the sign-up form ask for a code; showing the field otherwise was a dead
+// control that looked like it should have done something.
+let regMode = 'open';
+
 // The catalogue is fetched once and kept here rather than polled: the artist
 // list is ~40 KB and changes about once a week.
 let CAT = { country: [], global: [], trending: [], countryName: 'Worldwide', ready: false };
@@ -1550,7 +1555,7 @@ function renderAuthFields() {
   $('#fieldUser').hidden = isCode;
   $('#fieldPass').hidden = isCode;
   $('#authConfirmField').hidden = !isRegister;
-  $('#fieldInvite').hidden = !isRegister;
+  $('#fieldInvite').hidden = !isRegister || regMode !== 'invite';
 
   $('#fieldEmail').hidden = !(isRegister || (isCode && !sent));
   $('#fieldCode').hidden = !sent;
@@ -1997,6 +2002,13 @@ $('#authForm').addEventListener('submit', async (e) => {
     const data = await res.json().catch(() => ({}));
 
     if (!res.ok) {
+      // The server wants a code but the field was hidden — reveal it rather
+      // than leaving someone with no way to enter one.
+      if (/invite/i.test(data.error || '')) {
+        regMode = 'invite';
+        renderAuthFields();
+        setTimeout(() => $('#authInvite').focus(), 40);
+      }
       authError(data.error || 'Something went wrong.');
       return;
     }
@@ -2166,7 +2178,13 @@ async function runGate() {
   let required = false;
   try {
     const res = await fetch('/api/gate');
-    if (res.ok) required = Boolean((await res.json()).required);
+    if (res.ok) {
+      const body = await res.json();
+      required = Boolean(body.required);
+      // The server tells us whether sign-up wants an invite code, so the field
+      // is only shown when it is actually read.
+      regMode = body.registration || 'open';
+    }
   } catch {
     // If the gate itself is unreachable, do not lock the user out of their own
     // site over it.
