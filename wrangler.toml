@@ -20,3 +20,20 @@ database_id = "6089c0f7-7ea7-4ae2-849c-c8dbe1c0367b"
 # Existing passwords keep working either way: the count is stored in the hash,
 # and a login rehashes to the current setting.
 AUTH_ITERATIONS = "50000"
+
+# Who may create an account. This is the only real limit on who can reach the
+# relay — an account is what a stream request needs — so it is the setting to
+# change before the URL goes anywhere public.
+#
+#   open    anyone can register. The default, and what this app shipped with.
+#   invite  needs REGISTRATION_INVITE below, entered on the sign-up form.
+#   closed  no new accounts at all. Existing ones keep working, including
+#           signing in with an emailed code.
+#
+# Existing accounts are never affected by this, in any mode.
+REGISTRATION = "open"
+
+# Only read when REGISTRATION = "invite". Long and random; treat it like a
+# password. In production prefer a secret over a var:
+#   npx wrangler pages secret put REGISTRATION_INVITE
+# REGISTRATION_INVITE = "…"

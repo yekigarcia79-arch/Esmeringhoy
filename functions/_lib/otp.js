@@ -5,6 +5,7 @@
 // that all still work.
 
 import { readCache, writeCache } from './db.js';
+import { hit } from './limits.js';
 import { sendOtp, mailProvider } from './mail.js';
 
 const TTL = 600;                 // 10 minutes
@@ -33,12 +34,8 @@ function same(a, b) {
   return diff === 0;
 }
 
-async function bump(env, key, ttl) {
-  const t = now();
-  const row = await readCache(env, key).catch(() => null);
-  const n = (row && row.expiresAt > t ? Number(row.value) || 0 : 0) + 1;
-  await writeCache(env, key, n, t + ttl);
-  return n;
+async function bump(env, key, limit, windowSec) {
+  return (await hit(env, key, limit, windowSec)).count;
 }
 
 export async function startOtp(env, rawEmail, ip) {
@@ -67,11 +64,11 @@ export async function startOtp(env, rawEmail, ip) {
     return { ok: false, status: 429, error: `Wait ${last.expiresAt - t}s before asking for another code.` };
   }
 
-  const perEmail = await bump(env, `otpc:${email}`, 3600);
+  const perEmail = await bump(env, `otpc:${email}`, EMAILS_PER_HOUR, 3600);
   if (perEmail > EMAILS_PER_HOUR) {
     return { ok: false, status: 429, error: 'Too many codes for this address in the last hour. Try again later.' };
   }
-  const perIp = await bump(env, `otpi:${ip}`, 3600);
+  const perIp = await bump(env, `otpi:${ip}`, IPS_PER_HOUR, 3600);
   if (perIp > IPS_PER_HOUR) {
     return { ok: false, status: 429, error: 'Too many codes from this connection. Try again later.' };
   }

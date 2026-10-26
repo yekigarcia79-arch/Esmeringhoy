@@ -1491,6 +1491,7 @@ function renderAuthFields() {
   $('#fieldUser').hidden = isCode;
   $('#fieldPass').hidden = isCode;
   $('#authConfirmField').hidden = !isRegister;
+  $('#fieldInvite').hidden = !isRegister;
 
   $('#fieldEmail').hidden = !(isRegister || (isCode && !sent));
   $('#fieldCode').hidden = !sent;
@@ -1921,6 +1922,10 @@ $('#authForm').addEventListener('submit', async (e) => {
         // later instead of creating a second account on the same address.
         ...(authMode === 'register' && $('#authEmail').value.trim()
           ? { email: $('#authEmail').value.trim() }
+          : {}),
+        // Only meaningful when the server is invite-only; empty everywhere else.
+        ...(authMode === 'register' && $('#authInvite').value.trim()
+          ? { invite: $('#authInvite').value.trim() }
           : {}),
       }),
     });

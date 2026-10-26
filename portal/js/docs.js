@@ -6,6 +6,59 @@ import { api, copy, esc, paintDocBases, toast, wireApiBase } from './shared.js';
 let API = wireApiBase((v) => { API = v; paintDocBases(v); });
 paintDocBases(API);
 
+// ---- language switcher -------------------------------------------------------
+// Every snippet on the page is already in the HTML, tagged with data-lang, and
+// CSS shows the one matching <html data-lang>. That keeps the code readable
+// with the script blocked and means switching costs nothing: no fetch, no
+// re-render, no escaping. The <head> script has already applied a saved choice
+// before first paint; this only has to keep the buttons in step with it.
+
+const LANGS = ['curl', 'js', 'ts', 'python', 'go', 'csharp'];
+const langBar = document.getElementById('langBar');
+
+function setLang(lang) {
+  if (!LANGS.includes(lang)) lang = 'curl';
+  document.documentElement.dataset.lang = lang;
+
+  langBar.querySelectorAll('.lang').forEach((b) => {
+    const on = b.dataset.lang === lang;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-checked', on ? 'true' : 'false');
+    // Only the selected option is a stop in the tab order, so Tab moves past the
+    // bar instead of through six languages; arrows move within it.
+    b.tabIndex = on ? 0 : -1;
+  });
+
+  try { localStorage.setItem('esmDocsLang', lang); } catch {}
+}
+
+setLang(document.documentElement.dataset.lang || 'curl');
+
+langBar.addEventListener('click', (e) => {
+  const b = e.target.closest('.lang');
+  if (b) setLang(b.dataset.lang);
+});
+
+// Arrow keys move between options, the way a radiogroup is expected to behave.
+langBar.addEventListener('keydown', (e) => {
+  if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+  e.preventDefault();
+  const i = LANGS.indexOf(document.documentElement.dataset.lang || 'curl');
+  const next = (i + (e.key === 'ArrowRight' ? 1 : LANGS.length - 1)) % LANGS.length;
+  setLang(LANGS[next]);
+  langBar.querySelector(`.lang[data-lang="${LANGS[next]}"]`)?.focus();
+});
+
+// Copy whichever block is currently visible for that step.
+document.addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-copy]');
+  if (!btn) return;
+  const step = btn.closest('.doc');
+  const pre = step && [...step.querySelectorAll('.snip')].find((p) => p.offsetParent !== null);
+  if (!pre) return;
+  toast((await copy(pre.innerText)) ? 'Copied' : 'Select and copy manually');
+});
+
 // ---- playground ---------------------------------------------------------------
 
 const keyInput = document.getElementById('pgKey');

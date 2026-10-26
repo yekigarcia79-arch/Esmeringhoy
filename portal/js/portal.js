@@ -35,6 +35,7 @@ function renderAuthFields() {
   document.getElementById('fUser').hidden = isCode;
   document.getElementById('fPass').hidden = isCode;
   document.getElementById('fConfirm').hidden = !isRegister;
+  document.getElementById('fInvite').hidden = !isRegister;
   document.getElementById('fEmail').hidden = !(isRegister || (isCode && !sent));
   document.getElementById('fCode').hidden = !sent;
   document.getElementById('hEmail').textContent = isRegister
@@ -136,6 +137,8 @@ document.getElementById('authForm').addEventListener('submit', async (e) => {
     if (mode === 'register') {
       const email = document.getElementById('auEmail').value.trim();
       if (email) body.email = email;
+      const invite = document.getElementById('auInvite').value.trim();
+      if (invite) body.invite = invite;
     }
     const r = await api(API, `/api/auth/${mode === 'register' ? 'register' : 'login'}`, { method: 'POST', body });
     if (!r.ok) return authErr(r.data.error || 'Something went wrong.');

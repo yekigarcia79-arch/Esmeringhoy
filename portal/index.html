@@ -64,6 +64,11 @@
         <input id="auEmail" type="email" autocomplete="email" spellcheck="false" maxlength="254">
         <em class="hint" id="hEmail">Needed for the email-code tab.</em>
       </div>
+      <div class="field" id="fInvite" hidden>
+        <label for="auInvite">Invite code</label>
+        <input id="auInvite" autocomplete="off" spellcheck="false" maxlength="64">
+        <em class="hint">Only needed when this server is invite-only. Leave it empty otherwise.</em>
+      </div>
       <div class="field" id="fCode" hidden>
         <label for="auCode">6-digit code</label>
         <input id="auCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" spellcheck="false">

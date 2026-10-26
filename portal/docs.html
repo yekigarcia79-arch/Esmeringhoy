@@ -1,11 +1,20 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-lang="curl">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Esmeringhoy — API docs</title>
-<meta name="description" content="Play a track from Esmeringhoy in your own app: search, start a track, stream the audio.">
+<meta name="description" content="Play a track from Esmeringhoy in your own app: search, start a track, stream the audio. Examples in curl, JavaScript, TypeScript, Python, Go and C#.">
 <meta name="theme-color" content="#000000">
+<script>
+  // Applied before first paint so a returning visitor never sees the curl block
+  // flash before their language appears. The module at the end of the body owns
+  // every later change.
+  try {
+    var saved = localStorage.getItem('esmDocsLang');
+    if (saved) document.documentElement.dataset.lang = saved;
+  } catch (e) {}
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -46,31 +55,223 @@
     <p class="hero-meta">Keys are limited to 60 requests per minute · CORS is open for token-authenticated calls</p>
   </section>
 
-  <section class="card">
+  <section class="card" id="quickstart">
+    <div class="card-head">
+      <p class="eyebrow">Quick start</p>
+      <h2>Pick your language</h2>
+    </div>
+
+    <!-- One choice governs every snippet below. The blocks are all in the HTML
+         and toggled with CSS, so the page still shows working code with the
+         script blocked, and there is no fetch-and-render step to fail. -->
+    <div class="langbar" id="langBar" role="radiogroup" aria-label="Code language">
+      <button class="lang on" data-lang="curl" role="radio" aria-checked="true">curl</button>
+      <button class="lang" data-lang="js" role="radio" aria-checked="false">JavaScript</button>
+      <button class="lang" data-lang="ts" role="radio" aria-checked="false">TypeScript</button>
+      <button class="lang" data-lang="python" role="radio" aria-checked="false">Python</button>
+      <button class="lang" data-lang="go" role="radio" aria-checked="false">Go</button>
+      <button class="lang" data-lang="csharp" role="radio" aria-checked="false">C#</button>
+    </div>
+
     <div class="doc">
-      <h3>1 · Find a track</h3>
-      <pre><code>curl "<span class="var" data-base>…</span>/api/v1/search?q=daft+punk" \
+      <div class="doc-head">
+        <h3>1 · Find a track</h3>
+        <button class="snip-copy" data-copy type="button">Copy</button>
+      </div>
+
+      <pre class="snip" data-lang="curl"><code>curl "<span class="var" data-base>…</span>/api/v1/search?q=daft+punk" \
   -H "Authorization: Bearer esm_…"</code></pre>
+
+      <pre class="snip" data-lang="js"><code>const BASE = 'https://your-site.pages.dev';
+const KEY  = 'esm_…';
+const auth = { authorization: `Bearer ${KEY}` };
+
+const res = await fetch(`${BASE}/api/v1/search?q=daft+punk`, { headers: auth });
+const { tracks } = await res.json();
+const track = tracks[0];</code></pre>
+
+      <pre class="snip" data-lang="ts"><code>type Track = {
+  videoId: string;
+  title: string;
+  artist: string;
+  album: string;
+  durationSec: number;
+};
+
+const BASE = 'https://your-site.pages.dev';
+const KEY  = 'esm_…';
+const auth = { authorization: `Bearer ${KEY}` };
+
+const res = await fetch(`${BASE}/api/v1/search?q=daft+punk`, { headers: auth });
+const { tracks } = (await res.json()) as { tracks: Track[] };
+const track: Track = tracks[0];</code></pre>
+
+      <pre class="snip" data-lang="python"><code>import json, urllib.request
+
+BASE = "https://your-site.pages.dev"
+KEY  = "esm_…"
+
+def esm(path, method="GET", body=None):
+    data = json.dumps(body).encode() if body is not None else None
+    headers = {"authorization": f"Bearer {KEY}"}
+    if data:
+        headers["content-type"] = "application/json"
+    req = urllib.request.Request(BASE + path, data=data, method=method, headers=headers)
+    with urllib.request.urlopen(req) as r:
+        return json.load(r)
+
+track = esm("/api/v1/search?q=daft+punk")["tracks"][0]</code></pre>
+
+      <pre class="snip" data-lang="go"><code>// imports: bytes, encoding/json, fmt, io, log, net/http, os
+
+const base = "https://your-site.pages.dev"
+const key  = "esm_…"
+
+type Track struct {
+	VideoID string `json:"videoId"`
+	Title   string `json:"title"`
+	Artist  string `json:"artist"`
+}
+
+func esm(method, path string, body, out any) error {
+	var r io.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		r = bytes.NewReader(b)
+	}
+	req, _ := http.NewRequest(method, base+path, r)
+	req.Header.Set("Authorization", "Bearer "+key)
+	req.Header.Set("Content-Type", "application/json")
+
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode &gt; 299 {
+		msg, _ := io.ReadAll(res.Body)
+		return fmt.Errorf("esm %d: %s", res.StatusCode, msg)
+	}
+	return json.NewDecoder(res.Body).Decode(out)
+}
+
+// in main()
+var search struct {
+	Tracks []Track `json:"tracks"`
+}
+if err := esm("GET", "/api/v1/search?q=daft+punk", nil, &amp;search); err != nil {
+	log.Fatal(err)
+}
+track := search.Tracks[0]</code></pre>
+
+      <pre class="snip" data-lang="csharp"><code>using System.Net.Http.Headers;
+using System.Net.Http.Json;
+
+const string Base = "https://your-site.pages.dev";
+const string Key  = "esm_…";
+
+using var http = new HttpClient { BaseAddress = new Uri(Base) };
+http.DefaultRequestHeaders.Authorization =
+    new AuthenticationHeaderValue("Bearer", Key);
+
+var search = await http.GetFromJsonAsync&lt;SearchResponse&gt;("/api/v1/search?q=daft+punk");
+var track = search!.Tracks[0];
+
+record Track(string VideoId, string Title, string Artist, double DurationSec);
+record SearchResponse(List&lt;Track&gt; Tracks);</code></pre>
+
       <p class="doc-note">Returns <code>{ "tracks": [ … ] }</code> — pick one and keep its <code>videoId</code>, <code>title</code>, <code>artist</code>.</p>
     </div>
 
     <div class="doc">
-      <h3>2 · Start it</h3>
-      <pre><code>curl -X POST "<span class="var" data-base>…</span>/api/v1/play" \
+      <div class="doc-head">
+        <h3>2 · Start it</h3>
+        <button class="snip-copy" data-copy type="button">Copy</button>
+      </div>
+
+      <pre class="snip" data-lang="curl"><code>curl -X POST "<span class="var" data-base>…</span>/api/v1/play" \
   -H "Authorization: Bearer esm_…" \
   -H "content-type: application/json" \
   -d '{"q":"get lucky"}'</code></pre>
+
+      <pre class="snip" data-lang="js"><code>await fetch(`${BASE}/api/v1/play`, {
+  method: 'POST',
+  headers: { ...auth, 'content-type': 'application/json' },
+  body: JSON.stringify({ track }),   // or { videoId } or { q: 'get lucky' }
+});</code></pre>
+
+      <pre class="snip" data-lang="ts"><code>const body: { track: Track } = { track };
+
+await fetch(`${BASE}/api/v1/play`, {
+  method: 'POST',
+  headers: { ...auth, 'content-type': 'application/json' },
+  body: JSON.stringify(body),
+});</code></pre>
+
+      <pre class="snip" data-lang="python"><code>esm("/api/v1/play", "POST", {"track": track})
+# or {"videoId": "…"} or {"q": "get lucky"} to search-and-play in one call</code></pre>
+
+      <pre class="snip" data-lang="go"><code>esm("POST", "/api/v1/play", map[string]any{"track": track}, &amp;struct{}{})</code></pre>
+
+      <pre class="snip" data-lang="csharp"><code>await http.PostAsJsonAsync("/api/v1/play", new { track });</code></pre>
+
       <p class="doc-note">Accepts <code>{ "track": … }</code> from step 1, <code>{ "videoId": "…" }</code>, or <code>{ "q": "song name" }</code> to search-and-play in one call.</p>
     </div>
 
     <div class="doc">
-      <h3>3 · Get the audio</h3>
-      <pre><code>curl -X POST "<span class="var" data-base>…</span>/api/v1/stream-url/VIDEO_ID" \
+      <div class="doc-head">
+        <h3>3 · Get the audio</h3>
+        <button class="snip-copy" data-copy type="button">Copy</button>
+      </div>
+
+      <pre class="snip" data-lang="curl"><code>curl -X POST "<span class="var" data-base>…</span>/api/v1/stream-url/VIDEO_ID" \
   -H "Authorization: Bearer esm_…"
 # → {"url":"/api/v1/stream/VIDEO_ID?st=…","expiresInSeconds":300}
 
 curl "<span class="var" data-base>…</span>/api/v1/stream/VIDEO_ID?st=…" \
   -H "Range: bytes=0-65535"          # → 206 audio/webm</code></pre>
+
+      <pre class="snip" data-lang="js"><code>const { url } = await fetch(`${BASE}/api/v1/stream-url/${track.videoId}`, {
+  method: 'POST', headers: auth,
+}).then((r) =&gt; r.json());
+
+// `url` is relative to BASE — a browser can play it directly.
+new Audio(BASE + url).play();</code></pre>
+
+      <pre class="snip" data-lang="ts"><code>const { url } = await fetch(`${BASE}/api/v1/stream-url/${track.videoId}`, {
+  method: 'POST', headers: auth,
+}).then((r) =&gt; r.json() as Promise&lt;{ url: string; expiresInSeconds: number }&gt;);
+
+new Audio(BASE + url).play();</code></pre>
+
+      <pre class="snip" data-lang="python"><code>url = esm(f"/api/v1/stream-url/{track['videoId']}", "POST")["url"]
+
+req = urllib.request.Request(BASE + url, headers={"Range": "bytes=0-65535"})
+with urllib.request.urlopen(req) as r, open("chunk.webm", "wb") as f:
+    f.write(r.read())        # 206 Partial Content, audio/webm</code></pre>
+
+      <pre class="snip" data-lang="go"><code>var signed struct {
+	URL string `json:"url"`
+}
+if err := esm("POST", "/api/v1/stream-url/"+track.VideoID, nil, &amp;signed); err != nil {
+	log.Fatal(err)
+}
+
+req, _ := http.NewRequest("GET", base+signed.URL, nil)
+req.Header.Set("Range", "bytes=0-65535")
+res, _ := http.DefaultClient.Do(req)
+defer res.Body.Close()
+io.Copy(os.Stdout, res.Body)     // 206, audio/webm</code></pre>
+
+      <pre class="snip" data-lang="csharp"><code>var signed = await http.PostAsync($"/api/v1/stream-url/{track.VideoId}", null);
+var url = (await signed.Content.ReadFromJsonAsync&lt;Signed&gt;())!.Url;
+
+// Server-side: a plain Range request. In a browser: new Audio(Base + url)
+using var audio = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+Console.WriteLine(audio.Content.Headers.ContentType);   // audio/webm
+
+record Signed(string Url, int ExpiresInSeconds);</code></pre>
+
       <p class="doc-note">Browsers cannot attach headers to <code>&lt;audio src&gt;</code>, so exchange the key for a short-lived signed URL first. Works with plain <code>Range</code> requests for server-side clients.</p>
     </div>
   </section>

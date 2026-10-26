@@ -88,7 +88,7 @@ reach an existing account.
 | Code | 6 digits, hashed at rest with the address as salt |
 | Lifetime | 10 minutes, single use |
 | Guesses | 5 per code, then it is burned |
-| Rate limit | 5 codes per address per hour, 15 per IP per hour |
+| Rate limit | 10 codes per address per hour, 15 per IP per hour |
 | Enumeration | `start` answers the same whether or not the account exists |
 
 Sending goes through **Resend or Brevo** (`functions/_lib/mail.js`). Whichever
@@ -236,7 +236,47 @@ Enter submits. Drag-only would fail WCAG 2.5.7.
 is still served to anyone who skips the page and calls the API directly. Making
 it a real boundary means also requiring the pass on `/api/auth/register` — one
 line — but then any script that registers has to solve a challenge, including
-your own tests. That trade-off was left to you rather than assumed.
+your own tests. That trade-off was left to you rather than assumed. The control
+that actually limits *who* can use this is `REGISTRATION`, below.
+
+---
+
+## Who can play, and what "hiding it" can mean
+
+There is no hidden endpoint to find. The browser has to fetch the audio, so
+every request the player makes is visible in devtools — an endpoint cannot be
+hidden from anyone who can open one. What *can* be done is making the credential
+worthless to anybody else, and that is what changed.
+
+**A stream request must now name a track in your own player.**
+`GET /api/stream/:id` used to serve any id a signed-in caller named. An account
+was the only thing between a stranger and any track on the service, and the id
+was the only thing they had to know — so the endpoint was, in effect, an open
+relay with a sign-up form in front of it. It now checks the id against that
+account's own document — playing, queued, just played, in the mix, or in the
+results being browsed — and answers `403` otherwise. A copied URL is useless to
+another account, and there is no id to walk.
+
+**One account is limited to 300 stream requests per 10 minutes.** A track is
+several Range requests, so a listener never comes close; something pulling
+albums hits it in minutes. This is a bulk-download guard, not a per-track one.
+
+**Registration is the real gate, and it is configurable.** `REGISTRATION` in
+`wrangler.toml`:
+
+| Value | Effect |
+|---|---|
+| `open` | anyone can register — the default, and what this shipped with |
+| `invite` | needs `REGISTRATION_INVITE`, entered on the sign-up form |
+| `closed` | no new accounts at all; existing ones keep working |
+
+Existing accounts are never affected in any mode, including signing in with an
+emailed code — refusing that would lock people out of their own music.
+
+What none of this changes: somebody with an account can still ask the player to
+play a track and then stream it, because that *is* the product. If the service
+must not be usable by the public, close registration. Everything else limits
+how much one account can take, not who may have one.
 
 ---
 
@@ -269,7 +309,7 @@ the last playlist entry seeds radio so the fall-through lands on music.
 | `GET` | `/api/state` | ✓ | polled snapshot |
 | `GET` | `/api/catalog` | ✓ | artists, home feed, region (fetched once) |
 | `POST` | `/api/cmd` | ✓ | `{cmd, ...}` |
-| `GET` | `/api/stream/:videoId` | ✓ | ranged audio relay |
+| `GET` | `/api/stream/:videoId` | ✓ | ranged audio relay, only for tracks in your own player |
 | `GET` | `/api/playlist/:id` | ✓ | playlist with tracks |
 | `GET` | `/api/thumb?name=` | ✓ | 302 to artist artwork |
 | `GET` | `/api/health` | — | liveness |
@@ -348,6 +388,17 @@ dependencies. Two pages, one job each:
   searches, plays and streams with a pasted key — or the one you just
   generated, carried over in the same tab.
 
+  The quick start is written six times — **curl, JavaScript, TypeScript,
+  Python, Go, C#** — and one choice at the top of the card drives all three
+  steps. Every variant is in the HTML and toggled by CSS, so the page still
+  shows real code with the script blocked, and switching costs no fetch. The
+  choice is remembered per browser (`esmDocsLang`), and applied from a tiny
+  `<head>` script before first paint so a returning visitor never sees the curl
+  block flash first. Each step has a Copy button that copies whichever variant
+  is on screen. Step 3 is idiomatic per runtime: `<audio>` for JavaScript and
+  TypeScript, a plain `Range` request for Python, Go and C# — the two ways a
+  signed URL is actually consumed.
+
 **Push to deploy.** Both Pages projects are connected to the `Esmeringhoy`
 GitHub repo — a push to `main` rebuilds both sites automatically:
 
@@ -389,13 +440,14 @@ functions/
   _lib/mail.js      Resend or Brevo, chosen by which key is present
   _lib/core.js      pure algorithms (sameSong, interleave, LRC/TTML)
   _lib/keys.js      developer API: API keys, bearer auth, signed stream URLs
+  _lib/limits.js    fixed-window counters: key rate limit, stream quota, captcha
 public/
   index.html        shell, SVG sprite, gate, auth screen, modals
   css/styles.css
   js/app.js         DOM, <audio>, command channel, polling, auth flow
 portal/             the developer portal — its own static site
   index.html        sign in, generate/revoke keys
-  docs.html         /docs — quick start, endpoint reference, playground
+  docs.html         /docs — six-language quick start, reference, playground
   css/portal.css
   js/shared.js      API base, fetch helper, toast — shared by both pages
   js/portal.js      keys page
@@ -408,8 +460,10 @@ schema.sql          the DDL — the single source of truth
 test-auth.mjs       29 assertions: rules, sessions, isolation
 test-otp.mjs        13 assertions: email codes, expiry, attempt cap
 test-captcha.mjs    14 assertions: gate challenge, tolerance, single use
-test-e2e.mjs        45 assertions: the mechanics
+test-e2e.mjs        48 assertions: the mechanics
 test-api.mjs        keys, bearer auth, /api/v1, CORS, signed stream URLs
+test-rules.mjs      37 assertions: counters, stream rights, registration — no server
+test-access.mjs     stream rights per account, and the registration modes
 ```
 
 ---
@@ -469,6 +523,24 @@ own session, cross-origin refusal.
 `test-e2e.mjs` — mix interleaving and dedupe, radio fill, ranged streaming, queue
 edits, the next cascade, repeat-one, playlists, playlist mode surviving across
 requests, persistence.
+
+`test-rules.mjs` — the only suite that needs no server. It stubs D1 with a Map
+and pins `Date.now`, so it can walk a window forward in milliseconds. It covers
+the counters (including the case that matters: a counter that is still being
+hit must still reach the end of its window) and both access rules — a stream
+request naming a search result rather than a track you have, and every
+registration mode including an unset invite code.
+
+`test-access.mjs` — anonymous streaming is refused; an empty player grants
+nothing; a search result is *not* streamable until it is played; the current
+track and the queue are; another account cannot stream the first one's track.
+It reads `EXPECT_REGISTRATION` (`open`, `invite`, `closed`) so the same suite
+can be pointed at a locked-down deployment:
+
+```bash
+EXPECT_REGISTRATION=closed node test-access.mjs
+EXPECT_REGISTRATION=invite INVITE_CODE=… node test-access.mjs
+```
 
 ---
 

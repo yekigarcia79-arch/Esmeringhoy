@@ -13,6 +13,7 @@
 // session token in the response body, and drives key management with it.
 
 import { findSession, now, readCache, writeCache } from './db.js';
+import { hit } from './limits.js';
 
 export const KEY_PREFIX = 'esm_';
 export const MAX_KEYS_PER_ACCOUNT = 10;
@@ -133,21 +134,15 @@ export async function resolveBearer(env, request) {
 }
 
 // ---- rate limit ---------------------------------------------------------------
-// Applies to API keys only (the portal rides on a session). A counter row in
-// the cache table, the same sliding-window trick the OTP limiter uses. Roughly
-// "N per minute": each hit slides the window, which is the right shape for a
-// guard rail even if it is not a token bucket.
+// Applies to API keys only (the portal rides on a session). A fixed-window
+// counter in the cache table; see limits.js for why the window must not slide.
 
 const RL_WINDOW_SEC = 60;
 export const RL_MAX = 60;
 
 export async function keyOverLimit(env, keyId) {
-  const t = now();
-  const key = `rl:${keyId}`;
-  const row = await readCache(env, key).catch(() => null);
-  const n = (row && row.expiresAt > t ? Number(row.value) || 0 : 0) + 1;
-  await writeCache(env, key, n, t + RL_WINDOW_SEC).catch(() => {});
-  return n > RL_MAX;
+  const { over } = await hit(env, `rl:${keyId}`, RL_MAX, RL_WINDOW_SEC);
+  return over;
 }
 
 // ---- signed stream tokens -----------------------------------------------------

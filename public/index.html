@@ -247,6 +247,14 @@
           </div>
         </div>
 
+        <div class="field" id="fieldInvite" hidden>
+          <label for="authInvite">Invite code</label>
+          <div class="field-row">
+            <input id="authInvite" autocomplete="off" spellcheck="false" maxlength="64">
+          </div>
+          <em class="field-hint">Only needed when this server is invite-only.</em>
+        </div>
+
         <p class="auth-error" id="authError" role="alert"></p>
 
         <button class="btn primary wide" id="authSubmit" type="submit">

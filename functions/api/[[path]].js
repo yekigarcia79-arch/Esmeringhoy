@@ -18,6 +18,8 @@ import { getCatalog, warmCatalog, resolveArtistThumb } from '../_lib/catalog.js'
 import { getLyrics, peekLyrics } from '../_lib/lyrics.js';
 import { proxyAudio } from '../_lib/stream.js';
 import * as keys from '../_lib/keys.js';
+import * as limits from '../_lib/limits.js';
+import { mayStream, registrationRefusal } from '../_lib/access.js';
 
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
 
@@ -112,6 +114,19 @@ async function persistBackground(env, userId, player, before) {
 
 const secs = () => Math.floor(Date.now() / 1000);
 
+// ---- access ----------------------------------------------------------------
+// The rules themselves live in _lib/access.js, where they are pure and can be
+// tested without a server. This wrapper is the part that touches D1.
+
+const STREAM_MAX = 300;        // requests per window, per account
+const STREAM_WINDOW_SEC = 600; // 10 minutes — one track is several Range hits
+
+async function streamAllowed(env, userId, videoId) {
+  if (!videoId) return false;
+  const doc = await loadState(env, userId).catch(() => null);
+  return mayStream(doc, videoId);
+}
+
 async function humanPass(env, request, ip) {
   const token = auth.parseCookies(request.headers.get('cookie'))[auth.HUMAN_COOKIE];
   if (!token) return false;
@@ -162,6 +177,9 @@ async function handleRegister(ctx, env, request) {
   const body = await readJson(request);
   const username = String(body.username || '').trim();
   const password = String(body.password || '');
+
+  const refused = registrationRefusal(env, body);
+  if (refused) return jsonAuth({ error: refused }, 403);
 
   if (!auth.USERNAME_RE.test(username)) {
     // Logged so a rejected signup can be diagnosed without guessing. The
@@ -440,6 +458,12 @@ export async function onRequest(ctx) {
       let row = await findUserByEmail(env, email);
       let created = false;
       if (!row) {
+        // Checked here rather than up front: answering before the code is
+        // verified would tell an unauthenticated caller whether an address
+        // already has an account.
+        const refused = registrationRefusal(env, body);
+        if (refused) return jsonAuth({ error: refused }, 403);
+
         const username = await uniqueUsername(env, email);
         const id = await createUser(env, username, username.toLowerCase(), '', email);
         if (!id) return jsonAuth({ error: 'Could not create the account.' }, 500);
@@ -491,7 +515,15 @@ export async function onRequest(ctx) {
     }
 
     if (path === '/captcha' && method === 'GET') {
-      return json(await newChallenge(env, auth.clientIp(request)));
+      // Every challenge is a D1 row, so an unthrottled endpoint is the cheapest
+      // way to burn the free plan's daily write budget. 60 per 10 minutes is
+      // far more than a person reloading a puzzle needs — and loose enough that
+      // running the test suites a few times in a row does not trip it.
+      const ip = auth.clientIp(request);
+      if ((await limits.hit(env, `cap:${ip}`, 60, 600)).over) {
+        return json({ error: 'Too many challenges. Wait a moment.' }, 429);
+      }
+      return json(await newChallenge(env, ip));
     }
 
     if (path === '/captcha/verify' && method === 'POST') {
@@ -601,7 +633,20 @@ export async function onRequest(ctx) {
     }
 
     if (path.startsWith('/stream/') && (method === 'GET' || method === 'HEAD')) {
-      return proxyAudio(request, path.slice('/stream/'.length).split('/')[0], env);
+      const videoId = path.slice('/stream/'.length).split('/')[0];
+
+      if (!(await streamAllowed(env, userId, videoId))) {
+        return json({ error: 'That track is not in this account’s player.' }, 403);
+      }
+
+      // One track is several Range requests, so this is a bulk-download guard
+      // rather than a per-track one: a listener never comes close, a ripper
+      // hits it in minutes.
+      if ((await limits.hit(env, `stream:${userId}`, STREAM_MAX, STREAM_WINDOW_SEC)).over) {
+        return json({ error: 'Too many stream requests. Slow down.' }, 429);
+      }
+
+      return proxyAudio(request, videoId, env);
     }
 
     if (path.startsWith('/playlist/') && method === 'GET') {
