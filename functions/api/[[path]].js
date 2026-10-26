@@ -118,20 +118,32 @@ const secs = () => Math.floor(Date.now() / 1000);
 // The rules themselves live in _lib/access.js, where they are pure and can be
 // tested without a server. This wrapper is the part that touches D1.
 
-// The budget. Requests alone were the wrong unit: one response can carry a
-// whole track, so "300 requests" was really "up to 300 tracks" and a script
-// could take 740 before anything noticed. Bytes are the unit that matches what
-// a download actually costs.
+// The budget, on the developer API only.
+//
+// Requests alone were the wrong unit: one response can carry a whole track, so
+// "300 requests" was really "up to 300 tracks" and a script could take 740
+// before anything noticed. Bytes are the unit that matches what a download
+// actually costs.
 //
 // 4 GB is ~44 hours of playback at Opus's ~207 kbps — more than a day can
 // hold, so no listener can reach it by listening. A script pulling faster than
 // real time spends it in about half an hour and then waits.
 //
-// The request cap is now a flood backstop rather than the main guard, so it is
-// generous: a heavy day is a few hundred Range requests, not thousands.
+// Deliberately NOT applied to /api/stream, which the website itself uses: the
+// owner chose to keep the site uncapped. The consequence is understood and
+// documented in the README — a script with an account can reach the same audio
+// through the site's endpoint without touching this budget. The site keeps a
+// flood guard (below) so the endpoint cannot be hammered, but no volume cap.
 const STREAM_WINDOW_SEC = 24 * 60 * 60;
 const STREAM_MAX_REQUESTS = 4000;
 const STREAM_MAX_BYTES = 4_000_000_000; // 4 GB per account per window
+
+// The website's own path is uncapped by volume but not unthrottled: without
+// this, one session could spin on /api/stream and burn D1 reads and bandwidth.
+// 600 requests per 10 minutes is far beyond seeking through tracks, and it
+// does not accumulate — the byte budget is a separate row.
+const SITE_STREAM_MAX = 600;
+const SITE_STREAM_WINDOW_SEC = 10 * 60;
 
 async function streamBudget(env, userId) {
   const state = await limits.peek(env, `stream:${userId}`);
@@ -706,16 +718,15 @@ export async function onRequest(ctx) {
         return json({ error: 'That track is not in this account’s player.' }, 403);
       }
 
-      // One track is several Range requests, so this is a bulk-download guard
-      // rather than a per-track one: a listener never comes close, a ripper
-      // hits it in minutes.
-      const budget = await streamBudget(env, userId);
-      if (!budget.ok) return streamRefusal(budget.reason);
+      // No volume cap here — this is the path the website plays through, and
+      // the owner chose to keep it uncapped. Only a flood guard, so one session
+      // cannot spin on the relay and burn D1 reads and egress. Nothing is
+      // written to the byte budget, so site listening never eats the API's.
+      if ((await limits.hit(env, `sr:${userId}`, SITE_STREAM_MAX, SITE_STREAM_WINDOW_SEC)).over) {
+        return streamRefusal('requests');
+      }
 
-      const res = await proxyAudio(request, videoId, env);
-      // Off the critical path: the write must not delay the first byte.
-      ctx.waitUntil(streamCharge(env, userId, budget.state, res, method).catch(() => {}));
-      return res;
+      return proxyAudio(request, videoId, env);
     }
 
     if (path.startsWith('/playlist/') && method === 'GET') {

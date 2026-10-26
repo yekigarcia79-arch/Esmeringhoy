@@ -257,18 +257,27 @@ account's own document — playing, queued, just played, in the mix, or in the
 results being browsed — and answers `403` otherwise. A copied URL is useless to
 another account, and there is no id to walk.
 
-**One account gets 4 GB of audio per day.** Requests were the wrong unit: a
-single response can carry a whole track, so "300 requests" was really "up to 300
-tracks", and a script could take 740 before anything noticed. Bytes are what a
-download actually costs. 4 GB is ~44 hours of playback at Opus's ~207 kbps —
-more than a day can hold — so no listener can reach it by listening; a script
-pulling faster than real time spends it in about half an hour and then waits.
-A 4000-request cap sits behind it as a flood backstop.
+**The developer API gets 4 GB of audio per day. The website does not.**
+Requests were the wrong unit: a single response can carry a whole track, so
+"300 requests" was really "up to 300 tracks", and a script could take 740 before
+anything noticed. Bytes are what a download actually costs. 4 GB is ~44 hours of
+playback at Opus's ~207 kbps — more than a day can hold — so no listener can
+reach it by listening; a script pulling faster than real time spends it in about
+half an hour and then waits. A 4000-request cap sits behind it as a flood
+backstop.
 
-Both numbers live in one row in the `cache` table, in a write the audio path was
-already doing, so the budget costs no extra D1 operations. The bytes are charged
-from the response's `content-length` once the headers arrive, which is the first
-moment the size is known.
+This is applied to `/api/v1/stream/:id?st=` only. **The website's own
+`/api/stream/:id` is uncapped by volume** — that was a deliberate choice, to keep
+normal listening unconstrained. The consequence is worth stating plainly: a
+script with an account can reach the same audio through the site's endpoint and
+never touch this budget, so the cap raises the effort required to rip rather than
+preventing it. The site path keeps a flood guard (600 requests per 10 minutes)
+so one session cannot spin on the relay, and it writes nothing to the budget, so
+listening on the site never consumes the API's allowance.
+
+The two numbers live in one row in the `cache` table, and the site path no longer
+writes to it at all. Bytes are charged from the response's `content-length` once
+the headers arrive, which is the first moment the size is known.
 
 **Registration is the real gate, and it is configurable.** `REGISTRATION` in
 `wrangler.toml`:
