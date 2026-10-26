@@ -765,6 +765,7 @@ function renderHistoryView() {
     <div class="hist-bar">
       <input id="histQ" type="search" placeholder="Filter by title, artist or album" aria-label="Filter history" autocomplete="off" spellcheck="false">
       <span class="hist-count" id="histCount"></span>
+      <button class="btn ghost sm hist-clear" data-act="histClear" type="button">Clear</button>
     </div>
     <div id="histRows"></div>`;
 }
@@ -1254,6 +1255,9 @@ $('#view').addEventListener('click', async (e) => {
       break;
     case 'qclear':
       send('queueClear');
+      break;
+    case 'histClear':
+      if (confirm('Clear your listening history? This cannot be undone.')) send('clearHistory');
       break;
     case 'changeArtists':
       send('changeArtists');

@@ -721,6 +721,11 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
         break;
       case 'changeArtists': S.artistGate = true; break;
 
+      case 'clearHistory':
+        S.history = [];
+        S.status = 'History cleared';
+        break;
+
       case 'playlistCreate': playlistCreate(String(msg.name || '')); break;
       case 'playlistDelete': playlistDelete(String(msg.id || '')); break;
       case 'playlistRename': playlistRename(String(msg.id || ''), String(msg.name || '')); break;
