@@ -188,6 +188,19 @@ is hidden.
 client. Only the list the current view renders is included in a poll, which
 keeps a Home poll near 4 KB instead of 34 KB.
 
+**Switching views does not wait for the server.** The server owns the view, so
+a tab click used to do nothing visible until the round trip came back — and a
+poll that had started earlier could land afterwards and drag the UI back to the
+view you just left, which read as a dead button. Now the client draws the switch
+immediately: home, playlists, lyrics and now are already complete in the
+snapshot, and queue/search/mix keep their last list in `viewCache` so a revisit
+paints at once and reconciles when the answer arrives. While a switch is in
+flight, snapshots carrying the old view are ignored.
+
+The catalogue row is also memoised per isolate for 15 seconds. It changes about
+once a week, but it was being read and parsed on every command — including a tab
+switch, which needs none of it.
+
 **The audio is proxied, not handed over.** The resolved googlevideo URL is signed
 for the Worker's egress IP (`ip=` in the query string), so the browser could not
 use it and should not see it. The Function relays byte ranges.

@@ -135,9 +135,19 @@ const fresh = (section, now) => (section && section.exp > now ? section.value : 
 
 // One D1 row, one read. Returns whatever is still valid plus the raw document
 // so the caller can hand it back to warmCatalog without a second read.
+//
+// Memoised per isolate for a few seconds. The row is ~40 KB of JSON and changes
+// about once a week, but it was read and parsed on EVERY command — including a
+// tab switch, which needs none of it. A burst of clicks now costs one read
+// instead of one per click.
+let memo = null;
+const MEMO_SEC = 15;
+
 export async function getCatalog(env) {
-  const row = await readCache(env, KEY);
   const now = Date.now() / 1000;
+  if (memo && now - memo.at < MEMO_SEC) return memo.value;
+
+  const row = await readCache(env, KEY);
   const data = row?.value || {};
 
   const region = fresh(data.region, now);
@@ -146,7 +156,9 @@ export async function getCatalog(env) {
 
   if (region?.code) it.setRegion(region.code);
 
-  return { region, artists, trending, data, stale: !region || !artists || !trending };
+  const value = { region, artists, trending, data, stale: !region || !artists || !trending };
+  memo = { at: now, value };
+  return value;
 }
 
 // Fills only the sections that are missing or expired, then writes the row back
@@ -169,6 +181,7 @@ export async function warmCatalog(env, snap) {
       data.trending = { value: { tracks, country }, exp: now + SIX_HOURS };
     }
     await writeCache(env, KEY, data, now + WEEK);
+    memo = null; // the next read must see what was just written
     return true;
   } catch (e) {
     console.error('[catalog] warm failed', e?.message || e);

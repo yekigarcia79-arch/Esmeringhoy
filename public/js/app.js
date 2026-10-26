@@ -17,6 +17,14 @@ let viewCtx = {};           // extra data for the active view (playlist id, ...)
 let plDetail = null;        // full playlist being viewed
 let lastRev = -1;           // newest server revision applied
 let lastViewSig = '';
+let pendingView = null;     // a view the user just clicked, not yet confirmed
+let pendingTimer = null;
+
+// The snapshot only carries the list for the view you are looking at — that is
+// what keeps a poll at ~4 KB instead of ~34 KB. The cost is that queue, search
+// and mix have no data until the server answers. These hold the last list each
+// one rendered, so a revisit draws immediately instead of going blank.
+const viewCache = { queue: [], search: [], mix: [] };
 
 // The catalogue is fetched once and kept here rather than polled: the artist
 // list is ~40 KB and changes about once a week.
@@ -259,7 +267,23 @@ function apply(snap) {
     lastRev = snap.rev;
   }
 
+  // While a view switch is in flight, a poll that started earlier still carries
+  // the view being left. Applying it dragged the UI back and made the tab look
+  // like it had not registered the click, so only the answer we are waiting for
+  // gets through.
+  if (pendingView && snap.view !== pendingView) return;
+  if (pendingView) {
+    pendingView = null;
+    clearTimeout(pendingTimer);
+  }
+
   S = snap;
+
+  // Remember each scoped list, so switching back to it can draw at once.
+  if (snap.view === 'queue') viewCache.queue = snap.queue || [];
+  else if (snap.view === 'search') viewCache.search = snap.results || [];
+  else if (snap.view === 'mix') viewCache.mix = snap.mix || [];
+
   syncAudio(snap);
   renderChrome();
   renderGate();
@@ -267,12 +291,47 @@ function apply(snap) {
   renderPlayer();
 }
 
+// Every tab used to sit still until a full round trip came back: the server owns
+// the view, so the click did nothing visible for a few hundred milliseconds.
+// Home, playlists, lyrics and now are already complete in the snapshot, and the
+// three scoped views keep their last list above, so the switch can be drawn
+// immediately and reconciled when the answer lands.
+function setView(v) {
+  if (!S || !v || v === S.view) return;
+
+  pendingView = v;
+  clearTimeout(pendingTimer);
+  pendingTimer = setTimeout(() => {
+    if (pendingView === v) { pendingView = null; renderChrome(); }
+  }, 4000);
+
+  const scoped = v === 'queue' || v === 'search' || v === 'mix';
+  const cached = scoped ? viewCache[v] : null;
+  const ready = !scoped || (cached && cached.length > 0);
+
+  if (ready) {
+    S.view = v;
+    if (v === 'queue') S.queue = cached;
+    else if (v === 'search') S.results = cached;
+    else if (v === 'mix') S.mix = cached;
+    lastViewSig = '';
+    renderView();
+  }
+  renderChrome();
+
+  send('setView', { view: v }).then((snap) => {
+    // No answer (offline, 401): stop waiting so polls resume.
+    if (!snap && pendingView === v) { pendingView = null; renderChrome(); }
+  });
+}
+
 function renderChrome() {
   $('#status').textContent = S.status || 'Ready';
 
+  const shown = pendingView || S.view;
   document.querySelectorAll('.nav-item').forEach((b) => {
     const v = b.dataset.nav;
-    const on = v === S.view || (v === 'home' && S.view === 'search');
+    const on = v === shown || (v === 'home' && shown === 'search');
     b.classList.toggle('on', on);
   });
 
@@ -1102,7 +1161,7 @@ document.querySelectorAll('[data-nav]').forEach((b) => {
     // Returning to Playlists from the sidebar means the list, not the playlist
     // you happened to be reading last.
     if (b.dataset.nav === 'playlists' && S?.view !== 'playlists') plDetail = null;
-    send('setView', { view: b.dataset.nav });
+    setView(b.dataset.nav);
   });
 });
 
@@ -1169,7 +1228,7 @@ $('#btnShuffle').addEventListener('click', () => send('shuffle'));
 $('#btnRepeat').addEventListener('click', () => send('repeat'));
 
 $('#npArt').addEventListener('click', () => {
-  if (S?.hasCurrent) send('setView', { view: 'now' });
+  if (S?.hasCurrent) setView('now');
 });
 $('#npAdd').addEventListener('click', () => openPlaylistModal(S?.current));
 
@@ -1222,7 +1281,7 @@ $('#view').addEventListener('click', (e) => {
   }
 });
 
-$('#openMix').addEventListener('click', () => send('setView', { view: 'mix' }));
+$('#openMix').addEventListener('click', () => setView('mix'));
 $('#changeArtists').addEventListener('click', () => send('changeArtists'));
 
 // Gate tabs. Scoped to .gate-tabs: the auth screen uses .tab too, and binding
@@ -1301,7 +1360,7 @@ $('#view').addEventListener('click', async (e) => {
       openPlaylistModal(S?.current);
       break;
     case 'view':
-      send('setView', { view: node.dataset.v });
+      setView(node.dataset.v);
       break;
     case 'togglePlay':
       send('togglePlay');
@@ -1682,6 +1741,12 @@ function resetClientState() {
   lastLyricIdx = -2;
   lastRev = -1;
   loadedId = null;
+  // A pending switch or a cached list belongs to the account that just left.
+  pendingView = null;
+  clearTimeout(pendingTimer);
+  viewCache.queue = [];
+  viewCache.search = [];
+  viewCache.mix = [];
   // A tab left on "Global" by the previous account must not decide what the
   // next one sees first.
   activeTab = 'country';
