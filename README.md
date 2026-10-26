@@ -266,18 +266,30 @@ reach it by listening; a script pulling faster than real time spends it in about
 half an hour and then waits. A 4000-request cap sits behind it as a flood
 backstop.
 
-This is applied to `/api/v1/stream/:id?st=` only. **The website's own
-`/api/stream/:id` is uncapped by volume** — that was a deliberate choice, to keep
-normal listening unconstrained. The consequence is worth stating plainly: a
-script with an account can reach the same audio through the site's endpoint and
-never touch this budget, so the cap raises the effort required to rip rather than
-preventing it. The site path keeps a flood guard (600 requests per 10 minutes)
-so one session cannot spin on the relay, and it writes nothing to the budget, so
-listening on the site never consumes the API's allowance.
+This is applied **by credential, not by URL**: any request carrying an `esm_` key
+is budgeted, whichever endpoint it uses. Only the website's own cookie session is
+exempt, which is what "the site is uncapped" actually means. Tying it to the
+credential rather than the path is what stops a key from dodging the budget by
+calling `/api/stream` instead of `/api/v1/stream`.
 
-The two numbers live in one row in the `cache` table, and the site path no longer
-writes to it at all. Bytes are charged from the response's `content-length` once
-the headers arrive, which is the first moment the size is known.
+### Three credentials, three doors
+
+| Credential | What it opens |
+|---|---|
+| session **cookie** | the website |
+| **`esm_` key** | the API — every endpoint the site uses, budgeted |
+| session **token** in `Authorization` | key management only: `/api/keys*` |
+
+That third row is a rule worth knowing, because it used to be wider. A session
+token exists so the portal — another origin, no cookie — can manage keys. It
+used to authenticate *every* route, which meant anyone could log in with a
+password, take the token out of the response body, and drive `/api/cmd` and
+`/api/stream` from their own server **with no key at all**. That was the bypass:
+the key was never the gate, the account was. It is now refused outside
+`/api/keys*`, so a program that wants to play has to hold a key.
+
+A key is still issued by an account, though, so an account is still what someone
+actually needs. That is `REGISTRATION`, above, and nothing else.
 
 **Registration is the real gate, and it is configurable.** `REGISTRATION` in
 `wrangler.toml`:

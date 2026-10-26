@@ -129,11 +129,11 @@ const secs = () => Math.floor(Date.now() / 1000);
 // hold, so no listener can reach it by listening. A script pulling faster than
 // real time spends it in about half an hour and then waits.
 //
-// Deliberately NOT applied to /api/stream, which the website itself uses: the
-// owner chose to keep the site uncapped. The consequence is understood and
-// documented in the README — a script with an account can reach the same audio
-// through the site's endpoint without touching this budget. The site keeps a
-// flood guard (below) so the endpoint cannot be hammered, but no volume cap.
+// Applied by CREDENTIAL, not by path: any request carrying an `esm_` key is
+// budgeted, whichever URL it uses, and only the website's own cookie sessions
+// are exempt. That was the owner's call — normal listening stays uncapped — and
+// tying it to the credential rather than the path is what stops a key from
+// dodging the budget by calling /api/stream instead of /api/v1/stream.
 const STREAM_WINDOW_SEC = 24 * 60 * 60;
 const STREAM_MAX_REQUESTS = 4000;
 const STREAM_MAX_BYTES = 4_000_000_000; // 4 GB per account per window
@@ -632,11 +632,30 @@ export async function onRequest(ctx) {
 
     // ---- everything below requires a session ------------------------------
 
-    // A cookie OR a bearer credential (API key / portal session token): a key
-    // opens the same command surface the site uses, on the owning account.
-    const session = await auth.readSession(env, request) || await keys.resolveBearer(env, request);
+    // A cookie, or an API key — and deliberately NOT a session token.
+    //
+    // A session token in the Authorization header exists for one reason: the
+    // portal lives on another origin, cannot carry a cookie, and has to manage
+    // keys. Accepting it everywhere made a second front door to the player that
+    // needed no key at all: log in with a password, take the token out of the
+    // response body, and drive /api/cmd and /api/stream from anywhere. That is
+    // the bypass this closes.
+    //
+    // So: cookie = the website. esm_ key = a program. Session token = key
+    // management only.
+    const cookieSession = await auth.readSession(env, request);
+    const bearer = cookieSession ? null : await keys.resolveBearer(env, request);
+    const keyManagement = path === '/keys' || path.startsWith('/keys/');
+
+    const session = cookieSession
+      || (bearer && (bearer.via === 'key' || keyManagement) ? bearer : null);
     if (!session) return json({ error: 'Not signed in.' }, 401);
     const userId = session.user.id;
+
+    // A key is the API whichever URL it uses, so the byte budget has to follow
+    // the credential rather than the path — otherwise /api/stream would be a
+    // way around it. The cookie path is the website, which stays uncapped.
+    const viaKey = session.via === 'key';
 
     // ---- API key management (portal) ---------------------------------------
 
@@ -718,10 +737,20 @@ export async function onRequest(ctx) {
         return json({ error: 'That track is not in this account’s player.' }, 403);
       }
 
-      // No volume cap here — this is the path the website plays through, and
-      // the owner chose to keep it uncapped. Only a flood guard, so one session
-      // cannot spin on the relay and burn D1 reads and egress. Nothing is
-      // written to the byte budget, so site listening never eats the API's.
+      if (viaKey) {
+        // A key is the API whichever URL it uses, so this path is budgeted too.
+        // Without that, a key could dodge the 4 GB by calling /api/stream
+        // instead of /api/v1/stream and never touch the counter.
+        const budget = await streamBudget(env, userId);
+        if (!budget.ok) return streamRefusal(budget.reason);
+
+        const res = await proxyAudio(request, videoId, env);
+        ctx.waitUntil(streamCharge(env, userId, budget.state, res, method).catch(() => {}));
+        return res;
+      }
+
+      // The website's own path: uncapped by volume, flood-guarded only. Nothing
+      // is written to the budget, so site listening never eats the API's.
       if ((await limits.hit(env, `sr:${userId}`, SITE_STREAM_MAX, SITE_STREAM_WINDOW_SEC)).over) {
         return streamRefusal('requests');
       }

@@ -150,6 +150,35 @@ const run = async () => {
     console.log('  SKIP  registration is restricted — cannot create the second account');
   }
 
+  console.log('\n[8] a session token cannot drive the player');
+  const tokClient = makeClient();
+  const tokUser = `tok_${Date.now().toString(36).slice(-6)}`;
+  const tokRes = await tokClient('/api/auth/register', jsonPost(
+    EXPECT === 'invite' && INVITE
+      ? { username: tokUser, password: 'test password 123', token: true, invite: INVITE }
+      : { username: tokUser, password: 'test password 123', token: true },
+  ));
+  const tokBody = await tokRes.json().catch(() => ({}));
+
+  if (tokBody.token) {
+    const bearer = { authorization: `Bearer ${tokBody.token}` };
+
+    res = await fetch(`${BASE}/api/cmd`, {
+      method: 'POST',
+      headers: { ...bearer, 'content-type': 'application/json' },
+      body: JSON.stringify({ cmd: 'togglePlay' }),
+    });
+    check('session token on /api/cmd -> 401', res.status === 401, `status ${res.status}`);
+
+    res = await fetch(`${BASE}/api/stream/${STRANGER_ID}`, { headers: bearer });
+    check('session token on /api/stream -> 401', res.status === 401, `status ${res.status}`);
+
+    res = await fetch(`${BASE}/api/keys`, { headers: bearer });
+    check('it still manages keys, which is what it is for', res.status === 200, `status ${res.status}`);
+  } else {
+    console.log('  SKIP  no token issued — registration is restricted');
+  }
+
   console.log(`\n${pass} passed, ${fail} failed\n`);
   process.exit(fail ? 1 : 0);
 };
