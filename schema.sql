@@ -4,11 +4,15 @@ CREATE TABLE IF NOT EXISTS users (
   username_lc TEXT    NOT NULL UNIQUE,
   pass        TEXT    NOT NULL,
   email_lc    TEXT,
+  spotify_id  TEXT,
   created_at  INTEGER NOT NULL
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email
   ON users (email_lc) WHERE email_lc IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_spotify
+  ON users (spotify_id) WHERE spotify_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT    PRIMARY KEY,

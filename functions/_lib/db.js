@@ -5,6 +5,7 @@ const SCHEMA = [
      username_lc TEXT NOT NULL UNIQUE,
      pass TEXT NOT NULL,
      email_lc TEXT,
+     spotify_id TEXT,
      created_at INTEGER NOT NULL
    )`,
   `CREATE TABLE IF NOT EXISTS sessions (
@@ -49,6 +50,8 @@ let schemaPromise = null;
 const MIGRATIONS = [
   `ALTER TABLE users ADD COLUMN email_lc TEXT`,
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users (email_lc) WHERE email_lc IS NOT NULL`,
+  `ALTER TABLE users ADD COLUMN spotify_id TEXT`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_users_spotify ON users (spotify_id) WHERE spotify_id IS NOT NULL`,
 ];
 
 export function ensureSchema(env) {
@@ -75,6 +78,23 @@ export async function createUser(env, username, usernameLc, pass, emailLc = null
   const row = await env.DB
     .prepare('INSERT INTO users (username, username_lc, pass, email_lc, created_at) VALUES (?, ?, ?, ?, ?) RETURNING id')
     .bind(username, usernameLc, pass, emailLc, now())
+    .first();
+  return row ? Number(row.id) : 0;
+}
+
+export async function findUserBySpotify(env, spotifyId) {
+  if (!spotifyId) return null;
+  return env.DB.prepare('SELECT * FROM users WHERE spotify_id = ?').bind(spotifyId).first();
+}
+
+export async function setUserSpotify(env, userId, spotifyId) {
+  await env.DB.prepare('UPDATE users SET spotify_id = ? WHERE id = ?').bind(spotifyId, userId).run();
+}
+
+export async function createSpotifyUser(env, username, usernameLc, spotifyId, emailLc = null) {
+  const row = await env.DB
+    .prepare('INSERT INTO users (username, username_lc, pass, email_lc, spotify_id, created_at) VALUES (?, ?, \'\', ?, ?, ?) RETURNING id')
+    .bind(username, usernameLc, emailLc, spotifyId, now())
     .first();
   return row ? Number(row.id) : 0;
 }

@@ -1,5 +1,9 @@
 import { hit, reset, peek, commit } from './functions/_lib/limits.js';
 import { mayStream, registrationRefusal, registrationMode } from './functions/_lib/access.js';
+import {
+  spotifyConfig, authorizeUrl, usernameSeed, newState, stateCookie, clearedStateCookie, STATE_COOKIE, STATE_TTL,
+} from './functions/_lib/spotify.js';
+import { USERNAME_RE } from './functions/_lib/auth.js';
 
 let pass = 0;
 let fail = 0;
@@ -194,11 +198,81 @@ function registration() {
     registrationRefusal({ REGISTRATION: 'invite' }, { invite: 'sesame' }) !== null);
 }
 
+
+async function spotify() {
+  console.log('\n[10] spotify oauth');
+
+  const bare = spotifyConfig({}, 'https://example.pages.dev');
+  check('unconfigured without a client id', bare.configured === false);
+  check('redirect uri is derived from the origin',
+    bare.redirectUri === 'https://example.pages.dev/api/auth/spotify/callback', bare.redirectUri);
+
+  const overridden = spotifyConfig({ SPOTIFY_REDIRECT_URI: 'https://x.test/cb' }, 'https://example.pages.dev');
+  check('an explicit redirect uri wins', overridden.redirectUri === 'https://x.test/cb');
+
+  const cfg = spotifyConfig({ SPOTIFY_CLIENT_ID: '  abc123  ', SPOTIFY_CLIENT_SECRET: 'shh' }, 'https://example.pages.dev');
+  check('configured when a client id is present', cfg.configured === true);
+  check('the client id is trimmed', cfg.clientId === 'abc123');
+
+  const url = new URL(authorizeUrl(cfg, 'st-123', 'ch-456'));
+  check('authorize host', url.host === 'accounts.spotify.com' && url.pathname === '/authorize');
+  check('authorize carries client id', url.searchParams.get('client_id') === 'abc123');
+  check('authorize is a code flow', url.searchParams.get('response_type') === 'code');
+  check('authorize carries state', url.searchParams.get('state') === 'st-123');
+  check('authorize carries the challenge', url.searchParams.get('code_challenge') === 'ch-456');
+  check('authorize uses S256', url.searchParams.get('code_challenge_method') === 'S256');
+  check('authorize redirect matches config', url.searchParams.get('redirect_uri') === cfg.redirectUri);
+  check('scope is identity only',
+    url.searchParams.get('scope') === 'user-read-private user-read-email', url.searchParams.get('scope'));
+  check('the secret never reaches the browser', !url.toString().includes('shh'));
+
+  const a = await newState();
+  check('state and verifier are distinct', a.state !== a.verifier);
+  check('verifier is long enough for PKCE', a.verifier.length >= 43, String(a.verifier.length));
+  check('state is url-safe', /^[A-Za-z0-9_-]+$/.test(a.state));
+  check('challenge is url-safe', /^[A-Za-z0-9_-]+$/.test(a.challenge));
+
+  const bits = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(a.verifier));
+  const expect = btoa(String.fromCharCode(...new Uint8Array(bits)))
+    .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  check('challenge is S256(verifier)', a.challenge === expect);
+
+  const b = await newState();
+  check('every challenge is fresh', b.state !== a.state && b.verifier !== a.verifier);
+
+  const sc = stateCookie('tok', true);
+  check('state cookie is HttpOnly', sc.includes('HttpOnly'));
+  check('state cookie is SameSite=Lax', sc.includes('SameSite=Lax'));
+  check('state cookie is scoped to the callback path', sc.includes('Path=/api/auth/spotify'));
+  check('state cookie is Secure over https', sc.includes('Secure'));
+  check('state cookie expires with the flow', sc.includes('Max-Age=' + STATE_TTL));
+  check('state cookie name is stable', sc.startsWith(STATE_COOKIE + '='));
+  check('clear cookie has no value and no ttl',
+    clearedStateCookie(false).startsWith(STATE_COOKIE + '=;') && clearedStateCookie(false).includes('Max-Age=0'));
+
+  const named = usernameSeed({ display_name: 'Ada Lovelace', id: 'abc' });
+  check('display name becomes a slug', named === 'adalovelace', named);
+  check('slug passes the username rule', USERNAME_RE.test(named));
+
+  const accented = usernameSeed({ display_name: 'Bjork', id: 'zz' });
+  check('plain names are untouched', accented === 'bjork', accented);
+
+  const weird = usernameSeed({ display_name: '!!!', id: 'xyz789' });
+  check('a useless name falls back to the spotify id', weird === 'spxyz789', weird);
+  check('fallback passes the username rule', USERNAME_RE.test(weird));
+
+  const long = usernameSeed({ display_name: 'a'.repeat(60), id: 'q' });
+  check('slug is capped at 20', long.length === 20, String(long.length));
+
+  const empty = usernameSeed({});
+  check('no profile still yields a valid name', USERNAME_RE.test(empty), empty);
+}
 const run = async () => {
   await counters();
   streaming();
   await budgets();
   registration();
+  await spotify();
   Date.now = realNow;
   console.log(`\n${pass} passed, ${fail} failed\n`);
   process.exit(fail ? 1 : 0);

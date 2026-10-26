@@ -1,6 +1,6 @@
 import {
   ensureSchema, loadState, saveState, createUser, findUserByUsername, findUserByEmail, updateUserPass,
-  setUserEmail, readCache, writeCache,
+  setUserEmail, readCache, writeCache, findUserBySpotify, setUserSpotify, createSpotifyUser,
 } from '../_lib/db.js';
 import * as auth from '../_lib/auth.js';
 import { startOtp, verifyOtp, normEmail, validEmail } from '../_lib/otp.js';
@@ -13,6 +13,7 @@ import { proxyAudio } from '../_lib/stream.js';
 import * as keys from '../_lib/keys.js';
 import * as limits from '../_lib/limits.js';
 import { mayStream, registrationRefusal, registrationMode } from '../_lib/access.js';
+import * as spotify from '../_lib/spotify.js';
 
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
 
@@ -149,9 +150,8 @@ async function gateDecision(env, ip) {
   return decision;
 }
 
-async function uniqueUsername(env, email) {
-  const local = String(email).split('@')[0] || '';
-  let base = local.replace(/[^a-zA-Z0-9_.-]/g, '').slice(0, 20);
+async function uniqueName(env, rawSeed) {
+  let base = String(rawSeed || '').replace(/[^a-zA-Z0-9_.-]/g, '').slice(0, 20);
   if (base.length < 3) base = `${base}user`.slice(0, 24);
   if (!auth.USERNAME_RE.test(base)) base = `user${Math.floor(Math.random() * 9000) + 1000}`;
 
@@ -160,6 +160,17 @@ async function uniqueUsername(env, email) {
     if (!(await findUserByUsername(env, candidate.toLowerCase()))) return candidate;
   }
   return `user${Date.now().toString(36).slice(-6)}`;
+}
+
+async function uniqueUsername(env, email) {
+  return uniqueName(env, String(email).split('@')[0] || '');
+}
+
+function backTo(location, extra = {}) {
+  return new Response(null, {
+    status: 302,
+    headers: { location, 'cache-control': 'no-store', ...extra },
+  });
 }
 
 async function handleRegister(ctx, env, request) {
@@ -479,11 +490,103 @@ export async function onRequest(ctx) {
       return json({ user: session.user, backend: 'cloudflare-d1' }, 200, CORS_H);
     }
 
+    if (path === '/auth/spotify/start' && method === 'GET') {
+      const cfg = spotify.spotifyConfig(env, url.origin);
+      if (!cfg.configured) return backTo('/?spotify=config');
+
+      const ip = auth.clientIp(request);
+      if ((await limits.hit(env, 'spstart:' + ip, 20, 600)).over) return backTo('/?spotify=rate');
+
+      const { state, verifier, challenge } = await spotify.newState();
+      const invite = String(url.searchParams.get('invite') || '').slice(0, 64);
+
+      await writeCache(env, 'spstate:' + state, { verifier, ip, invite }, secs() + spotify.STATE_TTL);
+
+      return backTo(spotify.authorizeUrl(cfg, state, challenge), {
+        'set-cookie': spotify.stateCookie(state, auth.isSecure(request)),
+      });
+    }
+
+    if (path === '/auth/spotify/callback' && method === 'GET') {
+      const cfg = spotify.spotifyConfig(env, url.origin);
+      const secure = auth.isSecure(request);
+      const fail = (reason) => backTo('/?spotify=' + reason, {
+        'set-cookie': spotify.clearedStateCookie(secure),
+      });
+
+      if (!cfg.configured) return fail('config');
+      if (url.searchParams.get('error')) return fail('denied');
+
+      const state = String(url.searchParams.get('state') || '');
+      const code = String(url.searchParams.get('code') || '');
+      const cookie = auth.parseCookies(request.headers.get('cookie'))[spotify.STATE_COOKIE] || '';
+
+      if (!state || !code || cookie !== state) return fail('state');
+
+      const row = await readCache(env, 'spstate:' + state).catch(() => null);
+      if (!row || row.expiresAt <= secs()) return fail('state');
+      await writeCache(env, 'spstate:' + state, { used: true }, 0);
+
+      if (row.value?.ip !== auth.clientIp(request)) return fail('state');
+
+      let profile;
+      try {
+        const tokens = await spotify.exchangeCode(cfg, code, row.value.verifier);
+        profile = await spotify.fetchProfile(tokens.access_token);
+      } catch (e) {
+        console.error('[spotify]', e?.message || e);
+        return fail('error');
+      }
+
+      const spotifyId = String(profile?.id || '');
+      if (!spotifyId) return fail('error');
+
+      const email = normEmail(String(profile?.email || ''));
+
+      let user = await findUserBySpotify(env, spotifyId);
+
+      if (!user && email) {
+        const byEmail = await findUserByEmail(env, email);
+        if (byEmail && !byEmail.spotify_id) {
+          await setUserSpotify(env, byEmail.id, spotifyId);
+          user = byEmail;
+        }
+      }
+
+      if (!user) {
+        const refused = registrationRefusal(env, { invite: row.value?.invite });
+        if (refused) return fail('closed');
+
+        const name = await uniqueName(env, spotify.usernameSeed(profile));
+        const id = await createSpotifyUser(env, name, name.toLowerCase(), spotifyId, email || null);
+        if (!id) return fail('error');
+
+        user = await findUserBySpotify(env, spotifyId);
+        if (!user) return fail('error');
+      }
+
+      const token = await auth.startSession(env, user.id);
+
+      const headers = new Headers({ location: '/', 'cache-control': 'no-store' });
+      headers.append('set-cookie', auth.sessionCookie(token, secure));
+      headers.append('set-cookie', spotify.clearedStateCookie(secure));
+
+      return new Response(null, { status: 302, headers });
+    }
+
     if (path === '/gate' && method === 'GET') {
       const ip = auth.clientIp(request);
       const decision = await gateDecision(env, ip);
       const required = decision === 'challenge' && !(await humanPass(env, request, ip));
-      return json({ required, registration: registrationMode(env) }, 200, CORS_H);
+      return json(
+        {
+          required,
+          registration: registrationMode(env),
+          spotify: spotify.spotifyConfig(env, url.origin).configured,
+        },
+        200,
+        CORS_H,
+      );
     }
 
     if (path === '/captcha' && method === 'GET') {

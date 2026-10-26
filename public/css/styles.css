@@ -1232,6 +1232,42 @@ input[type="range"]:hover::-moz-range-thumb { opacity: 1; }
   animation: authCardIn 720ms var(--ease-out) 120ms both;
 }
 
+.spotify {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 18px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid var(--line-2);
+  color: var(--ink);
+  font: 500 13.5px var(--font-ui);
+  cursor: pointer;
+  transition: background-color var(--t) var(--ease), border-color var(--t) var(--ease), transform var(--t-fast) var(--ease);
+}
+
+.spotify:hover { background: rgba(255, 255, 255, 0.1); border-color: var(--line-3); }
+.spotify:active { transform: scale(0.985); }
+.spotify:disabled { opacity: 0.55; cursor: default; transform: none; }
+.spotify .sp-mark { width: 19px; height: 19px; flex: none; }
+.spotify:hover .sp-mark circle { fill: #1db954; }
+
+.auth-or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 16px 0 2px;
+  color: var(--ink-4);
+  font: 500 10px var(--font-mono);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.auth-or::before,
+.auth-or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+
 .auth-tabs {
   display: flex;
   gap: 4px;

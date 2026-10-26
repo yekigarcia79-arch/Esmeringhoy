@@ -137,6 +137,69 @@ npx wrangler pages secret put BREVO_API_KEY # only if using Brevo
 The email itself is plain HTML with inline styles — dark, monospaced code, no
 images, so it renders in a text-only client too.
 
+### Signing in with Spotify
+
+The third tab-free option on the sign-in screen. It authenticates a **Spotify
+identity**, then issues this app's own session — the same cookie a password login
+gets, with the same 30-day expiry and the same logout. Nothing about the player
+changes once you are in.
+
+| | |
+|---|---|
+| Flow | Authorization Code **with PKCE** (S256) |
+| CSRF | random `state`, stored server-side **and** in an HttpOnly cookie scoped to the callback path |
+| Lifetime | the challenge and verifier expire after 10 minutes and are single-use |
+| Scopes | `user-read-private user-read-email` — identity only |
+| Tokens | the access token is used once, to read the profile, then discarded. **No refresh token is stored.** |
+| Secret | `SPOTIFY_CLIENT_SECRET` is a Worker secret and never reaches the browser |
+
+**What it does not do.** It does not grant Spotify Premium, does not read your
+library, and does not touch the Web API after login. It answers "who is this" and
+nothing else.
+
+**Account linking.** The callback looks up `spotify_id` first. Failing that, if
+Spotify returns a verified address that already belongs to a local account with no
+Spotify link yet, the two are joined — the same trust the email-code flow places in
+control of an address. Otherwise a new account is created with a username derived
+from the Spotify display name, and the `REGISTRATION` rules still apply.
+
+#### What you have to configure
+
+1. **Create an app** at [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard)
+   → *Create app*. Any name and description; the website URL does not matter.
+2. **Add the redirect URI** under *Redirect URIs*. It must match **exactly**,
+   including the trailing path and no trailing slash:
+   
+   ```
+   https://esmeringhoy.pages.dev/api/auth/spotify/callback
+   http://127.0.0.1:8788/api/auth/spotify/callback      # for local dev
+   ```
+   
+   Spotify refuses anything not on this list, and does not allow wildcards.
+3. **Copy the Client ID** into `wrangler.toml` (it is public, it appears in the
+   authorize URL):
+   
+   ```toml
+   SPOTIFY_CLIENT_ID = "…"
+   ```
+4. **Set the Client Secret** as a Worker secret — never in the repo:
+   
+   ```bash
+   npx wrangler pages secret put SPOTIFY_CLIENT_SECRET
+   ```
+5. Redeploy. The button appears only when `SPOTIFY_CLIENT_ID` is set — `/api/gate`
+   reports whether it is configured, and the sign-in screen hides the button and its
+   "or" divider when it is not.
+
+For local development, `.dev.vars` (gitignored) takes the same three names; see
+`.dev.vars.example`. `SPOTIFY_REDIRECT_URI` is optional — without it the callback URL
+is derived from the request origin, which is correct for both `127.0.0.1:8788` and
+`esmeringhoy.pages.dev`.
+
+**If the button does not appear**, `SPOTIFY_CLIENT_ID` is empty in the deployed
+environment. **If Spotify says "redirect_uri: not registered"**, the URI in the
+dashboard differs from the one being sent — compare them character by character.
+
 ### The 10 ms budget
 
 Workers Free allows **10 ms of CPU per request, hard**. Password hashing is the
@@ -349,6 +412,8 @@ the last playlist entry seeds radio so the fall-through lands on music.
 | `POST` | `/api/account/email` | ✓ | `{email}` → attaches an address to the signed-in account |
 | `POST` | `/api/auth/logout` | ✓ | revokes this session only |
 | `GET` | `/api/auth/me` | ✓ | current user, or 401 |
+| `GET` | `/api/auth/spotify/start` | — | 302 to Spotify (PKCE challenge + state) |
+| `GET` | `/api/auth/spotify/callback` | — | exchanges the code, issues a session, 302 home |
 | `GET` | `/api/state` | ✓ | polled snapshot |
 | `GET` | `/api/catalog` | ✓ | artists, home feed, region (fetched once) |
 | `POST` | `/api/cmd` | ✓ | `{cmd, ...}` |
@@ -485,6 +550,7 @@ functions/
   _lib/lyrics.js    6-provider chain, per-account order, D1-cached
   _lib/captcha.js   gate challenge: seeded artwork, notch, verification
   _lib/otp.js       6-digit email codes: hashing, expiry, rate limits
+  _lib/spotify.js   OAuth: PKCE challenge, state cookie, token exchange, profile
   _lib/mail.js      Resend or Brevo, chosen by which key is present
   _lib/core.js      pure algorithms (sameSong, interleave, LRC/TTML)
   _lib/keys.js      developer API: API keys, bearer auth, signed stream URLs

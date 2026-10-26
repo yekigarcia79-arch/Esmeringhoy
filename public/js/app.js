@@ -10,6 +10,7 @@ let lastRev = -1;
 let lastViewSig = '';
 
 let regMode = 'open';
+let spotifyOn = false;
 
 let CAT = { country: [], global: [], trending: [], countryName: 'Worldwide', ready: false };
 let activeTab = 'country';
@@ -1465,6 +1466,8 @@ function renderAuthFields() {
   $('#fieldUser').hidden = isCode;
   $('#fieldPass').hidden = isCode;
   $('#authConfirmField').hidden = !isRegister;
+  $('#spotifyBtn').hidden = !spotifyOn;
+  $('#authOr').hidden = !spotifyOn;
   $('#fieldInvite').hidden = !isRegister || regMode !== 'invite';
 
   $('#fieldEmail').hidden = !(isRegister || (isCode && !sent));
@@ -2031,6 +2034,7 @@ async function runGate() {
       const body = await res.json();
       required = Boolean(body.required);
       regMode = body.registration || 'open';
+      spotifyOn = Boolean(body.spotify);
     }
   } catch {
     return true;
@@ -2051,14 +2055,41 @@ function restoreAudio() {
   }
 }
 
+function spotifyMessage(code) {
+  switch (code) {
+    case 'denied': return 'Spotify sign-in was cancelled.';
+    case 'state': return 'That sign-in link expired. Start again.';
+    case 'rate': return 'Too many attempts. Wait a minute and try again.';
+    case 'config': return 'Spotify sign-in is not set up on this server.';
+    case 'closed': return 'Registration here is closed or needs an invite code.';
+    default: return 'Spotify could not complete the sign-in. Try again.';
+  }
+}
+
+$('#spotifyBtn').addEventListener('click', () => {
+  const btn = $('#spotifyBtn');
+  if (btn.disabled) return;
+
+  btn.disabled = true;
+  $('#spotifyLabel').textContent = 'Connecting to Spotify…';
+
+  const invite = !$('#fieldInvite').hidden ? $('#authInvite').value.trim() : '';
+  const suffix = invite ? '?invite=' + encodeURIComponent(invite) : '';
+  location.href = '/api/auth/spotify/start' + suffix;
+});
+
 async function boot() {
   try {
     await runGate();
+
+    const oauth = new URLSearchParams(location.search).get('spotify');
+    if (oauth) history.replaceState(null, '', location.pathname);
 
     const meRes = await fetch('/api/auth/me');
     if (meRes.status === 401) {
       setUser(null);
       showAuth('login');
+      if (oauth) authError(spotifyMessage(oauth));
       return;
     }
     const info = await meRes.json();
