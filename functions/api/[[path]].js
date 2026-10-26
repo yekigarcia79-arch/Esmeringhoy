@@ -550,7 +550,7 @@ export async function onRequest(ctx) {
       } catch (e) {
         const detail = String(e?.message || e).slice(0, 120);
         console.error('[spotify] profile', detail);
-        return fail('profile', detail);
+        return fail(e?.status === 403 ? 'notallowed' : 'profile', detail);
       }
 
       const spotifyId = String(profile?.id || '');

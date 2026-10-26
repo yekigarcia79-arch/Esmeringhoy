@@ -2065,6 +2065,7 @@ function spotifyMessage(code, detail) {
     case 'closed': return 'Registration here is closed or needs an invite code.';
     case 'exchange': return 'Spotify rejected the token exchange' + tail + '.';
     case 'profile': return 'Spotify did not return a profile' + tail + '.';
+    case 'notallowed': return 'This Spotify account is not on the app\u2019s allowlist. In the Spotify dashboard, open the app and add it under User Management.';
     default: return 'Spotify could not complete the sign-in. Try again.';
   }
 }
