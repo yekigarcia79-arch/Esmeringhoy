@@ -272,7 +272,7 @@ Console.WriteLine(audio.Content.Headers.ContentType);   // audio/webm
 
 record Signed(string Url, int ExpiresInSeconds);</code></pre>
 
-      <p class="doc-note">Browsers cannot attach headers to <code>&lt;audio src&gt;</code>, so exchange the key for a short-lived signed URL first. Works with plain <code>Range</code> requests for server-side clients.</p>
+      <p class="doc-note">Browsers cannot attach headers to <code>&lt;audio src&gt;</code>, so exchange the key for a short-lived signed URL first. The exchange only works for a track the account has played or queued — step 2 is what authorises it. Works with plain <code>Range</code> requests for server-side clients.</p>
     </div>
   </section>
 

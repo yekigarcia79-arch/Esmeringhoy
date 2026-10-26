@@ -149,19 +149,25 @@ export async function keyOverLimit(env, keyId) {
 // Browsers cannot attach an Authorization header to <audio src>, so the API
 // exchanges a key for a short-lived signed URL. Same mechanism as the human-pass
 // cookie: a random token whose meaning lives in the cache table for 5 minutes.
+//
+// The token carries the account as well as the video, so the byte budget can be
+// charged when the audio is actually relayed — the request that spends the
+// bytes has no Authorization header to identify it by.
 
 export const STREAM_TOKEN_TTL = 300;
 
-export async function issueStreamToken(env, videoId, keyId) {
+export async function issueStreamToken(env, videoId, keyId, userId = 0) {
   const t = [...crypto.getRandomValues(new Uint8Array(16))]
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
-  await writeCache(env, `st:${t}`, { videoId, keyId }, now() + STREAM_TOKEN_TTL);
+  await writeCache(env, `st:${t}`, { videoId, keyId, userId }, now() + STREAM_TOKEN_TTL);
   return t;
 }
 
+// Returns the token's payload ({ videoId, keyId, userId }) or null.
 export async function validStreamToken(env, token, videoId) {
-  if (!token || !videoId) return false;
+  if (!token || !videoId) return null;
   const row = await readCache(env, `st:${token}`).catch(() => null);
-  return Boolean(row && row.expiresAt > now() && row.value?.videoId === videoId);
+  if (!row || row.expiresAt <= now() || row.value?.videoId !== videoId) return null;
+  return row.value;
 }

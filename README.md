@@ -257,9 +257,18 @@ account's own document — playing, queued, just played, in the mix, or in the
 results being browsed — and answers `403` otherwise. A copied URL is useless to
 another account, and there is no id to walk.
 
-**One account is limited to 300 stream requests per 10 minutes.** A track is
-several Range requests, so a listener never comes close; something pulling
-albums hits it in minutes. This is a bulk-download guard, not a per-track one.
+**One account gets 4 GB of audio per day.** Requests were the wrong unit: a
+single response can carry a whole track, so "300 requests" was really "up to 300
+tracks", and a script could take 740 before anything noticed. Bytes are what a
+download actually costs. 4 GB is ~44 hours of playback at Opus's ~207 kbps —
+more than a day can hold — so no listener can reach it by listening; a script
+pulling faster than real time spends it in about half an hour and then waits.
+A 4000-request cap sits behind it as a flood backstop.
+
+Both numbers live in one row in the `cache` table, in a write the audio path was
+already doing, so the budget costs no extra D1 operations. The bytes are charged
+from the response's `content-length` once the headers arrive, which is the first
+moment the size is known.
 
 **Registration is the real gate, and it is configurable.** `REGISTRATION` in
 `wrangler.toml`:
@@ -344,7 +353,7 @@ the portal, which lives on another origin, authenticates.
 | `GET` | `/api/v1/search?q=` | key | song search |
 | `POST` | `/api/v1/play` | key | `{track}` / `{videoId}` / `{q}` → starts it |
 | `GET` | `/api/v1/state` | key | player snapshot |
-| `POST` | `/api/v1/stream-url/:id` | key | 5-minute signed stream URL |
+| `POST` | `/api/v1/stream-url/:id` | key | 5-minute signed stream URL, for a track in your player |
 | `GET` | `/api/v1/stream/:id?st=` | signed URL | ranged audio relay (206) |
 | `POST` | `/api/keys` | session | `{name}` → the key, once |
 | `GET` | `/api/keys` | session | list (prefix only) |
@@ -354,6 +363,11 @@ the portal, which lives on another origin, authenticates.
 Exchange the key for `/api/v1/stream/<id>?st=…` (valid 5 minutes, bound to that
 one video) and hand that to a browser. Plain `Range` requests work for
 server-side clients.
+
+The exchange only succeeds for a track the account has actually played or
+queued — call `/api/v1/play` first, which the quick start already does. Without
+that check a key was a way to mint an audio URL for any video on YouTube, which
+made the API a relay in the same sense the site's stream endpoint used to be.
 
 A key also opens the full command surface — `POST /api/cmd` with the same
 header does everything the website can.
@@ -462,7 +476,7 @@ test-otp.mjs        13 assertions: email codes, expiry, attempt cap
 test-captcha.mjs    14 assertions: gate challenge, tolerance, single use
 test-e2e.mjs        48 assertions: the mechanics
 test-api.mjs        keys, bearer auth, /api/v1, CORS, signed stream URLs
-test-rules.mjs      37 assertions: counters, stream rights, registration — no server
+test-rules.mjs      46 assertions: counters, budget, stream rights, registration
 test-access.mjs     stream rights per account, and the registration modes
 ```
 
@@ -527,8 +541,9 @@ requests, persistence.
 `test-rules.mjs` — the only suite that needs no server. It stubs D1 with a Map
 and pins `Date.now`, so it can walk a window forward in milliseconds. It covers
 the counters (including the case that matters: a counter that is still being
-hit must still reach the end of its window) and both access rules — a stream
-request naming a search result rather than a track you have, and every
+hit must still reach the end of its window), the 4 GB audio budget — a heavy day
+is 9.4% of it, a script is stopped at 741 tracks — and both access rules: a
+stream request naming a search result rather than a track you have, and every
 registration mode including an unset invite code.
 
 `test-access.mjs` — anonymous streaming is refused; an empty player grants

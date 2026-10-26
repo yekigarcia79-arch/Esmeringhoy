@@ -7,7 +7,7 @@
 // a Map and Date.now is pinned, so a ten-minute window can be walked in
 // milliseconds. The live behaviour of the same rules is test-access.mjs.
 
-import { hit, reset } from './functions/_lib/limits.js';
+import { hit, reset, peek, commit } from './functions/_lib/limits.js';
 import { mayStream, registrationRefusal, registrationMode } from './functions/_lib/access.js';
 
 let pass = 0;
@@ -146,6 +146,56 @@ function streaming() {
   check('a non-object document is refused', mayStream('nope', 'abc') === false);
 }
 
+// ---- the audio budget ------------------------------------------------------
+
+async function budgets() {
+  console.log('\n[8] the 4 GB audio budget');
+  const { env } = fakeDb();
+  const TRACK = 5_400_000;          // a 3.5-minute track at ~207 kbps
+  const CAP = 4_000_000_000;        // STREAM_MAX_BYTES in the router
+
+  let s = await peek(env, 'stream:1');
+  check('an unseen account starts at zero', s.count === 0 && s.bytes === 0 && !s.failed);
+
+  await commit(env, 'stream:1', s, { requests: 1, bytes: TRACK }, 86400);
+  s = await peek(env, 'stream:1');
+  check('one track recorded', s.count === 1 && s.bytes === TRACK, `${s.bytes} bytes`);
+  check('the window is a day', s.expiresAt === clock + 86400);
+
+  // A heavy day: 70 tracks is about four hours of playback, five Range
+  // requests each. That is the realistic ceiling for one person.
+  for (let i = 1; i < 70; i++) {
+    s = await peek(env, 'stream:1');
+    await commit(env, 'stream:1', s, { requests: 5, bytes: TRACK }, 86400);
+  }
+  s = await peek(env, 'stream:1');
+  check('a four-hour day costs under a tenth of the budget',
+    s.bytes === 70 * TRACK && s.bytes < CAP * 0.10,
+    `${(s.bytes / 1e6).toFixed(0)} MB, ${((s.bytes / CAP) * 100).toFixed(1)}%`);
+
+  // A ripper: tracks as fast as the key limit allows, until it stops.
+  let taken = 70;
+  while (s.bytes < CAP && taken < 2000) {
+    s = await peek(env, 'stream:1');
+    await commit(env, 'stream:1', s, { requests: 2, bytes: TRACK }, 86400);
+    s = await peek(env, 'stream:1');
+    taken++;
+  }
+  check('it stops at roughly 740 tracks, not 36,000', taken > 700 && taken < 800, `${taken} tracks`);
+  check('and the cap is what stopped it', s.bytes >= CAP, `${(s.bytes / 1e9).toFixed(2)} GB`);
+  check('the window never slid forward', s.expiresAt === clock + 86400);
+
+  advance(86401);
+  s = await peek(env, 'stream:1');
+  check('after a day the allowance is back', s.count === 0 && s.bytes === 0);
+
+  console.log('\n[9] a broken budget fails open');
+  const broken = fakeDb();
+  broken.breakIt();
+  const st = await peek(broken.env, 'stream:9');
+  check('an unreadable budget does not silence the account', st.failed === true && st.bytes === 0);
+}
+
 // ---- who may register ------------------------------------------------------
 
 function registration() {
@@ -174,6 +224,7 @@ function registration() {
 const run = async () => {
   await counters();
   streaming();
+  await budgets();
   registration();
   Date.now = realNow;
   console.log(`\n${pass} passed, ${fail} failed\n`);

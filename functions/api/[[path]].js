@@ -118,8 +118,44 @@ const secs = () => Math.floor(Date.now() / 1000);
 // The rules themselves live in _lib/access.js, where they are pure and can be
 // tested without a server. This wrapper is the part that touches D1.
 
-const STREAM_MAX = 300;        // requests per window, per account
-const STREAM_WINDOW_SEC = 600; // 10 minutes — one track is several Range hits
+// The budget. Requests alone were the wrong unit: one response can carry a
+// whole track, so "300 requests" was really "up to 300 tracks" and a script
+// could take 740 before anything noticed. Bytes are the unit that matches what
+// a download actually costs.
+//
+// 4 GB is ~44 hours of playback at Opus's ~207 kbps — more than a day can
+// hold, so no listener can reach it by listening. A script pulling faster than
+// real time spends it in about half an hour and then waits.
+//
+// The request cap is now a flood backstop rather than the main guard, so it is
+// generous: a heavy day is a few hundred Range requests, not thousands.
+const STREAM_WINDOW_SEC = 24 * 60 * 60;
+const STREAM_MAX_REQUESTS = 4000;
+const STREAM_MAX_BYTES = 4_000_000_000; // 4 GB per account per window
+
+async function streamBudget(env, userId) {
+  const state = await limits.peek(env, `stream:${userId}`);
+  // A counter that cannot be read must not silence a working account.
+  if (state.failed) return { ok: true, state };
+  if (state.bytes >= STREAM_MAX_BYTES) return { ok: false, state, reason: 'bytes' };
+  if (state.count >= STREAM_MAX_REQUESTS) return { ok: false, state, reason: 'requests' };
+  return { ok: true, state };
+}
+
+function streamRefusal(reason, headers = {}) {
+  const error = reason === 'bytes'
+    ? 'This account has used its audio allowance for the day. It resets within 24 hours.'
+    : 'Too many stream requests. Slow down.';
+  return json({ error }, 429, headers);
+}
+
+// Charged after the response headers arrive, because that is the first moment
+// the size is known. HEAD is the next-track prefetch: no body crosses the
+// wire, so it counts as a request but not as bytes.
+async function streamCharge(env, userId, state, res, method) {
+  const bytes = method === 'HEAD' ? 0 : Number(res.headers.get('content-length') || 0) || 0;
+  await limits.commit(env, `stream:${userId}`, state, { requests: 1, bytes }, STREAM_WINDOW_SEC);
+}
 
 async function streamAllowed(env, userId, videoId) {
   if (!videoId) return false;
@@ -304,12 +340,32 @@ async function handleV1(ctx, env, request, url, path, method) {
     const st = url.searchParams.get('st') || '';
     if (!VIDEO_ID_RE.test(videoId)) return json({ error: 'bad id' }, 400, CORS_H);
 
-    const who = st
-      ? (await keys.validStreamToken(env, st, videoId) ? { via: 'st' } : null)
-      : await keys.resolveBearer(env, request);
-    if (!who) return json({ error: 'Missing key or signed URL.' }, 401, CORS_H);
+    // The token carries the account, because this request has no header to
+    // identify one — and the byte budget has to be charged to somebody.
+    let userId = 0;
+    if (st) {
+      const tok = await keys.validStreamToken(env, st, videoId);
+      if (!tok) return json({ error: 'Missing key or signed URL.' }, 401, CORS_H);
+      userId = Number(tok.userId) || 0;
+    } else {
+      const who = await keys.resolveBearer(env, request);
+      if (!who) return json({ error: 'Missing key or signed URL.' }, 401, CORS_H);
+      userId = who.user.id;
+    }
+
+    // Tokens issued before this change carry no account. They live 5 minutes,
+    // so an unattributable one is relayed without charging rather than refused.
+    let budget = { ok: true, state: null };
+    if (userId) {
+      budget = await streamBudget(env, userId);
+      if (!budget.ok) return streamRefusal(budget.reason, CORS_H);
+    }
 
     const res = await proxyAudio(request, videoId, env);
+    if (userId && budget.state) {
+      ctx.waitUntil(streamCharge(env, userId, budget.state, res, method).catch(() => {}));
+    }
+
     const headers = new Headers(res.headers);
     headers.set('access-control-allow-origin', '*');
     headers.set('access-control-expose-headers', 'content-range, content-length');
@@ -373,7 +429,18 @@ async function handleV1(ctx, env, request, url, path, method) {
   if (path.startsWith('/v1/stream-url/') && method === 'POST') {
     const videoId = path.slice('/v1/stream-url/'.length).split('/')[0];
     if (!VIDEO_ID_RE.test(videoId)) return json({ error: 'bad id' }, 400, CORS_H);
-    const st = await keys.issueStreamToken(env, videoId, who.keyId || 0);
+
+    // The same rule the site's stream path uses: a key may stream what its
+    // account has actually loaded, not any id it can name. Without this the
+    // API was a general-purpose relay — and because keys are self-service, a
+    // free account was the entire barrier. The documented flow (play, then
+    // exchange) already satisfies it.
+    const doc = await loadState(env, who.user.id).catch(() => null);
+    if (!mayStream(doc, videoId)) {
+      return json({ error: 'That track is not in this account’s player. Play it first.' }, 403, CORS_H);
+    }
+
+    const st = await keys.issueStreamToken(env, videoId, who.keyId || 0, who.user.id);
     return json(
       { url: `/api/v1/stream/${videoId}?st=${st}`, expiresInSeconds: keys.STREAM_TOKEN_TTL },
       200,
@@ -642,11 +709,13 @@ export async function onRequest(ctx) {
       // One track is several Range requests, so this is a bulk-download guard
       // rather than a per-track one: a listener never comes close, a ripper
       // hits it in minutes.
-      if ((await limits.hit(env, `stream:${userId}`, STREAM_MAX, STREAM_WINDOW_SEC)).over) {
-        return json({ error: 'Too many stream requests. Slow down.' }, 429);
-      }
+      const budget = await streamBudget(env, userId);
+      if (!budget.ok) return streamRefusal(budget.reason);
 
-      return proxyAudio(request, videoId, env);
+      const res = await proxyAudio(request, videoId, env);
+      // Off the critical path: the write must not delay the first byte.
+      ctx.waitUntil(streamCharge(env, userId, budget.state, res, method).catch(() => {}));
+      return res;
     }
 
     if (path.startsWith('/playlist/') && method === 'GET') {
