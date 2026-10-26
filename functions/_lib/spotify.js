@@ -73,36 +73,46 @@ export function clearedStateCookie(secure) {
 }
 
 export async function exchangeCode(cfg, code, verifier) {
-  const form = new URLSearchParams({
+  const base = {
     grant_type: 'authorization_code',
     code,
     redirect_uri: cfg.redirectUri,
     client_id: cfg.clientId,
     code_verifier: verifier,
-  });
-  if (cfg.clientSecret) form.set('client_secret', cfg.clientSecret);
+  };
 
-  const res = await fetch(TOKEN, {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: form.toString(),
-    signal: AbortSignal.timeout(15000),
-  });
+  const send = async (withSecret) => {
+    const form = new URLSearchParams(base);
+    if (withSecret) form.set('client_secret', cfg.clientSecret);
 
-  const text = await res.text();
+    const res = await fetch(TOKEN, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: form.toString(),
+      signal: AbortSignal.timeout(15000),
+    });
 
-  if (!res.ok) {
+    return { res, text: await res.text() };
+  };
+
+  let out = await send(Boolean(cfg.clientSecret));
+
+  if (!out.res.ok && cfg.clientSecret) {
+    out = await send(false);
+  }
+
+  if (!out.res.ok) {
     let detail = '';
     try {
-      const j = JSON.parse(text);
+      const j = JSON.parse(out.text);
       detail = String(j?.error_description || j?.error || '');
     } catch {}
-    const err = new Error(detail || `token exchange failed (${res.status})`);
-    err.status = res.status;
+    const err = new Error(detail || `token exchange failed (${out.res.status})`);
+    err.status = out.res.status;
     throw err;
   }
 
-  return JSON.parse(text);
+  return JSON.parse(out.text);
 }
 
 export async function fetchProfile(accessToken) {

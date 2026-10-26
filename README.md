@@ -151,7 +151,7 @@ changes once you are in.
 | Lifetime | the challenge and verifier expire after 10 minutes and are single-use |
 | Scopes | `user-read-private user-read-email` — identity only |
 | Tokens | the access token is used once, to read the profile, then discarded. **No refresh token is stored.** |
-| Secret | `SPOTIFY_CLIENT_SECRET` is a Worker secret and never reaches the browser |
+| Secret | **optional.** PKCE alone is enough. If `SPOTIFY_CLIENT_SECRET` is set it is sent too, and the exchange retries without it when Spotify rejects that |
 
 **What it does not do.** It does not grant Spotify Premium, does not read your
 library, and does not touch the Web API after login. It answers "who is this" and
@@ -182,7 +182,9 @@ from the Spotify display name, and the `REGISTRATION` rules still apply.
    ```toml
    SPOTIFY_CLIENT_ID = "…"
    ```
-4. **Set the Client Secret** as a Worker secret — never in the repo:
+4. **The Client Secret is optional** — PKCE stands on its own, so the Client ID is
+   the only credential required. If you set one anyway it is a Worker secret and
+   never goes in the repo:
    
    ```bash
    npx wrangler pages secret put SPOTIFY_CLIENT_SECRET
@@ -195,6 +197,11 @@ For local development, `.dev.vars` (gitignored) takes the same three names; see
 `.dev.vars.example`. `SPOTIFY_REDIRECT_URI` is optional — without it the callback URL
 is derived from the request origin, which is correct for both `127.0.0.1:8788` and
 `esmeringhoy.pages.dev`.
+
+**Check it landed** at `/api/health`: it reports `"spotify": true` once the Client
+ID reached the Worker. **If Spotify shows its own page saying INVALID_CLIENT or
+"Invalid redirect URI"**, the dashboard list does not hold that exact callback
+address — Spotify stops the request before it ever comes back here.
 
 **If the button does not appear**, `SPOTIFY_CLIENT_ID` is empty in the deployed
 environment. **If Spotify says "redirect_uri: not registered"**, the URI in the
