@@ -23,6 +23,7 @@ function freshState() {
     hasCurrent: false,
 
     playlists: [],
+    searches: [],
     selectedArtists: [],
 
     mix: [],
@@ -83,6 +84,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     if (Array.isArray(blob.history)) S.history = blob.history.filter(validTrack).slice(-100);
     if (Array.isArray(blob.artists)) S.selectedArtists = blob.artists.filter((x) => typeof x === 'string').slice(0, 40);
     if (Array.isArray(blob.playlists)) S.playlists = blob.playlists.filter(validPlaylist).slice(0, 200);
+    if (Array.isArray(blob.searches)) S.searches = blob.searches.filter((x) => typeof x === 'string').slice(0, 8);
     if (blob.lyricOffsets && typeof blob.lyricOffsets === 'object') S.lyricOffsets = blob.lyricOffsets;
     if (Array.isArray(blob.lyricSources)) S.lyricSources = sanitizeSources(blob.lyricSources);
     if (blob.taste && typeof blob.taste === 'object') S.taste = blob.taste;
@@ -136,6 +138,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       history: S.history.slice(-100),
       artists: S.selectedArtists,
       playlists: S.playlists,
+      searches: S.searches,
       lyricOffsets: S.lyricOffsets,
       lyricSources: S.lyricSources,
       taste: S.taste,
@@ -194,6 +197,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       playlists: S.playlists.map(lightPlaylist),
       jump,
       recent,
+      searches: S.searches,
       picks: S.homePicks.slice(0, 6),
       countryName: regionName,
       selectedArtists: S.selectedArtists,
@@ -659,6 +663,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
         const q = String(msg.q || '').trim();
         if (!q) break;
         if (S.searchBusy) { S.status = 'Busy — try again in a sec'; break; }
+        S.searches = [q, ...S.searches.filter((x) => x.toLowerCase() !== q.toLowerCase())].slice(0, 8);
         S.searchBusy = true;
         S.status = 'Searching…';
         S.view = 'search';
@@ -725,6 +730,11 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       case 'clearHistory':
         S.history = [];
         S.status = 'History cleared';
+        break;
+
+      case 'clearSearches':
+        S.searches = [];
+        S.status = 'Searches cleared';
         break;
 
       case 'playlistCreate': playlistCreate(String(msg.name || '')); break;

@@ -216,6 +216,8 @@ function apply(snap) {
 
   S = snap;
 
+  if ($('#sug') && !$('#sug').hidden) renderSuggestions();
+
   syncAudio(snap);
   renderChrome();
   renderGate();
@@ -1064,26 +1066,57 @@ $('#q').addEventListener('input', (e) => {
   searchTimer = setTimeout(() => runSearch(q), 380);
 });
 
+let sugSig = '';
+
 function renderSuggestions() {
   const panel = $('#sug');
   const list = $('#sugList');
-  if (!panel || !list) return;
+  if (!panel || !list || !S) return;
 
-  const items = (S && S.recent) || [];
-  if (!items.length) {
+  const searches = S.searches || [];
+  const recent = S.recent || [];
+  const sig = searches.join('|') + '::' + recent.map((t) => t.videoId).join(',');
+
+  if (sig === sugSig && !panel.hidden) return;
+  sugSig = sig;
+
+  if (!searches.length && !recent.length) {
     panel.hidden = true;
     return;
   }
 
-  list.innerHTML = items.map((t, i) => `
-    <button class="sug-row" type="button" data-sug="${i}">
-      <span class="sug-art">${art(t.thumb, t.title)}</span>
-      <span class="sug-main">
-        <span class="sug-title">${esc(t.title)}</span>
-        <span class="sug-sub">${esc(t.artist || '')}</span>
-      </span>
-    </button>`).join('');
+  const parts = [];
 
+  if (searches.length) {
+    parts.push(`<div class="sug-sec">
+      <div class="sug-head">
+        <span>Recent searches</span>
+        <button type="button" class="link" data-sug-clear="searches">Clear</button>
+      </div>
+      ${searches.map((q) => `<button class="sug-row" type="button" data-sug-q="${esc(q)}">
+        <span class="sug-ic">${icon('search')}</span>
+        <span class="sug-main"><span class="sug-title">${esc(q)}</span></span>
+      </button>`).join('')}
+    </div>`);
+  }
+
+  if (recent.length) {
+    parts.push(`<div class="sug-sec">
+      <div class="sug-head">
+        <span>Recently played</span>
+        <button type="button" class="link" data-sug-clear="played">Clear</button>
+      </div>
+      ${recent.map((t, i) => `<button class="sug-row" type="button" data-sug="${i}">
+        <span class="sug-art">${art(t.thumb, t.title)}</span>
+        <span class="sug-main">
+          <span class="sug-title">${esc(t.title)}</span>
+          <span class="sug-sub">${esc(t.artist || '')}</span>
+        </span>
+      </button>`).join('')}
+    </div>`);
+  }
+
+  list.innerHTML = parts.join('');
   panel.hidden = false;
 }
 
@@ -1099,19 +1132,28 @@ $('#q').addEventListener('focus', () => {
 $('#q').addEventListener('blur', () => setTimeout(hideSuggestions, 140));
 
 $('#sugList').addEventListener('click', (e) => {
-  const btn = e.target.closest('[data-sug]');
-  if (!btn || !S) return;
-  const t = (S.recent || [])[Number(btn.dataset.sug)];
+  const clear = e.target.closest('[data-sug-clear]');
+  if (clear) {
+    send(clear.dataset.sugClear === 'searches' ? 'clearSearches' : 'clearHistory');
+    return;
+  }
+
+  const past = e.target.closest('[data-sug-q]');
+  if (past) {
+    const q = past.dataset.sugQ;
+    hideSuggestions();
+    $('#q').value = q;
+    runSearch(q);
+    return;
+  }
+
+  const row = e.target.closest('[data-sug]');
+  if (!row || !S) return;
+  const t = (S.recent || [])[Number(row.dataset.sug)];
   if (!t) return;
   hideSuggestions();
   $('#q').value = '';
   send('play', { track: t });
-});
-
-$('#sugClear').addEventListener('click', (e) => {
-  e.preventDefault();
-  hideSuggestions();
-  send('clearHistory');
 });
 
 $('#btnPlay').addEventListener('click', () => send('togglePlay'));
