@@ -590,7 +590,8 @@ test-captcha.mjs    14 assertions: gate challenge, tolerance, single use
 test-e2e.mjs        48 assertions: the mechanics
 test-api.mjs        keys, bearer auth, /api/v1, CORS, signed stream URLs
 test-rules.mjs      46 assertions: counters, budget, stream rights, registration
-test-devices.mjs    24 assertions: the library/session split and its migration
+test-devices.mjs    25 assertions: the library/session split and its migration
+test-playback.mjs   14 assertions: replay after a track ends, and resume points
 test-region.mjs     18 assertions: the visitor's country, one catalogue each
 test-lyrics.mjs     27 assertions: the source cycle, its cache key, chain timing
 test-access.mjs     stream rights per account, and the registration modes
@@ -706,6 +707,12 @@ written before the split is migrated once — the first device keeps the playbac
 that was already there and the row is rewritten without it, so the next device
 starts clean.
 
+`test-playback.mjs` — pure functions, no DOM. It pins the rule that a finished
+track is rewound only when the server has said something new since it ended
+(repeat-one), never by a poll carrying the same revision — that was restarting
+the song whenever you came back to a backgrounded tab — and the rule for where
+a reloaded tab resumes.
+
 `test-region.mjs` — serverless. Stubs `fetch` and the cache table, then warms
 two countries and checks they never see each other's catalogue. It also reads
 the outgoing YouTube requests and asserts the market (`gl`) in the body matches
@@ -742,6 +749,10 @@ EXPECT_REGISTRATION=invite INVITE_CODE=… node test-access.mjs
   use.
 - Lyrics, catalogue and artwork are cached in the `cache` table, not the Cache
   API — the Cache API is per-colo and is not shared between requests.
+- **Playback position lives in the tab**, in `sessionStorage`, not on the
+  server. A reloaded or discarded tab resumes where it was instead of starting
+  the song over, and a finished track is never rewound by a poll — only when
+  the server asks for it again, which is repeat-one.
 - **A cold lyric is six requests at once**, 4 s each, and the chain gives up at
   15 s and caches the miss. Run one provider after another and the worst case
   is 104 s — longer than the invocation, so nothing is ever cached and the next

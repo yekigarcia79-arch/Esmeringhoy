@@ -1,3 +1,5 @@
+import { shouldReplay, resumePoint } from './playback.js';
+
 const $ = (sel, root = document) => root.querySelector(sel);
 
 let S = null;
@@ -218,8 +220,39 @@ let loadedId = null;
 let selfPause = false;
 let scrubbing = false;
 
+// The revision the current track finished at. Replaying a finished track is
+// only right when the server has said something new since then (repeat-one);
+// a poll returning the same revision must not rewind it.
+let endedRev = -1;
+
+// Where this tab was in the current track, so a discarded or reloaded tab
+// resumes instead of starting the song over.
+const POS_KEY = 'esmPos';
+
 function audioUrl(videoId) {
   return `/api/stream/${encodeURIComponent(videoId)}`;
+}
+
+function rememberPosition() {
+  if (!loadedId || !Number.isFinite(audio.duration) || audio.duration <= 0) return;
+  try {
+    sessionStorage.setItem(POS_KEY, JSON.stringify({ id: loadedId, t: audio.currentTime }));
+  } catch {}
+}
+
+function resumePosition(videoId) {
+  let saved = null;
+  try {
+    saved = JSON.parse(sessionStorage.getItem(POS_KEY) || 'null');
+  } catch {}
+  if (!saved || saved.id !== videoId) return;
+
+  const seek = () => {
+    const t = resumePoint(saved, audio.duration);
+    if (t !== null) audio.currentTime = t;
+  };
+  if (audio.readyState >= 1) seek();
+  else audio.addEventListener('loadedmetadata', seek, { once: true });
 }
 
 let prefetched = '';
@@ -252,12 +285,22 @@ function syncAudio(s) {
     loadedId = cur.videoId;
     audio.src = audioUrl(cur.videoId);
     audio.load();
+    resumePosition(cur.videoId);
   }
 
   if (s.transport === 'playing' || s.transport === 'loading') {
-    if (audio.ended || (audio.duration && audio.currentTime >= audio.duration - 0.25)) {
-      audio.currentTime = 0;
+    const finished = audio.ended || (audio.duration && audio.currentTime >= audio.duration - 0.25);
+
+    // Rewinding a finished track is only right when the server has said
+    // something new since it ended (repeat-one). On a poll carrying the same
+    // revision it is the bug that restarted the song when you came back to
+    // the tab.
+    if (!shouldReplay(finished, Number(s.rev), endedRev)) {
+      applyVolume(s);
+      return;
     }
+
+    if (finished) audio.currentTime = 0;
     if (audio.paused) {
       audio.play().catch(() => {
         if (S && S.transport === 'playing') send('transport', { state: 'paused' }, { silent: true });
@@ -300,8 +343,22 @@ audio.addEventListener('pause', () => {
 });
 
 audio.addEventListener('ended', () => {
+  endedRev = lastRev;
+  try { sessionStorage.removeItem(POS_KEY); } catch {}
   send('ended');
 });
+
+// Keep the resume point for this tab, coarsely — a write every five seconds,
+// not every timeupdate tick.
+let lastPosSave = 0;
+audio.addEventListener('timeupdate', () => {
+  const now = Date.now();
+  if (now - lastPosSave < 5000) return;
+  lastPosSave = now;
+  rememberPosition();
+});
+
+window.addEventListener('pagehide', rememberPosition);
 
 audio.addEventListener('error', () => {
   if (!loadedId) return;
