@@ -2,6 +2,18 @@
 // browser. Both of these exist because of one bug: coming back to a
 // backgrounded tab restarted the track that had already finished.
 
+// Whether a snapshot naming the track we just finished should be adopted.
+//
+// The cascade can leave `current` pointing at the finished track while radio
+// loads — the server is saying "nothing new yet", not "play that again".
+// Adopting it restarts the song. Only a real play() bumps playSeq, which is
+// what repeat-one does.
+export function shouldAdopt(sameTrack, playSeq, endedSeq) {
+  if (!sameTrack) return true;
+  if (!Number.isFinite(playSeq)) return true;
+  return playSeq > endedSeq;
+}
+
 // A finished track should only be rewound and replayed when the server has
 // said something new since it ended — that is repeat-one. A snapshot carrying
 // the same revision is just a poll, and replaying on it is what restarted the

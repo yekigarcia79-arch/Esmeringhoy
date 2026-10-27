@@ -89,8 +89,15 @@ async function persist(env, userId, device, player, libraryJson) {
   return lib;
 }
 
-const ASYNC_OWNED = [
-  'queue', 'history', 'current', 'hasCurrent', 'transport', 'status',
+// Work that settles after the response — a radio fill, a mix build. When the
+// stored document has moved on since, only these may be merged into it.
+//
+// `current`, `transport` and `status` are deliberately absent: if another
+// command already advanced the document, it decided what plays, and letting a
+// slow radio fill write its older track back is how the previous song came
+// back when you returned to the tab.
+const ASYNC_MERGE = [
+  'queue', 'history',
   'mix', 'mixArtists', 'mixLoading', 'mixStartedAt', 'homePicks', 'homePicksSource',
 ];
 
@@ -102,7 +109,7 @@ async function persistBackground(env, userId, device, player, before, libraryJso
   const fresh = await loadDoc(env, userId, device).catch(() => null);
   if (fresh && Number(fresh.doc.rev) > Number(after.rev)) {
     const merged = { ...fresh.doc };
-    for (const k of ASYNC_OWNED) merged[k] = after[k];
+    for (const k of ASYNC_MERGE) merged[k] = after[k];
     merged.rev = Number(merged.rev) + 1;
 
     const split = splitDoc(merged);

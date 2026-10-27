@@ -9,6 +9,10 @@ export const REPEAT_ONE = 2;
 function freshState() {
   return {
     rev: 0,
+    // Bumped only by play(): "start this track now". A revision alone cannot
+    // say that, because the next cascade touches state without changing what
+    // is playing.
+    playSeq: 0,
     view: 'home',
     status: 'Ready',
     transport: 'idle',
@@ -78,6 +82,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     }
     if (Number.isFinite(blob.volume)) S.volume = Math.min(1, Math.max(0, blob.volume));
     if (Number.isFinite(blob.rev)) S.rev = blob.rev;
+    if (Number.isFinite(blob.playSeq)) S.playSeq = blob.playSeq;
     if (['idle', 'loading', 'playing', 'paused'].includes(blob.transport)) S.transport = blob.transport;
     S.shuffle = !!blob.shuffle;
     if ([0, 1, 2].includes(blob.repeat)) S.repeat = blob.repeat;
@@ -130,6 +135,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
   function serialize() {
     return {
       rev: S.rev,
+      playSeq: S.playSeq,
       volume: S.volume,
       transport: S.transport,
       shuffle: S.shuffle,
@@ -189,6 +195,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
 
     return {
       rev: S.rev,
+      playSeq: S.playSeq,
       view: S.view,
       status: S.status,
       transport: S.transport,
@@ -331,6 +338,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     S.transport = 'loading';
     S.status = `Loading ${track.title || 'track'}…`;
     S.error = '';
+    S.playSeq = (Number(S.playSeq) || 0) + 1;
     autoplayArmed = false;
     return true;
   }
@@ -415,8 +423,8 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
 
   function togglePlay() {
     if (S.transport === 'playing' || S.transport === 'loading') S.transport = 'paused';
-    else if (S.transport === 'paused') S.transport = 'playing';
-    else if (S.hasCurrent) S.transport = 'loading';
+    else if (S.transport === 'paused') { S.transport = 'playing'; S.playSeq++; }
+    else if (S.hasCurrent) { S.transport = 'loading'; S.playSeq++; }
   }
 
   function queueAppend(t) {

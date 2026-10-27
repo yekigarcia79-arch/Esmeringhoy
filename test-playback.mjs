@@ -1,4 +1,5 @@
-import { shouldReplay, resumePoint } from './public/js/playback.js';
+import { shouldAdopt, shouldReplay, resumePoint } from './public/js/playback.js';
+import { createPlayer } from './functions/_lib/player.js';
 
 let pass = 0;
 let fail = 0;
@@ -6,6 +7,16 @@ function check(label, ok, detail = '') {
   if (ok) { pass++; console.log(`  PASS  ${label}${detail ? '  ·  ' + detail : ''}`); }
   else { fail++; console.log(`  FAIL  ${label}${detail ? '  ·  ' + detail : ''}`); }
 }
+
+console.log('\n[0] whether a snapshot naming the finished track is followed');
+
+check('a different track is always followed', shouldAdopt(false, 5, 5) === true);
+check('the finished track is not restarted by the cascade',
+  shouldAdopt(true, 5, 5) === false, 'radio loading says "same track", not "replay"');
+check('repeat-one is followed: play() moved the sequence',
+  shouldAdopt(true, 6, 5) === true);
+check('a snapshot with no sequence falls back to following',
+  shouldAdopt(true, NaN, 5) === true);
 
 console.log('\n[1] when a finished track may be replayed');
 
@@ -31,6 +42,30 @@ check('a finished track is not resumed into its last seconds',
 check('unknown duration is not guessed', resumePoint({ t: 95 }, NaN) === null);
 check('a duration of zero is not guessed', resumePoint({ t: 95 }, 0) === null);
 check('a non-numeric position is refused', resumePoint({ t: 'x' }, 200) === null);
+
+console.log('\n[3] the server actually emits that signal');
+
+const A = { videoId: 'aaaaaaaaaaa', title: 'A', artist: 'X', durationSec: 200 };
+const B = { videoId: 'bbbbbbbbbbb', title: 'B', artist: 'X', durationSec: 200 };
+
+const p = createPlayer({ initial: null, trending: [], regionName: 'Nowhere' });
+await p.dispatch({ cmd: 'queueAppend', track: B });
+await p.dispatch({ cmd: 'play', track: A });
+
+check('playing a track moves the sequence', p.S.playSeq === 1, String(p.S.playSeq));
+check('and the snapshot carries it', p.snapshot().playSeq === 1);
+
+await p.dispatch({ cmd: 'ended' });
+check('the next track moves it again', p.S.playSeq === 2, String(p.S.playSeq));
+check('and the next track is what plays', p.S.current.videoId === B.videoId, p.S.current.videoId);
+
+await p.dispatch({ cmd: 'togglePlay' });
+check('pausing does not', p.S.playSeq === 2, String(p.S.playSeq));
+await p.dispatch({ cmd: 'togglePlay' });
+check('resuming does — it is a deliberate start', p.S.playSeq === 3, String(p.S.playSeq));
+
+check('the sequence survives a round trip through the document',
+  createPlayer({ initial: p.serialize(), trending: [], regionName: 'X' }).S.playSeq === 3);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

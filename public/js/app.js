@@ -1,4 +1,4 @@
-import { shouldReplay, resumePoint } from './playback.js';
+import { shouldAdopt, shouldReplay, resumePoint } from './playback.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -238,6 +238,12 @@ let scrubbing = false;
 // a poll returning the same revision must not rewind it.
 let endedRev = -1;
 
+// Which track finished, and at what play sequence. The cascade leaves
+// `current` on the finished track while radio loads, and adopting that
+// restarts the song — so a snapshot is only followed when playSeq moved.
+let endedId = '';
+let endedSeq = -1;
+
 // Where this tab was in the current track, so a discarded or reloaded tab
 // resumes instead of starting the song over.
 const POS_KEY = 'esmPos';
@@ -291,6 +297,14 @@ function syncAudio(s) {
   const cur = s.current;
   if (!cur || !cur.videoId) {
     if (!audio.paused) { selfPause = true; audio.pause(); }
+    return;
+  }
+
+  // The cascade can name the track that just finished while radio loads. That
+  // is "nothing new yet", not "play that again" — only a real play() bumps
+  // playSeq, which is what repeat-one does.
+  if (!shouldAdopt(cur.videoId === endedId, Number(s.playSeq), endedSeq)) {
+    applyVolume(s);
     return;
   }
 
@@ -357,6 +371,8 @@ audio.addEventListener('pause', () => {
 
 audio.addEventListener('ended', () => {
   endedRev = lastRev;
+  endedId = loadedId || '';
+  endedSeq = Number(S?.playSeq) || 0;
   try { sessionStorage.removeItem(POS_KEY); } catch {}
   send('ended');
 });
