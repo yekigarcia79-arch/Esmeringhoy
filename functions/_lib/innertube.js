@@ -379,11 +379,12 @@ const NOISY = /\b(lyrics?|sped\s*up|slowed|reverb|nightcore|8d|cover|remix|instr
 // Video results are polluted with lyric re-uploads, so a candidate has to match
 // both the artist and the title. The artist field on a video result is the
 // channel, which for an official video is the artist.
-function bestMatch(found, title, artist, preferLonger) {
+function bestMatch(found, title, artist, preferLonger, wantDur = 0) {
   const wantT = loose(title);
   const wantA = loose(artist);
   const wantTW = words(title);
   const wantAW = words(artist);
+  const want = Number(wantDur) || 0;
 
   let best = null;
   let bestScore = 0;
@@ -405,14 +406,16 @@ function bestMatch(found, title, artist, preferLonger) {
 
     // An artist often lists the same song twice: the art track (song length)
     // and the real video (longer, with an intro). Same score, so which one wins
-    // depends on where you are coming from — and a clean title beats a "lyrics"
-    // upload either way.
+    // depends on where you are coming from — a clean title beats a "lyrics"
+    // upload either way, and a known duration settles the rest.
     const duration = Number(t.durationSec) || 0;
     const noisy = NOISY.test(String(t.title || ''));
     const closer = best
       ? (noisy !== bestNoisy
         ? bestNoisy
-        : preferLonger ? duration > bestDur : duration < bestDur)
+        : want > 0 && !preferLonger && bestDur > 0 && duration > 0
+          ? Math.abs(duration - want) < Math.abs(bestDur - want)
+          : preferLonger ? duration > bestDur : duration < bestDur)
       : false;
 
     if (score > bestScore || (score === bestScore && closer)) {
@@ -436,7 +439,7 @@ function primaryArtist(artist) {
     .trim();
 }
 
-function videoQueries(title, artist) {
+function queryVariants(title, artist, suffix) {
   const t = String(title || '').trim();
   const a = String(artist || '').trim();
   const p = primaryArtist(a);
@@ -447,17 +450,17 @@ function videoQueries(title, artist) {
   };
   if (t && a) add(`${t} ${a}`);
   if (t && p && p.toLowerCase() !== a.toLowerCase()) add(`${t} ${p}`);
-  if (t) add(`${t} official video`);
+  if (suffix && t) add(`${t} ${suffix}`);
   return out;
 }
 
-// How much of a music video a candidate looks like. An artist's channel
-// usually carries both the song (same length as the track, still cover) and the
-// video (longer, with an intro), and both match by name — so length is what
-// tells them apart.
-function matchRank(t, wantDur) {
+// How much a candidate looks like the thing being asked for. For a music video
+// that means a clean upload clearly longer than the song; for a song it just
+// means not a lyric re-upload.
+function matchRank(t, wantDur, preferLonger) {
   const dur = Number(t.durationSec) || 0;
   const noisy = NOISY.test(String(t.title || ''));
+  if (!preferLonger) return noisy ? 0 : 2;
   const longer = wantDur > 0 && dur >= wantDur + 15;
   if (!noisy && longer) return 3;
   if (!noisy) return 2;
@@ -465,17 +468,16 @@ function matchRank(t, wantDur) {
   return 0;
 }
 
-export async function findMusicVideo(title, artist, excludeId = '', wantDur = 0) {
-  if (!String(title || '').trim()) return null;
-
+async function findAcross(queries, title, artist, preferLonger, wantDur, fetchRows, excludeId = '') {
   const seen = new Set();
+  const stopAt = preferLonger ? 3 : 2;
   let best = null;
   let bestRank = -1;
 
-  for (const q of videoQueries(title, artist)) {
+  for (const q of queries) {
     let rows = [];
     try {
-      rows = await searchVideos(q);
+      rows = await fetchRows(q);
     } catch {
       rows = [];
     }
@@ -490,29 +492,37 @@ export async function findMusicVideo(title, artist, excludeId = '', wantDur = 0)
       fresh.push(r);
     }
 
-    const hit = bestMatch(fresh, title, artist, true);
+    const hit = bestMatch(fresh, title, artist, preferLonger, wantDur);
     if (!hit) continue;
 
-    const rank = matchRank(hit, Number(wantDur) || 0);
+    const rank = matchRank(hit, wantDur, preferLonger);
     if (rank > bestRank) {
       best = hit;
       bestRank = rank;
     }
-
-    // A clean upload that is clearly longer than the song is the music video.
-    // Anything else might still be the song itself, so keep asking.
-    if (bestRank >= 3) break;
+    if (bestRank >= stopAt) break;
   }
 
   return best;
 }
 
+export function findMusicVideo(title, artist, excludeId = '', wantDur = 0) {
+  if (!String(title || '').trim()) return null;
+  return findAcross(
+    queryVariants(title, artist, 'official video'),
+    title, artist, true, Number(wantDur) || 0, searchVideos, excludeId,
+  );
+}
+
 // The other direction: a video opened straight from an artist's shelf has no
-// song recorded for it, so Audio has to go and find one.
-export async function findSongVersion(title, artist) {
-  const q = `${title || ''} ${artist || ''}`.trim();
-  if (!q) return null;
-  return bestMatch(await search(q), title, artist, false);
+// song recorded for it, so Audio has to go and find one. The duration is the
+// tie-break that picks the album version over a live take or a remix.
+export function findSongVersion(title, artist, wantDur = 0) {
+  if (!String(title || '').trim()) return null;
+  return findAcross(
+    queryVariants(title, artist, ''),
+    title, artist, false, Number(wantDur) || 0, search,
+  );
 }
 
 export async function albumPage(browseId) {  const data = await api('browse', { context: context(WEB_REMIX), browseId }, WEB_REMIX);

@@ -130,6 +130,11 @@ const STREAM_MAX_BYTES = 4_000_000_000;
 const SITE_STREAM_MAX = 600;
 const SITE_STREAM_WINDOW_SEC = 10 * 60;
 
+// One batch of a playlist import is ten lookups; a 500-track file is fifty of
+// them, so the window has to be roomy enough for two big imports in a row.
+const SITE_IMPORT_MAX = 400;
+const SITE_IMPORT_WINDOW_SEC = 10 * 60;
+
 async function streamBudget(env, userId) {
   const state = await limits.peek(env, `stream:${userId}`);
   if (state.failed) return { ok: true, state };
@@ -701,6 +706,51 @@ export async function onRequest(ctx) {
         console.error('[songfind]', title, e?.message || e);
         return json({ track: null });
       }
+    }
+
+    // Matching the rows of an exported playlist to tracks this player can
+    // actually play. The client sends ten at a time: one invocation per ten
+    // keeps every request short and lets the page show real progress, instead
+    // of one long call that a 300-track file would time out.
+    if (path === '/import/match' && method === 'POST') {
+      const body = await readJson(request);
+      const rows = (Array.isArray(body.rows) ? body.rows : []).slice(0, 12);
+      if (!rows.length) return json({ tracks: [], misses: [] });
+
+      if ((await limits.hit(env, `im:${userId}`, SITE_IMPORT_MAX, SITE_IMPORT_WINDOW_SEC)).over) {
+        return json({ error: 'Too many lookups in a row — wait a minute, then continue.' }, 429);
+      }
+
+      const found = new Array(rows.length).fill(null);
+      let next = 0;
+      const worker = async () => {
+        while (next < rows.length) {
+          const i = next++;
+          const title = String(rows[i]?.t || '').trim();
+          if (!title) continue;
+          try {
+            found[i] = await findSongVersion(title, String(rows[i]?.a || ''), Number(rows[i]?.d) || 0);
+          } catch {
+            found[i] = null;
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(5, rows.length) }, worker));
+
+      const seen = new Set();
+      const tracks = [];
+      const misses = [];
+      found.forEach((t, i) => {
+        if (!t) {
+          misses.push({ t: String(rows[i]?.t || ''), a: String(rows[i]?.a || '') });
+          return;
+        }
+        if (seen.has(t.videoId)) return;
+        seen.add(t.videoId);
+        tracks.push(t);
+      });
+
+      return json({ tracks, misses });
     }
 
     // A song's own id is usually an art track — the cover encoded as a still.

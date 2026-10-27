@@ -49,6 +49,10 @@ function freshState() {
     artistGate: true,
     gateSkipped: false,
 
+    // The playlist the last command created, so the client can open it. Not
+    // persisted — it means "just now", not "last time".
+    lastPlaylistId: '',
+
     error: '',
   };
 }
@@ -230,6 +234,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       lyricSources: S.lyricSources,
       lyricSourceMeta: SOURCES,
       gain: 1,
+      lastPlaylistId: S.lastPlaylistId || '',
       error: S.error,
     };
   }
@@ -529,7 +534,31 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     const p = { id: core.newPlaylistId(), name, createdAt: Math.floor(Date.now() / 1000), tracks: [] };
     S.playlists.push(p);
     S.status = 'Playlist created';
+    S.lastPlaylistId = p.id;
     return p.id;
+  }
+
+  // A whole playlist arriving at once, from a file. Rows that failed to match
+  // are dropped by the caller, so this only has to be careful about duplicates
+  // and the same 1000-track ceiling playlistAdd enforces.
+  function playlistImport(rawName, tracks) {
+    S.lastPlaylistId = '';
+    const list = (Array.isArray(tracks) ? tracks : []).filter(validTrack).slice(0, 1000);
+    if (!list.length) return '';
+
+    const id = playlistCreate(rawName || 'Imported playlist');
+    const p = findPlaylist(id);
+    if (!p) return '';
+
+    const seen = new Set();
+    for (const t of list) {
+      if (seen.has(t.videoId)) continue;
+      seen.add(t.videoId);
+      p.tracks.push({ ...t });
+    }
+
+    S.status = `Imported ${p.tracks.length} track${p.tracks.length === 1 ? '' : 's'}`;
+    return id;
   }
 
   function playlistDelete(id) {
@@ -798,6 +827,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
         break;
 
       case 'playlistCreate': playlistCreate(String(msg.name || '')); break;
+      case 'playlistImport': playlistImport(String(msg.name || ''), msg.tracks); break;
       case 'playlistDelete': playlistDelete(String(msg.id || '')); break;
       case 'playlistRename': playlistRename(String(msg.id || ''), String(msg.name || '')); break;
       case 'playlistAdd': {

@@ -413,6 +413,7 @@ the last playlist entry seeds radio so the fall-through lands on music.
 | `GET` | `/api/video/:videoId` | ✓ | ranged video relay for the same track |
 | `GET` | `/api/videofind?title=&artist=` | ✓ | the music video for a song, not its art track |
 | `GET` | `/api/songfind?title=&artist=` | ✓ | the song behind a music video |
+| `POST` | `/api/import/match` | ✓ | `{rows:[{t,a,d}]}` → matched tracks, ten rows a call |
 | `GET` | `/api/playlist/:id` | ✓ | playlist with tracks |
 | `GET` | `/api/artist/:id` | ✓ | artist profile: top songs and releases |
 | `GET` | `/api/album/:id` | ✓ | an album's tracks |
@@ -426,7 +427,7 @@ Commands: `back`, `search`, `play`, `playList`, `next`, `prev`, `ended`, `toggle
 `transport`, `volume`, `shuffle`, `repeat`, `queueAppend`, `queueNext`,
 `queuePlayAt`, `queueRemove`, `queueMove`, `queueClear`, `playlistCreate`,
 `playlistDelete`, `playlistRename`, `playlistAdd`, `playlistRemove`,
-`playlistMove`, `playlistPlay`, `toggleArtist`, `clearArtists`, `buildMix`,
+`playlistMove`, `playlistPlay`, `playlistImport`, `toggleArtist`, `clearArtists`, `buildMix`,
 `changeArtists`, `skipGate`, `clearHistory`, `clearSearches`, `lyricsOffset`,
 `lyricsCycle`, `setLyricSources`, `setView`.
 
@@ -592,6 +593,8 @@ public/
   index.html        shell, SVG sprite, gate, auth screen, modals
   css/styles.css
   js/app.js         DOM, <audio>, command channel, polling, auth flow
+  js/playback.js    pure rules: replay after a track ends, resume points
+  js/spotify.js     pure: reads an Exportify CSV/JSON into rows
 portal/             the developer portal — its own static site
   index.html        sign in, generate/revoke keys
   docs.html         /docs — six-language quick start, reference, playground
@@ -614,6 +617,7 @@ test-devices.mjs    25 assertions: the library/session split and its migration
 test-playback.mjs   14 assertions: replay after a track ends, and resume points
 test-region.mjs     18 assertions: the visitor's country, one catalogue each
 test-lyrics.mjs     27 assertions: the source cycle, its cache key, chain timing
+test-import.mjs     36 assertions: Exportify CSV, quoting, durations, the import command
 test-access.mjs     stream rights per account, and the registration modes
 ```
 
@@ -704,6 +708,41 @@ sheet instead.
 teaser, the Lyrics view and the synced highlight all stand down, and the Lyrics
 tab says so rather than showing an empty page. Switching back to Audio restores
 them.
+
+## Playlist loader
+
+A playlist that lives on Spotify can be brought over in one step, without an
+account link or an OAuth dance. [Exportify](https://exportify.net)
+(`pavelkomarov/exportify`, GPL-3.0) exports any playlist to CSV from the browser
+— its file is the input. No code is taken from that project; only the shape of
+its export is read.
+
+The Playlists tab has a drop zone. A file is parsed **in the browser**
+(`public/js/spotify.js`, pure, no DOM) and only the rows go to the server, ten at
+a time:
+
+```
+POST /api/import/match   { rows: [{ t, a, d }] }  ->  { tracks, misses }
+```
+
+Each row is a title, an artist and a length. The server searches YouTube Music
+for it, scores the candidates, and returns a track the player can actually
+stream. Ten rows per request keeps every invocation short — one call for a
+300-track file would outlive the request — and lets the page show real progress.
+Matched rows become a playlist through `playlistImport`; rows that could not be
+matched are counted and reported, never silently dropped.
+
+Columns are found by header name, not position, because Exportify's column set
+has changed over the years: `Track Name`, `Artist Name(s)`, `Album Name` and
+`Duration (ms)` are all that is read, from either the current or the older
+header. Quoted fields, embedded commas, quotes and newlines, CRLF and a
+byte-order mark are handled. `Duration` is accepted as milliseconds, seconds or
+`m:ss`. A JSON export and a plain `Artist - Title` list also work.
+
+The duration is not decoration: it is the tie-break that picks the album version
+over a live take, a remix or a lyric upload when several results match the name.
+A 5-row file matches in about half a second; the ceiling is 500 rows per file
+and 400 lookup batches per ten minutes.
 
 ## Design
 

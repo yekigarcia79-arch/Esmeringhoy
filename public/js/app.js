@@ -1,4 +1,5 @@
 import { shouldAdopt, shouldReplay, resumePoint } from './playback.js';
+import { parsePlaylistExport } from './spotify.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -1218,6 +1219,125 @@ function skeletonRows(n) {
      <div class="sk" style="height:9px;width:28%;margin-top:7px"></div></div></div>`).join('');
 }
 
+// --- loading a playlist out of a file --------------------------------------
+
+let importBusy = false;
+let importAbort = false;
+
+function importProgress(done, total, label) {
+  const run = $('#plLoadRun');
+  if (!run) return;
+  run.hidden = false;
+
+  const pct = total ? Math.round((done / total) * 100) : 0;
+  const text = $('#plLoadText');
+  const num = $('#plLoadPct');
+  const bar = $('#plLoadBar');
+  if (text) text.textContent = label || `Matching ${done} of ${total}…`;
+  if (num) num.textContent = `${pct}%`;
+  if (bar) bar.style.width = `${pct}%`;
+}
+
+// A playlist file is matched ten rows at a time: every request stays short
+// enough to finish, and the page can show how far along it is.
+async function importPlaylistFile(file) {
+  if (!file || importBusy) return;
+
+  const text = await file.text().catch(() => '');
+  const { rows, skipped } = parsePlaylistExport(text);
+  if (!rows.length) {
+    toast('No tracks found in that file');
+    return;
+  }
+
+  importBusy = true;
+  importAbort = false;
+  importProgress(0, rows.length, `Matching 0 of ${rows.length}…`);
+
+  const tracks = [];
+  const misses = [];
+  const BATCH = 10;
+
+  try {
+    for (let i = 0; i < rows.length; i += BATCH) {
+      if (importAbort) break;
+
+      const chunk = rows.slice(i, i + BATCH).map((r) => ({ t: r.title, a: r.artist, d: r.dur }));
+      const res = await fetch('/api/import/match', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ rows: chunk }),
+      });
+
+      if (!res.ok) {
+        const why = await res.json().catch(() => ({}));
+        throw new Error(why.error || `Lookup failed (${res.status})`);
+      }
+
+      const data = await res.json();
+      tracks.push(...(data.tracks || []));
+      misses.push(...(data.misses || []));
+      importProgress(Math.min(rows.length, i + BATCH), rows.length);
+    }
+
+    if (importAbort) {
+      toast('Import cancelled');
+      return;
+    }
+    if (!tracks.length) {
+      toast('Nothing in that file could be matched');
+      return;
+    }
+
+    importProgress(rows.length, rows.length, 'Saving…');
+
+    // A CSV carries no playlist name of its own; Exportify saves the file under
+    // the playlist's name, so the file name is the best guess.
+    const name = file.name.replace(/\.[^.]+$/, '').trim().slice(0, 60) || 'From Spotify';
+    const snap = await send('playlistImport', { name, tracks });
+    const id = snap?.lastPlaylistId;
+
+    const lost = misses.length + skipped;
+    toast(`Loaded ${tracks.length} track${tracks.length === 1 ? '' : 's'}${lost ? ` · ${lost} not found` : ''}`);
+
+    if (id) {
+      const res = await fetch(`/api/playlist/${encodeURIComponent(id)}`);
+      plDetail = res.ok ? await res.json() : null;
+      lastViewSig = '';
+      renderView();
+    }
+  } catch (err) {
+    toast(err?.message || 'Import failed');
+  } finally {
+    importBusy = false;
+    const run = $('#plLoadRun');
+    if (run) run.hidden = true;
+    const bar = $('#plLoadBar');
+    if (bar) bar.style.width = '0%';
+    const input = $('#plFile');
+    if (input) input.value = '';
+  }
+}
+
+// The drop zone is rebuilt with the view, so the picker and the drag target are
+// handled at the document rather than bound per render.
+document.addEventListener('change', (e) => {
+  if (e.target?.id === 'plFile') importPlaylistFile(e.target.files?.[0]);
+});
+
+document.addEventListener('dragover', (e) => {
+  if (!e.target.closest?.('#plLoad')) return;
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+});
+
+document.addEventListener('drop', (e) => {
+  if (!e.target.closest?.('#plLoad')) return;
+  e.preventDefault();
+  const file = e.dataTransfer?.files?.[0];
+  if (file) importPlaylistFile(file);
+});
+
 function renderPlaylistsView() {
   if (plDetail) {
     viewList = plDetail.tracks || [];
@@ -1273,7 +1393,24 @@ function renderPlaylistsView() {
       <input id="plNewName" placeholder="Name it" maxlength="60" aria-label="New playlist name"
         style="flex:1;min-width:0;background:var(--surface-2);border:1px solid var(--line);border-radius:999px;padding:9px 16px;font-size:13px">
       <button class="btn primary" type="submit">Create</button>
-    </form>`;
+    </form>
+
+    <div class="sec" style="margin-top:34px"><div>
+      <h2>Load from Spotify</h2>
+      <p class="sub">Export any playlist with <a class="link" href="https://exportify.net" target="_blank" rel="noopener">Exportify</a>, then drop the CSV here. Each track is matched to something this player can stream.</p>
+    </div></div>
+    <div class="pl-load" id="plLoad">
+      <input type="file" id="plFile" accept=".csv,text/csv,.json,application/json,.txt" hidden>
+      <button type="button" class="pl-drop" data-act="plpick">
+        <span class="pl-drop-big">Choose a CSV</span>
+        <span class="pl-drop-sub">or drop the file on this box</span>
+      </button>
+      <div class="pl-load-run" id="plLoadRun" hidden>
+        <div class="pl-load-line"><span id="plLoadText">Matching…</span><span id="plLoadPct">0%</span></div>
+        <div class="pl-load-bar"><i id="plLoadBar"></i></div>
+        <button type="button" class="link" data-act="plcancel">Cancel</button>
+      </div>
+    </div>`;
 
   if (!lists.length) {
     html += `<div class="empty" style="margin-top:34px"><div class="big">No playlists yet</div><div>Name one above, then add tracks with the playlist button on any song.</div></div>`;
@@ -2029,6 +2166,15 @@ $('#view').addEventListener('click', async (e) => {
       renderView();
       break;
     }
+    case 'plpick':
+      $('#plFile')?.click();
+      break;
+    case 'plcancel':
+      if (importBusy) {
+        importAbort = true;
+        toast('Stopping…');
+      }
+      break;
     case 'plback':
       plDetail = null;
       lastViewSig = '';
