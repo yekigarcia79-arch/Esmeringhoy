@@ -100,32 +100,55 @@ async function relay(request, videoId, env, kind) {
     return e.mime;
   };
   const range = request.headers.get('range');
-  let entry;
-  let upstream;
+  let entry = null;
+  let upstream = null;
 
-  try {
-    entry = await resolve(videoId, { env });
-    // A cached entry written before video was resolved has no videoUrl.
-    if (!urlOf(entry)) entry = await resolve(videoId, { force: true, env });
-    if (!urlOf(entry)) return new Response('no video stream', { status: 404 });
-    upstream = await upstreamFetch(urlOf(entry), range, request.method);
-  } catch (e) {
-    return new Response(`resolve failed: ${e.message}`, { status: 502 });
-  }
+  // googlevideo URLs are signed for the egress IP that asked for them, and the
+  // D1 cache is shared across isolates, so a cached URL can be refused by a
+  // different colo. One retry was not enough on a bad run: try three times,
+  // each with a freshly resolved URL, before calling the track dead.
+  const MAX_ATTEMPTS = 3;
+  let lastStatus = 0;
+  let lastError = '';
 
-  if (upstream.status === 403 || upstream.status === 410) {
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     try {
-      entry = await resolve(videoId, { force: true, env });
-      upstream = await upstreamFetch(urlOf(entry), range, request.method);
+      entry = await resolve(videoId, { force: attempt > 0, env });
     } catch (e) {
-      return new Response(`retry failed: ${e.message}`, { status: 502 });
+      lastError = e.message;
+      continue;
     }
+
+    // A cached entry written before video was resolved has no videoUrl.
+    if (!urlOf(entry)) {
+      try {
+        entry = await resolve(videoId, { force: true, env });
+      } catch (e) {
+        lastError = e.message;
+        continue;
+      }
+    }
+
+    const url = urlOf(entry);
+    if (!url) return new Response('no stream for that track', { status: 404 });
+
+    try {
+      upstream = await upstreamFetch(url, range, request.method);
+    } catch (e) {
+      lastError = e.message;
+      continue;
+    }
+
+    if (upstream.ok || upstream.status === 206) break;
+    if (upstream.status === 416) return new Response('range', { status: 416 });
+
+    lastStatus = upstream.status;
+    upstream = null;
   }
 
-  if (!upstream.ok && upstream.status !== 206) {
-    return new Response(`upstream ${upstream.status}`, {
-      status: upstream.status === 416 ? 416 : 502,
-    });
+  if (!upstream) {
+    const why = lastStatus ? `upstream ${lastStatus}` : `resolve failed: ${lastError || 'unknown'}`;
+    return new Response(why, { status: 502 });
   }
 
   const headers = new Headers({
