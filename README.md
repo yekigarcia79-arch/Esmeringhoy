@@ -649,6 +649,13 @@ not). Playback then switches to that id, so picture and sound share one
 timeline. Tracks opened from an artist's video shelf already are videos and
 skip the lookup.
 
+**Audio puts the song back.** Switching to a video replaces the track, so
+turning Video off would otherwise leave the video's mix playing with only the
+picture hidden. The pair is remembered in the tab (`esmVideoPair`), so Audio
+switches playback back to the song it came from — and a reload mid-video still
+knows what to return to. A video opened directly from an artist page has no
+song to return to, so it keeps its own audio.
+
 No YouTube client returns a muxed stream any more — audio and video are
 separate adaptive formats, and every other client is unplayable for this
 catalogue — so the `<video>` is **muted and slaved to the audio element**, which

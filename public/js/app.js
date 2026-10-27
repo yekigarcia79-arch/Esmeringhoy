@@ -413,6 +413,25 @@ async function findVideo(t) {
   }
 }
 
+// Which song a music video was swapped in for, so Audio can put it back. Kept
+// in the tab so a reload mid-video still knows what to return to.
+const PAIR_KEY = 'esmVideoPair';
+
+function rememberPair(videoId, track) {
+  try {
+    sessionStorage.setItem(PAIR_KEY, JSON.stringify({ video: videoId, track }));
+  } catch {}
+}
+
+function pairedAudio(videoId) {
+  try {
+    const p = JSON.parse(sessionStorage.getItem(PAIR_KEY) || 'null');
+    return p && p.video === videoId && p.track ? p.track : null;
+  } catch {
+    return null;
+  }
+}
+
 async function setVideoMode(on) {
   if (on && IS_MOBILE) {
     openAppSheet();
@@ -421,6 +440,13 @@ async function setVideoMode(on) {
 
   if (!on) {
     videoMode = false;
+
+    // Back to the song, not just back to the artwork: the video's audio is a
+    // different edit, so leaving it playing is not "audio mode".
+    const cur = S?.current;
+    const back = cur && cur.video ? pairedAudio(cur.videoId) : null;
+    if (back && back.videoId !== cur.videoId) await send('play', { track: back });
+
     lastViewSig = '';
     renderView();
     renderPlayer();
@@ -442,7 +468,10 @@ async function setVideoMode(on) {
         toast('No music video for this track');
         return;
       }
-      if (mv.videoId !== cur.videoId) await send('play', { track: mv });
+      if (mv.videoId !== cur.videoId) {
+        rememberPair(mv.videoId, cur);
+        await send('play', { track: mv });
+      }
     } finally {
       videoBusy = false;
     }
