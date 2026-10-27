@@ -214,6 +214,37 @@ use it and should not see it. The Function relays byte ranges.
 
 ---
 
+## URLs
+
+One document, but every view has its own address, so a link can be shared and
+the back button works.
+
+| Path | Shows |
+|---|---|
+| `/login`, `/register`, `/code` | the sign-in screen, on that tab |
+| `/home` | the feed |
+| `/mix` | artist mix |
+| `/playlists` | playlists |
+| `/queue` | the queue |
+| `/lyrics` | lyrics for the current track |
+| `/now` | now playing |
+| `/search?q=` | search results |
+
+`public/_redirects` rewrites each of those to `index.html` with a 200, so the
+address bar keeps the path. They are listed one by one rather than as
+`/*  /index.html  200`: a catch-all would sit in front of `/api/*` if the
+Function ever failed to match, and every auth call would come back as HTML.
+Adding a view means adding a line there.
+
+The player still owns the view — a click changes both the URL and the server
+state, and a command that moves the view (skipping the artist gate, starting a
+playlist) rewrites the URL from the snapshot. On a cold load it is the other
+way round: the path wins, and `/queue` sets the view before the first poll
+lands. Signing in from `/login` replaces the history entry with the view, so
+back does not return to the form.
+
+---
+
 ## Mechanics ported
 
 | Mechanic | Behaviour |

@@ -14,6 +14,75 @@ let regMode = 'open';
 let CAT = { country: [], global: [], trending: [], countryName: 'Worldwide', ready: false };
 let activeTab = 'country';
 
+const VIEW_PATH = {
+  home: '/home',
+  mix: '/mix',
+  playlists: '/playlists',
+  queue: '/queue',
+  lyrics: '/lyrics',
+  now: '/now',
+  search: '/search',
+};
+const AUTH_PATH = { login: '/login', register: '/register', code: '/code' };
+
+const PATH_VIEW = Object.fromEntries(Object.entries(VIEW_PATH).map(([v, p]) => [p, v]));
+const PATH_AUTH = Object.fromEntries(Object.entries(AUTH_PATH).map(([m, p]) => [p, m]));
+
+let authOpen = false;
+let routingReady = false;
+
+const trimPath = (p) => '/' + String(p || '').split('/').filter(Boolean).join('/');
+
+const viewForPath = (pathname) => PATH_VIEW[trimPath(pathname)] || null;
+const authModeForPath = (pathname) => PATH_AUTH[trimPath(pathname)] || null;
+
+function pathForView(view) {
+  const p = VIEW_PATH[view] || VIEW_PATH.home;
+  return view === 'search' && location.search ? p + location.search : p;
+}
+
+function setPath(path, { replace = false } = {}) {
+  if (location.pathname + location.search === path) return;
+  if (replace) history.replaceState({ path }, '', path);
+  else history.pushState({ path }, '', path);
+}
+
+// The server owns the view, so a click both moves the URL and asks for it.
+function go(view) {
+  if (!me) {
+    showAuth('login');
+    return;
+  }
+  setPath(pathForView(view));
+  if (!S || S.view !== view) send('setView', { view });
+}
+
+window.addEventListener('popstate', () => {
+  if (!routingReady) return;
+
+  const mode = authModeForPath(location.pathname);
+  if (mode) {
+    if (me) {
+      setPath(pathForView(S?.view || 'home'), { replace: true });
+      return;
+    }
+    showAuth(mode);
+    return;
+  }
+
+  const view = viewForPath(location.pathname);
+  if (!view) {
+    setPath(me ? pathForView(S?.view || 'home') : '/login', { replace: true });
+    return;
+  }
+  if (!me) {
+    showAuth('login');
+    return;
+  }
+  if (!S || S.view !== view) send('setView', { view });
+});
+
+
 const esc = (s) =>
   String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -223,6 +292,13 @@ function apply(snap) {
   renderGate();
   renderView();
   renderPlayer();
+
+  // A command can change the view server-side (skip the gate, start a
+  // playlist), so the URL follows the snapshot rather than the other way round.
+  if (routingReady && !authOpen) {
+    const p = pathForView(S.view);
+    if (location.pathname + location.search !== p) setPath(p, { replace: true });
+  }
 }
 
 function renderChrome() {
@@ -1011,7 +1087,7 @@ document.querySelectorAll('[data-nav]').forEach((b) => {
   b.addEventListener('click', (e) => {
     e.preventDefault();
     if (b.dataset.nav === 'playlists' && S?.view !== 'playlists') plDetail = null;
-    send('setView', { view: b.dataset.nav });
+    go(b.dataset.nav);
   });
 });
 
@@ -1021,6 +1097,7 @@ let searchPending = false;
 async function runSearch(q) {
   const seq = ++searchSeq;
   searchPending = true;
+  if (routingReady && !authOpen) setPath('/search?q=' + encodeURIComponent(q));
 
   if (S) {
     S.view = 'search';
@@ -1167,7 +1244,7 @@ $('#btnShuffle').addEventListener('click', () => send('shuffle'));
 $('#btnRepeat').addEventListener('click', () => send('repeat'));
 
 $('#npArt').addEventListener('click', () => {
-  if (S?.hasCurrent) send('setView', { view: 'now' });
+  if (S?.hasCurrent) go('now');
 });
 $('#npAdd').addEventListener('click', () => openPlaylistModal(S?.current));
 
@@ -1212,7 +1289,7 @@ $('#view').addEventListener('click', (e) => {
   }
 });
 
-$('#openMix').addEventListener('click', () => send('setView', { view: 'mix' }));
+$('#openMix').addEventListener('click', () => go('mix'));
 $('#changeArtists').addEventListener('click', () => send('changeArtists'));
 
 document.querySelectorAll('.gate-tabs .tab').forEach((t) => {
@@ -1285,7 +1362,7 @@ $('#view').addEventListener('click', async (e) => {
       openPlaylistModal(S?.current);
       break;
     case 'view':
-      send('setView', { view: node.dataset.v });
+      go(node.dataset.v);
       break;
     case 'togglePlay':
       send('togglePlay');
@@ -1493,6 +1570,7 @@ function setAuthMode(mode) {
     stopResendCountdown();
   }
   authMode = mode;
+  if (authOpen) setPath(AUTH_PATH[mode] || '/login', { replace: true });
   document.querySelectorAll('[data-auth]').forEach((t) => {
     const on = t.dataset.auth === mode;
     t.classList.toggle('on', on);
@@ -1512,6 +1590,7 @@ function setUser(user) {
 
 function showAuth(mode = 'login') {
   disconnectStream();
+  authOpen = true;
   setAuthMode(mode);
   $('#authPass').type = 'password';
   $('#peekPass').setAttribute('aria-pressed', 'false');
@@ -1531,6 +1610,7 @@ function signOutLocally(mode = 'login') {
 }
 
 function hideAuth() {
+  authOpen = false;
   const el = $('#auth');
   if (el.hidden) return;
   el.classList.add('leaving');
@@ -2058,7 +2138,7 @@ async function boot() {
     const meRes = await fetch('/api/auth/me');
     if (meRes.status === 401) {
       setUser(null);
-      showAuth('login');
+      showAuth(authModeForPath(location.pathname) || 'login');
       return;
     }
     const info = await meRes.json();
@@ -2066,10 +2146,26 @@ async function boot() {
 
     const res = await fetch('/api/state');
     if (res.status === 401) {
-      showAuth('login');
+      showAuth(authModeForPath(location.pathname) || 'login');
       return;
     }
     apply(await res.json());
+    routingReady = true;
+
+    // A deep link outranks whatever view was left in the player document.
+    const wanted = viewForPath(location.pathname);
+    const q = new URLSearchParams(location.search).get('q');
+
+    if (authModeForPath(location.pathname)) {
+      setPath(pathForView(S.view), { replace: true });
+    } else if (wanted === 'search' && q) {
+      await runSearch(q);
+    } else if (wanted && wanted !== S.view) {
+      await send('setView', { view: wanted });
+    } else {
+      setPath(pathForView(S.view), { replace: true });
+    }
+
     connectStream();
     loadCatalog();
     restoreAudio();

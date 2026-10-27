@@ -1,0 +1,18 @@
+# Client-side routes. Pages serves index.html for each of these with a 200, so
+# the URL stays put and the app boots into the right view.
+#
+# Listed one by one rather than `/*  /index.html  200` on purpose: a catch-all
+# would sit in front of /api/* if the Function ever failed to match, and every
+# auth call would come back as HTML. Add new views here.
+
+/home       /index.html   200
+/mix        /index.html   200
+/playlists  /index.html   200
+/queue      /index.html   200
+/lyrics     /index.html   200
+/now        /index.html   200
+/search     /index.html   200
+
+/login      /index.html   200
+/register   /index.html   200
+/code       /index.html   200
