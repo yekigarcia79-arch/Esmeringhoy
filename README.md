@@ -230,11 +230,13 @@ the back button works.
 | `/now` | now playing |
 | `/search?q=` | search results |
 
-`public/_redirects` rewrites each of those to `index.html` with a 200, so the
-address bar keeps the path. They are listed one by one rather than as
-`/*  /index.html  200`: a catch-all would sit in front of `/api/*` if the
-Function ever failed to match, and every auth call would come back as HTML.
-Adding a view means adding a line there.
+`public/_redirects` rewrites each of those to the root document with a 200, so
+the address bar keeps the path. The target is `/`, not `/index.html`: Pages
+308-redirects any request for `/index.html` to `/`, which would throw the path
+away before the app saw it. They are listed one by one rather than as
+`/*  /  200`: a catch-all would sit in front of `/api/*` if the Function ever
+failed to match, and every auth call would come back as HTML. Adding a view
+means adding a line there.
 
 The player still owns the view — a click changes both the URL and the server
 state, and a command that moves the view (skipping the artist gate, starting a
