@@ -21,7 +21,7 @@ async function req(url, opts = {}) {
   const res = await fetch(url, {
     ...opts,
     headers: { 'user-agent': UA, ...(opts.headers || {}) },
-    signal: AbortSignal.timeout(opts.timeout || 8000),
+    signal: AbortSignal.timeout(opts.timeout || 4000),
   });
   return { status: res.status, text: await res.text() };
 }
@@ -96,28 +96,30 @@ async function lrclib(t) {
     return { kind: 0 };
   };
 
-  const exact = await json(`https://lrclib.net/api/get?artist_name=${artist}&track_name=${title}${dur}`);
-  let plain = '';
-  if (exact) {
-    const r = parse(exact);
-    if (r.kind === 3 || r.kind === 2) return r;
-    if (r.kind === 1) plain = r.plain;
-  }
+  const [exact, bare, list] = await Promise.all([
+    json(`https://lrclib.net/api/get?artist_name=${artist}&track_name=${title}${dur}`),
+    json(`https://lrclib.net/api/get?artist_name=${artist}&track_name=${title}`),
+    json(`https://lrclib.net/api/search?track_name=${title}&artist_name=${artist}`),
+  ]);
 
-  const bare = await json(`https://lrclib.net/api/get?artist_name=${artist}&track_name=${title}`);
-  if (bare) {
-    const r = parse(bare);
+  let plain = '';
+  const take = (d) => {
+    const r = parse(d);
     if (r.kind === 3 || r.kind === 2) return r;
     if (r.kind === 1 && !plain) plain = r.plain;
+    return null;
+  };
+
+  for (const d of [exact, bare]) {
+    const hit = take(d);
+    if (hit) return hit;
   }
 
-  const list = await json(`https://lrclib.net/api/search?track_name=${title}&artist_name=${artist}`);
   if (Array.isArray(list) && list.length) {
     const idx = bestDurationIdx(t.durationSec, list.map((x) => Number(x?.duration ?? -1)));
     if (idx >= 0) {
-      const r = parse(list[idx]);
-      if (r.kind === 3 || r.kind === 2) return r;
-      if (r.kind === 1 && !plain) plain = r.plain;
+      const hit = take(list[idx]);
+      if (hit) return hit;
     }
   }
   return plain ? { kind: 1, plain } : { kind: 0 };
@@ -298,21 +300,50 @@ export async function getLyrics(env, track, order) {
   }
 }
 
+const CHAIN_DEADLINE_MS = 15000;
+
+function settle(promise, ms) {
+  return new Promise((resolve) => {
+    let done = false;
+    const timer = setTimeout(() => {
+      if (done) return;
+      done = true;
+      resolve(null);
+    }, ms);
+    const finish = (v) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(v);
+    };
+    promise.then(finish, () => finish(null));
+  });
+}
+
 async function runChain(env, track, key, order) {
   let plain = '';
   let plainSource = '';
   const skipped = new Set(track.skipSources || []);
 
-  for (const id of order) {
-    const fn = PROVIDERS[id];
-    if (!fn) continue;
-    if (skipped.has(id)) continue;
-    let r;
-    try {
-      r = await fn(track);
-    } catch {
-      continue;
-    }
+  // Ask every provider at once, then read the answers in preference order. The
+  // winner is still the best-ranked one that replied — but the wait is the
+  // slowest single provider instead of the sum of all six. Sequentially this
+  // could take 104 s, which outlives the invocation and caches nothing.
+  const active = order.filter((id) => PROVIDERS[id] && !skipped.has(id));
+  const jobs = new Map(active.map((id) => [
+    id,
+    Promise.resolve()
+      .then(() => PROVIDERS[id](track))
+      .catch(() => null),
+  ]));
+
+  const deadline = Date.now() + CHAIN_DEADLINE_MS;
+
+  for (const id of active) {
+    const left = deadline - Date.now();
+    if (left <= 0) break;
+
+    const r = await settle(jobs.get(id), left);
     if (!r) continue;
 
     if (r.kind === 3) {

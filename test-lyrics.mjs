@@ -1,5 +1,5 @@
 import { createPlayer } from './functions/_lib/player.js';
-import { DEFAULT_ORDER, peekLyrics, forgetLyrics } from './functions/_lib/lyrics.js';
+import { DEFAULT_ORDER, getLyrics, peekLyrics, forgetLyrics } from './functions/_lib/lyrics.js';
 
 let pass = 0;
 let fail = 0;
@@ -143,8 +143,73 @@ async function cache() {
   check('no track is a no-op, not a throw', true);
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function stubFetch(plan) {
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    const hit = plan.find((p) => u.includes(p.match));
+    if (hit?.delay) await sleep(hit.delay);
+    return { status: 200, text: async () => JSON.stringify(hit?.body ?? {}) };
+  };
+}
+
+async function chain() {
+  console.log('\n[3] the chain is not serial');
+
+  const realFetch = globalThis.fetch;
+  const t = { videoId: 'chain-a', title: 'Song', artist: 'Artist', durationSec: 200 };
+
+  const dead = [
+    { match: 'lyricsplus', delay: 800, body: { lyrics: [] } },
+    { match: 'lrclib', delay: 800, body: {} },
+    { match: 'boidu', delay: 800, body: {} },
+    { match: 'music.163.com', delay: 800, body: { result: { songs: [] } } },
+    { match: 'c.y.qq.com', delay: 800, body: { data: { song: { list: [] } } } },
+    { match: 'kugou', delay: 800, body: { data: { info: [] } } },
+  ];
+
+  const { env } = fakeDb();
+  stubFetch(dead);
+
+  let started = performance.now();
+  const miss = await getLyrics(env, t, DEFAULT_ORDER);
+  const elapsed = performance.now() - started;
+
+  check('six dead providers are asked at once, not one after another',
+    elapsed < 2500, `${Math.round(elapsed)} ms (serial would be ~8000)`);
+  check('and the miss is what comes back', miss.notFound === true);
+
+  started = performance.now();
+  await getLyrics(env, t, DEFAULT_ORDER);
+  check('the miss is cached, so the next poll is instant',
+    performance.now() - started < 100, `${Math.round(performance.now() - started)} ms`);
+
+  const fast = [
+    { match: 'lyricsplus', delay: 700, body: { lyrics: [{ text: 'from plus', time: 0 }], metadata: {} } },
+    { match: 'lrclib', delay: 50, body: { syncedLyrics: '[00:01.00]from lrclib' } },
+    { match: 'boidu', delay: 0, body: {} },
+    { match: 'music.163.com', delay: 0, body: { result: { songs: [] } } },
+    { match: 'c.y.qq.com', delay: 0, body: { data: { song: { list: [] } } } },
+    { match: 'kugou', delay: 0, body: { data: { info: [] } } },
+  ];
+
+  stubFetch(fast);
+  started = performance.now();
+  const got = await getLyrics(env, { ...t, videoId: 'chain-b' }, DEFAULT_ORDER);
+  const rank = performance.now() - started;
+
+  check('the faster provider does not jump the queue',
+    got.source === 'lyricsplus', got.source || 'nothing');
+  check('because the preferred one is waited for, not the first to arrive',
+    rank >= 600, `${Math.round(rank)} ms`);
+
+  globalThis.fetch = realFetch;
+}
+
 await cycling();
 await cache();
+await chain();
 
 Date.now = realNow;
 console.log(`\n${pass} passed, ${fail} failed`);

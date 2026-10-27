@@ -219,7 +219,7 @@ use it and should not see it. The Function relays byte ranges.
 | **Two shuffles** | queue: random index, erase. Playlist: Fisher-Yates pass excluding current |
 | **Repeat** | off / all / one; repeat-one keeps playlist mode |
 | **Taste profile** | +0.05 for ≥70% played, −0.10 under 25%, ±1 clamp, per account |
-| **Lyrics chain** | 6 providers, first **synced** wins, plain as fallback, ±5 s duration match, LRC coverage check, 24 h miss TTL, per-track offset and per-track skip list |
+| **Lyrics chain** | 6 providers asked **in parallel** and read in preference order, first **synced** wins, plain as fallback, ±5 s duration match, LRC coverage check, 4 s per request, 24 h miss TTL, per-track offset and skip list |
 | **Region** | Cloudflare trace → country.is → ipwho.is → ip-api → locale, 24 h cache. Label only. |
 | **Artist discovery** | 40 from `FEmusic_charts` + 50 global from kworb + iTunes artwork per tile |
 
@@ -518,7 +518,7 @@ test-captcha.mjs    14 assertions: gate challenge, tolerance, single use
 test-e2e.mjs        48 assertions: the mechanics
 test-api.mjs        keys, bearer auth, /api/v1, CORS, signed stream URLs
 test-rules.mjs      46 assertions: counters, budget, stream rights, registration
-test-lyrics.mjs     22 assertions: the source cycle, and the cache key it needs
+test-lyrics.mjs     27 assertions: the source cycle, its cache key, chain timing
 test-access.mjs     stream rights per account, and the registration modes
 ```
 
@@ -602,7 +602,9 @@ accumulate, an unknown id is ignored, skipping the last one starts over, a new
 track starts clean) and the thing that would quietly break it: the skip set is
 part of the lyrics cache key, so a skipped source cannot be served from the
 entry cached before it was skipped — while an un-skipped read still hits the old
-key, so existing cached lyrics survive the change.
+key, so existing cached lyrics survive the change. It also stubs `fetch` to
+time the chain: six dead providers that each take 800 ms must finish in under
+2.5 s, and a fast provider must not jump the queue ahead of a preferred one.
 
 `test-access.mjs` — anonymous streaming is refused; an empty player grants
 nothing; a search result is *not* streamable until it is played; the current
@@ -623,6 +625,10 @@ EXPECT_REGISTRATION=invite INVITE_CODE=… node test-access.mjs
   command is one row write; a poll is two row reads. Comfortable for personal use.
 - Lyrics, catalogue and artwork are cached in the `cache` table, not the Cache
   API — the Cache API is per-colo and is not shared between requests.
+- **A cold lyric is six requests at once**, 4 s each, and the chain gives up at
+  15 s and caches the miss. Run one provider after another and the worst case
+  is 104 s — longer than the invocation, so nothing is ever cached and the next
+  poll starts the whole thing over. That was the "lyrics take forever" bug.
 - `FEmusic_charts` currently returns artists only, so the home feed comes from
   `FEmusic_home`; those rows carry a play count where a duration would be, so
   durations appear once a track has been played.
