@@ -565,14 +565,17 @@ async function setVideoMode(on) {
     toast('Finding the video…');
     try {
       const mv = await findVideo(cur);
-      if (!mv) {
+
+      // Nothing ranked above the song itself: its "video" is the cover as a
+      // still. Switching would put a frozen picture in the frame, which is the
+      // thing this button exists to avoid, so say why and stay put.
+      if (!mv || mv.videoId === cur.videoId) {
         toast('No music video for this track');
         return;
       }
-      if (mv.videoId !== cur.videoId) {
-        rememberPair(mv.videoId, cur);
-        await send('play', { track: mv });
-      }
+
+      rememberPair(mv.videoId, cur);
+      await send('play', { track: mv });
     } finally {
       videoBusy = false;
     }
