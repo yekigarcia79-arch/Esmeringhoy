@@ -17,6 +17,7 @@ function freshState() {
     volume: 0.7,
 
     results: [],
+    artistHit: null,
     queue: [],
     history: [],
     current: null,
@@ -103,6 +104,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     if (typeof blob.view === 'string') S.view = blob.view;
     if (typeof blob.status === 'string') S.status = blob.status;
     if (Array.isArray(blob.results)) S.results = blob.results.filter(validTrack);
+    if (blob.artistHit && typeof blob.artistHit.browseId === 'string') S.artistHit = blob.artistHit;
     if (Array.isArray(blob.mix)) S.mix = blob.mix.filter(validTrack);
     if (Array.isArray(blob.mixArtists)) S.mixArtists = blob.mixArtists.filter((x) => typeof x === 'string');
     if (Array.isArray(blob.homePicks)) S.homePicks = blob.homePicks.filter(validTrack);
@@ -148,6 +150,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       view: S.view,
       status: S.status,
       results: S.results.slice(0, 100),
+      artistHit: S.artistHit,
       mix: S.mix.slice(0, 200),
       mixArtists: S.mixArtists,
       mixLoading: S.mixLoading,
@@ -196,6 +199,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       hasCurrent: S.hasCurrent,
       current: S.current,
       results: S.view === 'search' ? S.results : [],
+      artistHit: S.view === 'search' ? S.artistHit : null,
       queue: S.view === 'queue' ? S.queue : [],
       queueCount: S.queue.length,
       nextId: !S.playlistCtx.active && !S.shuffle && S.queue.length ? S.queue[0].videoId : null,
@@ -684,7 +688,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
         S.view = 'home';
         break;
       case 'setView':
-        if (['home', 'mix', 'playlists', 'queue', 'lyrics', 'now', 'search'].includes(msg.view)) {
+        if (['home', 'mix', 'playlists', 'queue', 'lyrics', 'now', 'search', 'artist'].includes(msg.view)) {
           S.view = msg.view;
         }
         break;
@@ -697,9 +701,16 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
         S.searchBusy = true;
         S.status = 'Searching…';
         S.view = 'search';
+        S.artistHit = null;
         try {
-          const found = await it.search(q);
+          // Both halves at once: a name search should offer the artist as well
+          // as their tracks, without paying for two round trips in a row.
+          const [found, artists] = await Promise.all([
+            it.search(q),
+            it.searchArtists(q).catch(() => []),
+          ]);
           S.results = found;
+          S.artistHit = artists[0] || null;
           S.status = found.length ? `${found.length} results` : `No results for “${q}”`;
         } catch (e) {
           S.status = 'Search failed';
@@ -711,6 +722,17 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       }
 
       case 'play': playFromUI(msg.track); break;
+      // An album or a whole profile: queue the rest and start the first. No
+      // radio here — the queue is already the thing you asked for.
+      case 'playList': {
+        const tracks = Array.isArray(msg.tracks) ? msg.tracks.filter(validTrack) : [];
+        if (!tracks.length) break;
+        const [first, ...rest] = tracks;
+        S.queue = rest;
+        play(first);
+        S.status = `Playing ${tracks.length} track${tracks.length === 1 ? '' : 's'}`;
+        break;
+      }
       case 'queuePlayAt': queuePlayAt(Number(msg.index) || 0); break;
       case 'queueAppend': queueAppend(msg.track); break;
       case 'queueNext': queuePlayNext(msg.track); break;

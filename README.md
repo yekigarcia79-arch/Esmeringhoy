@@ -244,6 +244,7 @@ the back button works.
 | `/lyrics` | lyrics for the current track |
 | `/now` | now playing |
 | `/search?q=` | search results |
+| `/artist/<id>` | an artist's profile — top songs and releases |
 
 `public/_redirects` rewrites each of those to the root document with a 200, so
 the address bar keeps the path. The target is `/`, not `/index.html`: Pages
@@ -277,6 +278,7 @@ back does not return to the form.
 | **Lyrics chain** | 6 providers asked **in parallel** and read in preference order, first **synced** wins, plain as fallback, ±5 s duration match, LRC coverage check, 4 s per request, 24 h miss TTL, per-track offset and skip list |
 | **Region** | `request.cf.country` — the visitor's country, resolved by Cloudflare at the edge. One catalogue per country, cached separately. |
 | **Artist discovery** | 40 from `FEmusic_charts` + 50 global from kworb + iTunes artwork per tile |
+| **Artist profile** | search runs the song filter *and* the artist filter at once, so a name resolves to a profile; one browse gives the header, the "Top songs" shelf and the album/single carousels |
 
 ---
 
@@ -409,13 +411,15 @@ the last playlist entry seeds radio so the fall-through lands on music.
 | `POST` | `/api/cmd` | ✓ | `{cmd, ...}` |
 | `GET` | `/api/stream/:videoId` | ✓ | ranged audio relay, only for tracks in your own player |
 | `GET` | `/api/playlist/:id` | ✓ | playlist with tracks |
+| `GET` | `/api/artist/:id` | ✓ | artist profile: top songs and releases |
+| `GET` | `/api/album/:id` | ✓ | an album's tracks |
 | `GET` | `/api/thumb?name=` | ✓ | 302 to artist artwork |
 | `GET` | `/api/health` | — | liveness |
 | `GET` | `/api/gate` | — | whether this IP must solve the challenge |
 | `GET` | `/api/captcha` | — | a fresh challenge (art + piece) |
 | `POST` | `/api/captcha/verify` | — | `{id, x, moves, ms}` → pass cookie |
 
-Commands: `back`, `search`, `play`, `next`, `prev`, `ended`, `togglePlay`,
+Commands: `back`, `search`, `play`, `playList`, `next`, `prev`, `ended`, `togglePlay`,
 `transport`, `volume`, `shuffle`, `repeat`, `queueAppend`, `queueNext`,
 `queuePlayAt`, `queueRemove`, `queueMove`, `queueClear`, `playlistCreate`,
 `playlistDelete`, `playlistRename`, `playlistAdd`, `playlistRemove`,

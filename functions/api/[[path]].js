@@ -7,7 +7,7 @@ import * as auth from '../_lib/auth.js';
 import { startOtp, verifyOtp, normEmail, validEmail } from '../_lib/otp.js';
 import { newChallenge, verifyChallenge } from '../_lib/captcha.js';
 import { createPlayer } from '../_lib/player.js';
-import { search as itSearch, setRegion } from '../_lib/innertube.js';
+import { search as itSearch, setRegion, artistPage, albumPage } from '../_lib/innertube.js';
 import { getCatalog, warmCatalog, resolveArtistThumb } from '../_lib/catalog.js';
 import { getLyrics, peekLyrics, forgetLyrics } from '../_lib/lyrics.js';
 import { proxyAudio } from '../_lib/stream.js';
@@ -674,6 +674,30 @@ export async function onRequest(ctx) {
       const { player } = await loadPlayer(ctx, env, userId, device);
       const p = player.fullPlaylist(path.slice('/playlist/'.length));
       return p ? json(p) : json({ error: 'not found' }, 404);
+    }
+
+    // Artist and album pages come straight from YouTube Music and are not part
+    // of the player document — nothing to persist, nothing to poll.
+    if (path.startsWith('/artist/') && method === 'GET') {
+      const id = path.slice('/artist/'.length).split('/')[0];
+      if (!/^[A-Za-z0-9_-]{5,40}$/.test(id)) return json({ error: 'bad id' }, 400);
+      try {
+        return json(await artistPage(id));
+      } catch (e) {
+        console.error('[artist]', id, e?.message || e);
+        return json({ error: 'Could not load that artist.' }, 502);
+      }
+    }
+
+    if (path.startsWith('/album/') && method === 'GET') {
+      const id = path.slice('/album/'.length).split('/')[0];
+      if (!/^[A-Za-z0-9_-]{5,40}$/.test(id)) return json({ error: 'bad id' }, 400);
+      try {
+        return json(await albumPage(id));
+      } catch (e) {
+        console.error('[album]', id, e?.message || e);
+        return json({ error: 'Could not load that album.' }, 502);
+      }
     }
 
     if (path === '/thumb' && method === 'GET') {

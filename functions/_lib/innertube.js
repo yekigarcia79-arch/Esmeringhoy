@@ -6,6 +6,7 @@ const WEB_REMIX = { name: 'WEB_REMIX', version: '1.20241120.01.00', id: 67 };
 const VISIONOS = { name: 'VISIONOS', version: '1.02.00', id: 101 };
 
 const SONG_FILTER = 'EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D';
+const ARTIST_FILTER = 'EgWKAQIgAWoKEAkQChAFEAMQBA%3D%3D';
 
 const ITAG_OPUS_FIRST = [251, 250, 249, 140, 139];
 const ITAG_AAC_FIRST = [140, 139, 251, 250, 249];
@@ -218,6 +219,96 @@ export async function chartArtists(gl) {
   const body = { context: context(WEB_REMIX, {}, gl), browseId: 'FEmusic_charts' };
   const data = await api('browse', body, WEB_REMIX);
   return extractArtists(data);
+}
+
+// Searching songs gives tracks only, so an artist name never resolves to the
+// artist. This asks the same endpoint with the artist filter instead.
+export async function searchArtists(query) {
+  const body = {
+    context: context(WEB_REMIX),
+    query: String(query || ''),
+    params: ARTIST_FILTER,
+  };
+  const data = await api('search', body, WEB_REMIX);
+
+  const out = [];
+  const seen = new Set();
+  for (const n of collect(data, 'musicResponsiveListItemRenderer')) {
+    const cols = Array.isArray(n.flexColumns) ? n.flexColumns : [];
+    const name = cols.length ? textOf(cols[0]) : '';
+    const browseId = collect(n, 'browseEndpoint').find((b) => b?.browseId)?.browseId || '';
+    if (!name || !browseId || seen.has(browseId)) continue;
+    seen.add(browseId);
+    const meta = splitBullets(textOf(cols[1]) || '').filter((p) => p && p !== 'Artist' && p !== '\u2022');
+    out.push({ name, browseId, thumb: largestThumb(n), note: meta.join(' \u00b7 ') });
+  }
+  return out;
+}
+
+// An artist page is one header plus a run of shelves: "Top songs" is a list of
+// tracks, and the rest are carousels of albums, singles, videos, playlists and
+// related artists. Only the first two are useful here.
+export async function artistPage(browseId) {
+  const data = await api('browse', { context: context(WEB_REMIX), browseId }, WEB_REMIX);
+
+  const head = collect(data, 'musicImmersiveHeaderRenderer')[0]
+    || collect(data, 'musicVisualHeaderRenderer')[0];
+
+  let tracks = [];
+  for (const shelf of collect(data, 'musicShelfRenderer')) {
+    if (/song/i.test(textOf(shelf.title))) {
+      tracks = extractTracks(shelf);
+      if (tracks.length) break;
+    }
+  }
+
+  const albums = [];
+  const seen = new Set();
+  for (const car of collect(data, 'musicCarouselShelfRenderer')) {
+    const h = collect(car, 'musicCarouselShelfBasicHeaderRenderer')[0];
+    const section = h ? textOf(h.title) : '';
+    if (!/album|single|\bEP\b/i.test(section)) continue;
+
+    for (const n of collect(car, 'musicTwoRowItemRenderer')) {
+      const id = collect(n, 'browseEndpoint').find((b) => b?.browseId)?.browseId || '';
+      const title = textOf(n.title);
+      if (!id || !title || seen.has(id)) continue;
+      seen.add(id);
+      albums.push({ id, title, year: textOf(n.subtitle), thumb: largestThumb(n), section });
+    }
+  }
+
+  return {
+    id: browseId,
+    name: head ? textOf(head.title) : '',
+    description: head ? textOf(head.description) : '',
+    thumb: head ? largestThumb(head) : '',
+    tracks,
+    albums,
+  };
+}
+
+export async function albumPage(browseId) {
+  const data = await api('browse', { context: context(WEB_REMIX), browseId }, WEB_REMIX);
+
+  const head = collect(data, 'musicResponsiveHeaderRenderer')[0]
+    || collect(data, 'musicDetailHeaderRenderer')[0];
+
+  let tracks = [];
+  for (const shelf of collect(data, 'musicShelfRenderer')) {
+    const found = extractTracks(shelf);
+    if (found.length) { tracks = found; break; }
+  }
+  if (!tracks.length) tracks = extractTracks(data);
+
+  return {
+    id: browseId,
+    title: head ? textOf(head.title) : '',
+    subtitle: head ? textOf(head.subtitle) : '',
+    meta: head ? textOf(head.secondSubtitle) : '',
+    thumb: head ? largestThumb(head) : '',
+    tracks,
+  };
 }
 
 export async function player(videoId, { preferOpus = true } = {}) {

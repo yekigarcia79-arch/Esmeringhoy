@@ -8,6 +8,7 @@ let pollTimer = null;
 let viewList = [];
 let viewCtx = {};
 let plDetail = null;
+let artistDetail = null;
 let lastRev = -1;
 let lastViewSig = '';
 
@@ -24,6 +25,7 @@ const VIEW_PATH = {
   lyrics: '/lyrics',
   now: '/now',
   search: '/search',
+  artist: '/artist',
 };
 const AUTH_PATH = { login: '/login', register: '/register', code: '/code' };
 
@@ -54,14 +56,25 @@ const IS_MOBILE = /Android|iPhone|iPad|iPod|Windows Phone/i.test(navigator.userA
 // the sheet says "coming soon" instead of offering a dead link.
 const ANDROID_APP_URL = '';
 
-const PLAY_CMDS = new Set(['play', 'queuePlayAt', 'playlistPlay', 'next', 'prev', 'ended', 'togglePlay']);
+const PLAY_CMDS = new Set(['play', 'playList', 'queuePlayAt', 'playlistPlay', 'next', 'prev', 'ended', 'togglePlay']);
 
 const trimPath = (p) => '/' + String(p || '').split('/').filter(Boolean).join('/');
 
-const viewForPath = (pathname) => PATH_VIEW[trimPath(pathname)] || null;
+const viewForPath = (pathname) => {
+  const p = trimPath(pathname);
+  if (p.startsWith('/artist/')) return 'artist';
+  return PATH_VIEW[p] || null;
+};
+
+const artistIdFromPath = (pathname) => {
+  const m = /^\/artist\/([A-Za-z0-9_-]{5,40})$/.exec(trimPath(pathname));
+  return m ? m[1] : '';
+};
+
 const authModeForPath = (pathname) => PATH_AUTH[trimPath(pathname)] || null;
 
 function pathForView(view) {
+  if (view === 'artist' && artistDetail?.id) return `/artist/${artistDetail.id}`;
   const p = VIEW_PATH[view] || VIEW_PATH.home;
   return view === 'search' && location.search ? p + location.search : p;
 }
@@ -490,7 +503,8 @@ function setFill(input, pct) {
 function viewSignature() {
   if (!S) return '';
   switch (S.view) {
-    case 'search': return `search:${S.results.length}:${S.status}`;
+    case 'search': return `search:${S.results.length}:${S.status}:${S.artistHit?.browseId || ''}`;
+    case 'artist': return `ar:${artistDetail?.id || ''}:${artistDetail?.loading ? 1 : 0}:${artistDetail?.tracks?.length ?? -1}`;
     case 'mix': return `mix:${S.mix?.length}:${S.mixLoading}:${S.selectedArtists.join(',')}`;
     case 'playlists': return `pl:${plDetail?.id || ''}:${plDetail?.tracks?.length ?? -1}:${S.playlists.length}`;
     case 'queue': return `q:${S.queueCount}:${S.current?.videoId || ''}:${S.transport}`;
@@ -513,6 +527,7 @@ function renderView() {
 
   switch (S.view) {
     case 'search': view.innerHTML = renderSearchView(); break;
+    case 'artist': view.innerHTML = renderArtistView(); break;
     case 'mix': view.innerHTML = renderMixView(); break;
     case 'playlists': view.innerHTML = renderPlaylistsView(); break;
     case 'queue': view.innerHTML = renderQueueView(); break;
@@ -665,18 +680,116 @@ function renderSearchView() {
   viewList = S.results || [];
   viewCtx = {};
 
+  const hit = S.artistHit;
+  const card = hit ? `
+    <button class="artist-hit" data-act="artist" data-id="${esc(hit.browseId)}">
+      <span class="artist-hit-art">${art(hit.thumb, hit.name)}</span>
+      <span class="artist-hit-main">
+        <span class="artist-hit-kicker">Artist</span>
+        <span class="artist-hit-name">${esc(hit.name)}</span>
+        ${hit.note ? `<span class="artist-hit-note">${esc(hit.note)}</span>` : ''}
+      </span>
+      <span class="artist-hit-go">Open</span>
+    </button>` : '';
+
   if (S.searching && !viewList.length) {
     return `<div class="sec"><div><h2>Results</h2><p class="sub">Searching…</p></div></div>
       <div class="rows">${skeletonRows(8)}</div>`;
   }
 
   if (!viewList.length) {
-    return `<div class="sec"><div><h2>Search</h2><p class="sub">Nothing here yet.</p></div></div>
+    return `${card}
+      <div class="sec"><div><h2>Search</h2><p class="sub">Nothing here yet.</p></div></div>
       <div class="empty"><div class="big">No results</div><div>Try a song title, an artist, or an album.</div></div>`;
   }
   return `
+    ${card}
     <div class="sec"><div><h2>Results</h2><p class="sub">${esc(S.searching ? 'Searching…' : S.status)}</p></div><span class="sec-meta">${viewList.length}</span></div>
     <div class="rows">${viewList.map((t, i) => trackRow(t, i)).join('')}</div>`;
+}
+
+function renderArtistView() {
+  const a = artistDetail;
+  viewList = a?.tracks || [];
+  viewCtx = {};
+
+  if (!a || a.loading) {
+    return `<div class="sec"><div><h2>Artist</h2><p class="sub">Loading…</p></div></div>
+      <div class="rows">${skeletonRows(6)}</div>`;
+  }
+
+  if (a.error) {
+    return `<button class="btn ghost" data-act="artistback" style="margin-bottom:20px">${icon('back')} Back</button>
+      <div class="empty"><div class="big">${esc(a.error)}</div><div>Try the search again.</div></div>`;
+  }
+
+  const albums = a.albums || [];
+  const tracks = a.tracks || [];
+
+  return `
+    <button class="btn ghost" data-act="artistback" style="margin-bottom:22px">${icon('back')} Back to search</button>
+    <header class="artist-hero">
+      <div class="artist-portrait">${art(a.thumb, a.name)}</div>
+      <div class="artist-info">
+        <p class="eyebrow">Artist</p>
+        <h1>${esc(a.name)}</h1>
+        ${a.description ? `<p class="artist-desc">${esc(a.description)}</p>` : ''}
+        <div class="chips">
+          ${tracks.length ? `<span class="chip solid">${tracks.length} top tracks</span>` : ''}
+          ${albums.length ? `<span class="chip">${albums.length} releases</span>` : ''}
+        </div>
+        ${tracks.length ? `<div class="pl-actions"><button class="btn primary" data-act="artistplay">Play top songs</button></div>` : ''}
+      </div>
+    </header>
+    ${tracks.length ? `
+      <div class="sec"><div><h2>Top songs</h2></div><span class="sec-meta">${tracks.length}</span></div>
+      <div class="rows">${tracks.map((t, i) => trackRow(t, i)).join('')}</div>` : ''}
+    ${albums.length ? `
+      <div class="sec"><div><h2>Albums &amp; singles</h2><p class="sub">Tap one to play it</p></div><span class="sec-meta">${albums.length}</span></div>
+      <div class="cards">${albums.map((al, i) => `
+        <button class="card" style="--i:${i}" data-act="album" data-id="${esc(al.id)}">
+          <div class="card-art">${art(al.thumb, al.title)}<span class="card-play">${icon('play')}</span></div>
+          <div class="card-title">${esc(al.title)}</div>
+          <div class="card-sub">${esc(al.year || al.section || '')}</div>
+        </button>`).join('')}</div>` : ''}
+  `;
+}
+
+async function openArtist(id) {
+  artistDetail = { id, loading: true, tracks: [], albums: [] };
+  if (S) S.view = 'artist';
+  setPath(`/artist/${encodeURIComponent(id)}`);
+  lastViewSig = '';
+  renderView();
+  send('setView', { view: 'artist' }, { silent: true });
+
+  try {
+    const res = await fetch(`/api/artist/${encodeURIComponent(id)}`);
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data) throw new Error('failed');
+    artistDetail = data;
+  } catch {
+    artistDetail = { id, error: 'Could not load that artist.', tracks: [], albums: [] };
+  }
+
+  lastViewSig = '';
+  if (S?.view === 'artist') renderView();
+}
+
+async function openAlbum(id) {
+  if (IS_MOBILE) {
+    openAppSheet();
+    return;
+  }
+  try {
+    const res = await fetch(`/api/album/${encodeURIComponent(id)}`);
+    const alb = await res.json().catch(() => null);
+    if (!res.ok || !alb?.tracks?.length) throw new Error('empty');
+    toast(`Playing ${alb.title || 'album'}`);
+    send('playList', { tracks: alb.tracks });
+  } catch {
+    toast('Could not load that album');
+  }
 }
 
 function renderMixView() {
@@ -1502,6 +1615,19 @@ $('#view').addEventListener('click', async (e) => {
       send('buildMix', { force: true });
       break;
 
+    case 'artist':
+      if (node.dataset.id) openArtist(node.dataset.id);
+      break;
+    case 'album':
+      if (node.dataset.id) openAlbum(node.dataset.id);
+      break;
+    case 'artistback':
+      go('search');
+      break;
+    case 'artistplay':
+      if (artistDetail?.tracks?.length) send('playList', { tracks: artistDetail.tracks });
+      break;
+
     case 'plopen': {
       const id = node.dataset.id;
       const res = await fetch(`/api/playlist/${encodeURIComponent(id)}`);
@@ -2277,10 +2403,13 @@ async function boot() {
 
     // A deep link outranks whatever view was left in the player document.
     const wanted = viewForPath(location.pathname);
+    const artistId = artistIdFromPath(location.pathname);
     const q = new URLSearchParams(location.search).get('q');
 
     if (authModeForPath(location.pathname)) {
       setPath(pathForView(S.view), { replace: true });
+    } else if (artistId) {
+      await openArtist(artistId);
     } else if (wanted === 'search' && q) {
       await runSearch(q);
     } else if (wanted && wanted !== S.view) {

@@ -721,6 +721,104 @@ html {
 
 .chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 
+.artist-hero {
+  display: flex;
+  align-items: flex-end;
+  gap: 26px;
+  padding-bottom: 26px;
+  border-bottom: 1px solid var(--line);
+}
+
+.artist-portrait {
+  width: 168px;
+  height: 168px;
+  flex: none;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 1px solid var(--line);
+}
+
+.artist-portrait img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+.artist-info { min-width: 0; padding-bottom: 4px; }
+
+.artist-info h1 {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: clamp(30px, 4vw, 46px);
+  line-height: 1.05;
+  margin: 8px 0 12px;
+  word-break: break-word;
+}
+
+.artist-desc {
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1.6;
+  max-width: 62ch;
+  margin-bottom: 14px;
+}
+
+.artist-hit {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  text-align: left;
+  padding: 12px;
+  margin-bottom: 22px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  transition: border-color var(--t) var(--ease), background var(--t) var(--ease);
+}
+
+.artist-hit:hover { border-color: var(--line-2); background: var(--surface-2); }
+
+.artist-hit-art {
+  width: 56px;
+  height: 56px;
+  flex: none;
+  border-radius: 50%;
+  overflow: hidden;
+}
+
+.artist-hit-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+.artist-hit-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+
+.artist-hit-kicker {
+  font: 500 9.5px/1 var(--font-mono);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--ink-4);
+}
+
+.artist-hit-name {
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.artist-hit-note { font-size: 12px; color: var(--ink-3); }
+
+.artist-hit-go {
+  margin-left: auto;
+  flex: none;
+  font: 500 10px/1 var(--font-mono);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 7px 12px;
+}
+
+.artist-hit:hover .artist-hit-go { color: var(--ink); border-color: var(--line-2); }
+
 .chip {
   font: 400 10.5px/1 var(--font-mono);
   letter-spacing: 0.05em;
@@ -1786,6 +1884,8 @@ input[type="range"]:hover::-moz-range-thumb { opacity: 1; }
 
   .pl-hero { flex-direction: column; align-items: flex-start; gap: 18px; }
   .pl-cover { width: 132px; height: 132px; }
+  .artist-hero { flex-direction: column; align-items: flex-start; gap: 18px; }
+  .artist-portrait { width: 132px; height: 132px; }
 
   .np-view { grid-template-columns: 1fr; gap: 24px; }
   .np-big { max-width: 260px; }
