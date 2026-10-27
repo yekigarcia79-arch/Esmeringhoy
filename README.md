@@ -666,6 +666,12 @@ catalogue — so the `<video>` is **muted and slaved to the audio element**, whi
 stays both the clock and the sound. It is nudged back into line when it drifts
 past 0.45 s rather than being seeked every frame.
 
+**Seeking works from either side.** The native full-screen bar seeks the video,
+so that seek is pushed onto the audio clock (`seeked`), and the drift correction
+stands down while `seeking` is true — otherwise the picture snaps back to the
+audio's position mid-drag, which reads as "the indicator moves but nothing
+happens". Play and pause in full screen are mirrored the same way.
+
 `/api/video/:id` reuses the same player response as the audio (one call answers
 both) and picks **1080p** — `137` (H.264), then `248`/`399`, before dropping to
 720p. Resolution first, codec second; the earlier order put 480p and 360p ahead

@@ -249,6 +249,9 @@ let endedSeq = -1;
 let videoMode = false;
 let videoEl = null;
 let videoBusy = false;
+// True while the native bar is being dragged: the drift correction has to stand
+// down, or it snaps the picture back to the audio clock mid-scrub.
+let videoSeeking = false;
 
 // Where this tab was in the current track, so a discarded or reloaded tab
 // resumes instead of starting the song over.
@@ -548,6 +551,30 @@ function mountVideo() {
       if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
       else if (el.webkitEnterFullscreen) el.webkitEnterFullscreen();
     });
+
+    // The native bar seeks the video, but the audio is the clock — so a seek
+    // here has to move the audio, or the next frame drags the video back.
+    // Our own drift correction lands within milliseconds of the audio, so
+    // anything further apart is a real seek.
+    el.addEventListener('seeking', () => { videoSeeking = true; });
+    el.addEventListener('seeked', () => {
+      videoSeeking = false;
+      if (Math.abs(el.currentTime - audio.currentTime) < 0.5) return;
+      audio.currentTime = el.currentTime;
+    });
+
+    // Full screen exposes play/pause too; mirror them so the sound follows the
+    // picture instead of carrying on underneath a frozen frame.
+    let wasPlaying = false;
+    el.addEventListener('playing', () => { wasPlaying = true; });
+    el.addEventListener('play', () => {
+      if (audio.paused) audio.play().catch(() => {});
+    });
+    el.addEventListener('pause', () => {
+      if (!wasPlaying) return;
+      wasPlaying = false;
+      if (!audio.paused && !el.ended) audio.pause();
+    });
   }
 
   videoEl = el;
@@ -558,6 +585,7 @@ function mountVideo() {
 // line when it drifts, rather than being seeked every frame.
 function syncVideo(force = false) {
   if (!videoMode || !videoEl || !videoEl.getAttribute('src')) return;
+  if (videoSeeking) return;
 
   if (force || Math.abs(videoEl.currentTime - audio.currentTime) > 0.45) {
     videoEl.currentTime = audio.currentTime || 0;
