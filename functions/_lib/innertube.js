@@ -19,6 +19,9 @@ const ITAG_AAC_FIRST = [140, 139, 251, 250, 249];
 // dropping to 720p. The old order put 480p and 360p ahead of 1080p, so a video
 // with no 720p stream came out at 360p — which is what "ugly" looked like.
 const ITAG_VIDEO_FIRST = [137, 248, 399, 136, 247, 135, 244, 134];
+// A 52px preview in the player bar does not need 1080p, and a second 1080p
+// stream would double the bytes for a thumbnail.
+const ITAG_VIDEO_LOW = [134, 135, 244, 136];
 
 let _visitorData = null;
 let _gl = 'US';
@@ -442,6 +445,10 @@ export async function player(videoId, { preferOpus = true } = {}) {
     .map((want) => formats.find((x) => x.itag === want && x.url))
     .find(Boolean);
 
+  const vl = ITAG_VIDEO_LOW
+    .map((want) => formats.find((x) => x.itag === want && x.url))
+    .find(Boolean);
+
   const order = preferOpus ? ITAG_OPUS_FIRST : ITAG_AAC_FIRST;
   for (const want of order) {
     const f = formats.find((x) => x.itag === want && x.url);
@@ -453,6 +460,9 @@ export async function player(videoId, { preferOpus = true } = {}) {
       videoUrl: vf ? vf.url : '',
       videoItag: vf ? vf.itag : 0,
       videoMime: vf ? String(vf.mimeType || 'video/mp4').split(';')[0] : '',
+      videoLowUrl: vl ? vl.url : '',
+      videoLowItag: vl ? vl.itag : 0,
+      videoLowMime: vl ? String(vl.mimeType || 'video/mp4').split(';')[0] : '',
       length: Number(f.contentLength || 0),
       loudness: data?.playerConfig?.audioConfig?.loudnessDb,
       durationSec: Number(data?.videoDetails?.lengthSeconds || 0),

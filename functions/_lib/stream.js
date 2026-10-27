@@ -40,6 +40,9 @@ export async function resolve(videoId, { force = false, env = null } = {}) {
     videoUrl: p.videoUrl || '',
     videoItag: p.videoItag || 0,
     videoMime: p.videoMime || '',
+    videoLowUrl: p.videoLowUrl || '',
+    videoLowItag: p.videoLowItag || 0,
+    videoLowMime: p.videoLowMime || '',
     expiresAt: expiryOf(p.url) || now + 3600,
   };
   cache.set(videoId, entry);
@@ -76,12 +79,26 @@ export async function proxyVideo(request, videoId, env) {
   return relay(request, videoId, env, 'video');
 }
 
+// The small preview in the player bar: same idea, 360p.
+export async function proxyVideoLow(request, videoId, env) {
+  return relay(request, videoId, env, 'videoLow');
+}
+
 async function relay(request, videoId, env, kind) {
   if (!/^[A-Za-z0-9_-]{5,20}$/.test(videoId || '')) {
     return new Response('bad id', { status: 400 });
   }
 
-  const urlOf = (e) => (kind === 'video' ? e.videoUrl : e.url);
+  const urlOf = (e) => {
+    if (kind === 'video') return e.videoUrl;
+    if (kind === 'videoLow') return e.videoLowUrl;
+    return e.url;
+  };
+  const mimeOf = (e) => {
+    if (kind === 'video') return e.videoMime;
+    if (kind === 'videoLow') return e.videoLowMime;
+    return e.mime;
+  };
   const range = request.headers.get('range');
   let entry;
   let upstream;
@@ -112,8 +129,7 @@ async function relay(request, videoId, env, kind) {
   }
 
   const headers = new Headers({
-    'content-type': upstream.headers.get('content-type')
-      || (kind === 'video' ? entry.videoMime : entry.mime),
+    'content-type': upstream.headers.get('content-type') || mimeOf(entry),
     'accept-ranges': 'bytes',
     'cache-control': 'no-store',
   });

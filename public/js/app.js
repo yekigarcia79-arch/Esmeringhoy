@@ -248,6 +248,7 @@ let endedSeq = -1;
 // against the audio element, which stays the clock and the sound.
 let videoMode = false;
 let videoEl = null;
+let barVideoEl = null;
 let videoBusy = false;
 // True while the native bar is being dragged: the drift correction has to stand
 // down, or it snaps the picture back to the audio clock mid-scrub.
@@ -522,79 +523,100 @@ async function setVideoMode(on) {
 }
 
 // The video element only exists while the Now view is on screen, so it is
-// mounted after each render and dropped when the view goes away.
+// mounted after each render and dropped when the view goes away. The bar keeps
+// a second, low-quality one so the thumbnail is live without pulling a second
+// 1080p stream.
 function mountVideo() {
-  const el = $('#npVideo');
+  const id = S?.current?.videoId;
+  const now = $('#npVideo');
+  const bar = $('#npBarVideo');
 
-  if (!el) {
+  if (!now) {
     if (videoEl) {
       videoEl.pause();
       videoEl.removeAttribute('src');
       videoEl.load();
     }
     videoEl = null;
-    return;
   }
 
-  const id = S?.current?.videoId;
-  if (!id) return;
-
-  if (el.dataset.for !== id) {
-    el.dataset.for = id;
-    el.src = `/api/video/${encodeURIComponent(id)}`;
-    el.addEventListener('error', () => {
+  if (now && id && now.dataset.for !== id) {
+    now.dataset.for = id;
+    now.src = `/api/video/${encodeURIComponent(id)}`;
+    now.addEventListener('error', () => {
       if (!videoMode) return;
       toast('No video for this track');
       setVideoMode(false);
     }, { once: true });
-    el.addEventListener('click', () => {
-      if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
-      else if (el.webkitEnterFullscreen) el.webkitEnterFullscreen();
+    now.addEventListener('click', () => {
+      if (now.requestFullscreen) now.requestFullscreen().catch(() => {});
+      else if (now.webkitEnterFullscreen) now.webkitEnterFullscreen();
     });
 
     // The native bar seeks the video, but the audio is the clock — so a seek
     // here has to move the audio, or the next frame drags the video back.
     // Our own drift correction lands within milliseconds of the audio, so
     // anything further apart is a real seek.
-    el.addEventListener('seeking', () => { videoSeeking = true; });
-    el.addEventListener('seeked', () => {
+    now.addEventListener('seeking', () => { videoSeeking = true; });
+    now.addEventListener('seeked', () => {
       videoSeeking = false;
-      if (Math.abs(el.currentTime - audio.currentTime) < 0.5) return;
-      audio.currentTime = el.currentTime;
+      if (Math.abs(now.currentTime - audio.currentTime) < 0.5) return;
+      audio.currentTime = now.currentTime;
     });
 
     // Full screen exposes play/pause too; mirror them so the sound follows the
     // picture instead of carrying on underneath a frozen frame.
     let wasPlaying = false;
-    el.addEventListener('playing', () => { wasPlaying = true; });
-    el.addEventListener('play', () => {
+    now.addEventListener('playing', () => { wasPlaying = true; });
+    now.addEventListener('play', () => {
       if (audio.paused) audio.play().catch(() => {});
     });
-    el.addEventListener('pause', () => {
+    now.addEventListener('pause', () => {
       if (!wasPlaying) return;
       wasPlaying = false;
-      if (!audio.paused && !el.ended) audio.pause();
+      if (!audio.paused && !now.ended) audio.pause();
     });
   }
+  if (now) videoEl = now;
 
-  videoEl = el;
+  if (!bar || !videoMode) {
+    // Off means no stream at all, not a hidden one still downloading.
+    if (barVideoEl) {
+      barVideoEl.pause();
+      barVideoEl.removeAttribute('src');
+      barVideoEl.load();
+      delete barVideoEl.dataset.for;
+    }
+    barVideoEl = null;
+  } else if (id) {
+    const key = `${id}:low`;
+    if (bar.dataset.for !== key) {
+      bar.dataset.for = key;
+      bar.src = `/api/video/${encodeURIComponent(id)}?q=low`;
+    }
+    barVideoEl = bar;
+  }
+
   syncVideo(true);
 }
 
 // The audio element is the clock. The video is muted and nudged back into
 // line when it drifts, rather than being seeked every frame.
 function syncVideo(force = false) {
-  if (!videoMode || !videoEl || !videoEl.getAttribute('src')) return;
-  if (videoSeeking) return;
+  if (!videoMode || videoSeeking) return;
 
-  if (force || Math.abs(videoEl.currentTime - audio.currentTime) > 0.45) {
-    videoEl.currentTime = audio.currentTime || 0;
-  }
+  for (const el of [videoEl, barVideoEl]) {
+    if (!el || !el.getAttribute('src')) continue;
 
-  if (audio.paused) {
-    if (!videoEl.paused) videoEl.pause();
-  } else if (videoEl.paused) {
-    videoEl.play().catch(() => {});
+    if (force || Math.abs(el.currentTime - audio.currentTime) > 0.45) {
+      el.currentTime = audio.currentTime || 0;
+    }
+
+    if (audio.paused) {
+      if (!el.paused) el.pause();
+    } else if (el.paused) {
+      el.play().catch(() => {});
+    }
   }
 }
 
@@ -693,6 +715,12 @@ function renderPlayer() {
   vb.setAttribute('aria-pressed', videoMode ? 'true' : 'false');
   vb.textContent = videoMode ? 'Audio' : 'Video';
   vb.title = videoMode ? 'Back to the artwork' : 'Watch the video';
+
+  // The bar thumbnail becomes the video itself while video mode is on.
+  const barVid = $('#npBarVideo');
+  const barImg = $('#npImg');
+  if (barVid) barVid.hidden = !(videoMode && has);
+  if (barImg) barImg.hidden = videoMode && has;
 
   $('#npArt').classList.toggle('playing', S.transport === 'playing');
 

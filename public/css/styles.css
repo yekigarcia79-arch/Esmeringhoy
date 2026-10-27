@@ -1099,6 +1099,16 @@ button.lyr-line:active { transform: scale(0.995); }
 .np-art img { width: 100%; height: 100%; object-fit: cover; }
 .np-art img:not([src]) { visibility: hidden; }
 
+/* The bar preview is a 16:9 picture inside a square button, so it letterboxes
+   into a small rectangle rather than cropping the frame. */
+.np-art video {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+  background: #000;
+}
+
 .np-ring {
   position: absolute;
   inset: 0;

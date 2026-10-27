@@ -672,6 +672,13 @@ stands down while `seeking` is true — otherwise the picture snaps back to the
 audio's position mid-drag, which reads as "the indicator moves but nothing
 happens". Play and pause in full screen are mirrored the same way.
 
+**The player bar shows it too.** While video mode is on, the 52 px thumbnail
+becomes a live preview — letterboxed to 16:9, so it reads as a small rectangle
+inside the square button — and clicking it opens the Now view, where clicking
+the frame goes full screen. It is a **second, 360p stream**
+(`/api/video/:id?q=low`), because pulling 1080p twice for a thumbnail would
+double the bytes for no visible gain.
+
 `/api/video/:id` reuses the same player response as the audio (one call answers
 both) and picks **1080p** — `137` (H.264), then `248`/`399`, before dropping to
 720p. Resolution first, codec second; the earlier order put 480p and 360p ahead

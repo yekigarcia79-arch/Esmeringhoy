@@ -10,7 +10,7 @@ import { createPlayer } from '../_lib/player.js';
 import { search as itSearch, setRegion, artistPage, albumPage, findMusicVideo, findSongVersion } from '../_lib/innertube.js';
 import { getCatalog, warmCatalog, resolveArtistThumb } from '../_lib/catalog.js';
 import { getLyrics, peekLyrics, forgetLyrics } from '../_lib/lyrics.js';
-import { proxyAudio, proxyVideo } from '../_lib/stream.js';
+import { proxyAudio, proxyVideo, proxyVideoLow } from '../_lib/stream.js';
 import * as keys from '../_lib/keys.js';
 import * as limits from '../_lib/limits.js';
 import { mayStream, registrationRefusal, registrationMode } from '../_lib/access.js';
@@ -718,7 +718,10 @@ export async function onRequest(ctx) {
         return streamRefusal('requests');
       }
 
-      return proxyVideo(request, videoId, env);
+      // ?q=low is the small preview in the player bar; the full frame is 1080p.
+      return url.searchParams.get('q') === 'low'
+        ? proxyVideoLow(request, videoId, env)
+        : proxyVideo(request, videoId, env);
     }
 
     if (path.startsWith('/playlist/') && method === 'GET') {
