@@ -628,9 +628,22 @@ function mountVideo() {
       now.setAttribute('src', want);
       now.addEventListener('error', () => {
         if (!videoMode) return;
+
+        // A hidden tab drops this stream all the time — the decoder is
+        // throttled and the relayed response times out. That is not a track
+        // without a video, so nothing is decided until the tab is looked at.
+        if (document.hidden) return;
+
+        // One quiet reopen first: a stale stream usually clears.
+        if (!now.dataset.retried) {
+          now.dataset.retried = '1';
+          reopenVideo(now);
+          return;
+        }
+
         toast('No video for this track');
         setVideoMode(false);
-      }, { once: true });
+      });
       now.addEventListener('click', () => {
         if (now.requestFullscreen) now.requestFullscreen().catch(() => {});
         else if (now.webkitEnterFullscreen) now.webkitEnterFullscreen();
@@ -686,11 +699,40 @@ function mountVideo() {
   syncVideo();
 }
 
+// A hidden tab does not keep a relayed stream alive: the decoder is throttled
+// and the Worker's response can time out, leaving an element that play() just
+// rejects on. The audio is untouched, so the picture is reopened at the audio's
+// position instead of being dropped.
+function reopenVideo(el) {
+  if (!el || !el.getAttribute('src')) return;
+  const at = audio.currentTime || 0;
+
+  el.load();
+  const seek = () => {
+    try { el.currentTime = at; } catch {}
+  };
+  if (el.readyState >= 1) seek();
+  else el.addEventListener('loadedmetadata', seek, { once: true });
+
+  el.play().catch(() => {});
+}
+
+function reviveVideo() {
+  if (!videoMode) return;
+
+  for (const el of [videoEl, barVideoEl]) {
+    if (!el || !el.getAttribute('src')) continue;
+    if (el.error || el.readyState === 0) reopenVideo(el);
+    else if (el.paused) el.play().catch(() => {});
+  }
+
+  syncVideo(true);
+}
+
 // The audio element is the clock. The video is muted and nudged back into
 // line when it drifts, rather than being seeked every frame.
 function syncVideo(force = false) {
   if (!videoMode || videoSeeking) return;
-
   for (const el of [videoEl, barVideoEl]) {
     if (!el || !el.getAttribute('src')) continue;
 
@@ -2459,7 +2501,13 @@ function stopPolling() {
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && pollTimer) pollOnce();
+  if (document.hidden) return;
+  if (pollTimer) pollOnce();
+
+  // The picture does not reliably survive a hidden tab: the stream stalls while
+  // the audio keeps going. Pick it up again at the audio's position rather than
+  // leaving a dead frame behind the title.
+  reviveVideo();
 });
 
 function disconnectStream() {
