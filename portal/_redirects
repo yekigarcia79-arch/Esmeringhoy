@@ -1,0 +1,9 @@
+# Portal routes. Both serve the same document with a 200; the script decides
+# which card to show from the session.
+#
+# `to` is `/`, not `/index.html`: Pages 308-redirects a request for
+# /index.html to /, which would drop the path. /docs needs no rule — Pages
+# serves docs.html at /docs on its own.
+
+/keys    /   200
+/login   /   200

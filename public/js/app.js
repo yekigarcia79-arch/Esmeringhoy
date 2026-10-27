@@ -31,6 +31,13 @@ const PATH_AUTH = Object.fromEntries(Object.entries(AUTH_PATH).map(([m, p]) => [
 let authOpen = false;
 let routingReady = false;
 
+// The developer portal is a second Pages project, deployed from portal/. This
+// is the same pair scripts/gen-portal-config.mjs bakes into the portal, in
+// reverse — change both if either site moves.
+const PORTAL_BASE = ['localhost', '127.0.0.1'].includes(location.hostname)
+  ? `${location.protocol}//${location.hostname}:8789`
+  : 'https://esmeringhoy-portal.pages.dev';
+
 const trimPath = (p) => '/' + String(p || '').split('/').filter(Boolean).join('/');
 
 const viewForPath = (pathname) => PATH_VIEW[trimPath(pathname)] || null;
@@ -1965,6 +1972,8 @@ $('#authForm').addEventListener('submit', async (e) => {
     $("#authSubmit .btn-label").textContent = label;
   }
 });
+
+$('#apiBtn').href = `${PORTAL_BASE}/docs`;
 
 $('#userBtn').addEventListener('click', (e) => {
   e.stopPropagation();

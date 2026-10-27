@@ -473,10 +473,14 @@ endpoints themselves — the site's own `Origin` check is untouched.
 ### The portal
 
 `portal/` is a second, static site in the same repo — no build, no
-dependencies. Two pages, one job each:
+dependencies. Three pages, one job each:
 
-- **`/` — keys.** Sign in (password or email code), generate keys (shown once,
-  with a copy button), revoke them. Nothing else on the page.
+- **`/login` — sign in.** Password or email code. With a session in hand it
+  replaces the URL with `/keys`; the player's **API** menu entry lands on
+  `/docs`, one click from here.
+- **`/keys` — your keys.** Generate (shown once, with a copy button), revoke
+  them. Nothing else on the page. Without a session it replaces the URL with
+  `/login`.
 - **`/docs` — the API.** The three-call quick start, the endpoint reference,
   the rules (signed URLs, rate limit, CORS), and a live playground that
   searches, plays and streams with a pasted key — or the one you just
@@ -492,6 +496,12 @@ dependencies. Two pages, one job each:
   is on screen. Step 3 is idiomatic per runtime: `<audio>` for JavaScript and
   TypeScript, a plain `Range` request for Python, Go and C# — the two ways a
   signed URL is actually consumed.
+
+`portal/_redirects` maps `/login` and `/keys` to the root document with a 200 —
+same rule as the player, including the `to = /` part, because Pages
+308-redirects `/index.html` to `/`. `/docs` needs no rule: Pages serves
+`docs.html` at `/docs` on its own. Which card is on screen is decided from the
+session, not from the path, so a stale bookmark still lands somewhere sensible.
 
 **Push to deploy.** Both Pages projects are connected to the `Esmeringhoy`
 GitHub repo — a push to `main` rebuilds both sites automatically:

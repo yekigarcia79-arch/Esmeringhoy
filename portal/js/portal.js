@@ -14,6 +14,17 @@ let codeEmail = '';
 
 let regMode = 'open';
 
+// `/keys` is the signed-in page and `/login` is the form; `/` settles into one
+// of them once the session is known, so the address bar always says which.
+const here = () => location.pathname.replace(/\/+$/, '') || '/';
+
+function toPath(p) {
+  if (location.pathname === p) return;
+  history.replaceState(null, '', p);
+}
+
+if (!TOKEN) toPath('/login');
+
 (async () => {
   try {
     const r = await api(API, '/api/health');
@@ -70,6 +81,7 @@ function signedIn(user, token) {
   document.getElementById('authCard').hidden = true;
   document.getElementById('keysCard').hidden = false;
   document.getElementById('who').textContent = `@${user.username}`;
+  toPath('/keys');
   loadKeys();
 }
 
@@ -82,6 +94,7 @@ document.getElementById('signOut').addEventListener('click', async () => {
   document.getElementById('auPass').value = '';
   document.getElementById('auPass2').value = '';
   document.getElementById('keyList').innerHTML = '';
+  toPath('/login');
 });
 
 document.getElementById('authForm').addEventListener('submit', async (e) => {
@@ -237,9 +250,11 @@ document.getElementById('revealTry').addEventListener('click', () => {
     document.getElementById('authCard').hidden = true;
     document.getElementById('keysCard').hidden = false;
     document.getElementById('who').textContent = `@${r.data.user.username}`;
+    toPath('/keys');
     loadKeys();
   } else {
     TOKEN = '';
     sessionStorage.removeItem('esmPortalToken');
+    toPath('/login');
   }
 })();
