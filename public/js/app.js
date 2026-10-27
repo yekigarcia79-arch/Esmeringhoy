@@ -686,7 +686,7 @@ function renderChrome() {
 
   $('#badgeQ').textContent = S.queueCount > 0 ? S.queueCount : '';
   $('#badgePl').textContent = S.playlists.length ? S.playlists.length : '';
-  $('#badgeL').textContent = S.lyricsPending ? '…' : '';
+  $('#badgeL').textContent = S.lyricsPending && !videoMode ? '…' : '';
 
   $('#mixCount').textContent = S.mixCount ? `${S.mixCount} tracks` : '— tracks';
   $('#region').textContent = CAT.countryName || 'Worldwide';
@@ -774,7 +774,7 @@ function viewSignature() {
     case 'mix': return `mix:${S.mix?.length}:${S.mixLoading}:${S.selectedArtists.join(',')}`;
     case 'playlists': return `pl:${plDetail?.id || ''}:${plDetail?.tracks?.length ?? -1}:${S.playlists.length}`;
     case 'queue': return `q:${S.queueCount}:${S.current?.videoId || ''}:${S.transport}`;
-    case 'lyrics': return `ly:${S.current?.videoId || ''}:${S.lyrics?.source || ''}:${S.lyrics?.lines?.length || 0}`;
+    case 'lyrics': return `ly:${S.current?.videoId || ''}:${S.lyrics?.source || ''}:${S.lyrics?.lines?.length || 0}:${videoMode ? 1 : 0}`;
     case 'now': return `now:${S.current?.videoId || ''}:${videoMode ? 1 : 0}`;
     default: return `home:${S.picks.length}:${S.jump.length}:${CAT.trending.length}:${S.mixCount}`;
   }
@@ -1246,6 +1246,15 @@ function renderLyricsView() {
       <div class="lyr-empty">Play something and the lyrics arrive on their own.</div></div>`;
   }
 
+  // Watching the video means watching, not reading. Nothing here, and nothing
+  // on the Now view either.
+  if (videoMode) {
+    return `<div class="lyrics-wrap">
+      <div class="lyrics-head"><div><p class="eyebrow">Lyrics</p><h2>${esc(cur.title)}</h2></div></div>
+      <div class="lyr-empty">Lyrics are off while the video is on. Switch back to Audio to read them.</div>
+    </div>`;
+  }
+
   let body = '';
   if (S.lyricsPending) {
     body = `<div class="lyr-empty">Looking for lyrics…</div>`;
@@ -1297,11 +1306,13 @@ function renderNowView() {
   }
 
   const lyr = S.lyrics || {};
-  const teaser = lyr.synced && lyr.lines?.length
-    ? lyr.lines.slice(0, 3).map((l) => esc(l.text)).join('<br>')
-    : lyr.plain
-      ? esc(lyr.plain.split('\n').slice(0, 3).join('\n'))
-      : 'No lyrics yet.';
+  const teaser = videoMode
+    ? 'Lyrics are off while the video is on.'
+    : lyr.synced && lyr.lines?.length
+      ? lyr.lines.slice(0, 3).map((l) => esc(l.text)).join('<br>')
+      : lyr.plain
+        ? esc(lyr.plain.split('\n').slice(0, 3).join('\n'))
+        : 'No lyrics yet.';
 
   const big = videoMode
     ? `<div class="np-big np-video-wrap"><video id="npVideo" muted playsinline preload="metadata"></video><span class="np-video-hint">Click for full screen</span></div>`
@@ -1328,7 +1339,7 @@ let lastLyricIdx = -2;
 let userScrolledAt = 0;
 
 function updateLyricHighlight(force = false) {
-  if (!S || S.view !== 'lyrics') return;
+  if (!S || S.view !== 'lyrics' || videoMode) return;
   const lyr = S.lyrics;
   if (!lyr?.synced || !lyr.lines?.length) return;
 

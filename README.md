@@ -687,6 +687,11 @@ same rights check as the audio: if the track is not in this device's player,
 there is no picture either. The mobile gate hides the button and shows the app
 sheet instead.
 
+**Lyrics are off in video mode.** Watching is watching: the Now view's lyric
+teaser, the Lyrics view and the synced highlight all stand down, and the Lyrics
+tab says so rather than showing an empty page. Switching back to Audio restores
+them.
+
 ## Design
 
 Strictly monochrome chassis. Every surface, border and glyph is black, white or
