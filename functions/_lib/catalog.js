@@ -1,9 +1,7 @@
 import * as it from './innertube.js';
 import { readCache, writeCache } from './db.js';
 
-const KEY = 'catalog:v2';
 const WEEK = 7 * 24 * 3600;
-const DAY = 24 * 3600;
 const SIX_HOURS = 6 * 3600;
 
 const COUNTRY_NAMES = {
@@ -12,67 +10,35 @@ const COUNTRY_NAMES = {
   NL: 'Netherlands', BR: 'Brazil', MX: 'Mexico', JP: 'Japan', KR: 'South Korea',
   IN: 'India', ID: 'Indonesia', MY: 'Malaysia', SG: 'Singapore', TH: 'Thailand',
   VN: 'Vietnam', AE: 'United Arab Emirates', SA: 'Saudi Arabia', CN: 'China',
+  HK: 'Hong Kong, China', TW: 'Taiwan, China', MO: 'Macao, China',
+  NZ: 'New Zealand', IE: 'Ireland',
+  SE: 'Sweden', NO: 'Norway', DK: 'Denmark', FI: 'Finland', PL: 'Poland',
+  PT: 'Portugal', CH: 'Switzerland', AT: 'Austria', BE: 'Belgium',
+  AR: 'Argentina', CL: 'Chile', CO: 'Colombia', PE: 'Peru', ZA: 'South Africa',
+  NG: 'Nigeria', EG: 'Egypt', TR: 'Turkey', IL: 'Israel', PK: 'Pakistan',
+  BD: 'Bangladesh', LK: 'Sri Lanka', KH: 'Cambodia', MM: 'Myanmar', NP: 'Nepal',
 };
 
-async function fetchText(url, timeout = 2500) {
-  const res = await fetch(url, {
-    headers: { 'user-agent': 'Mozilla/5.0' },
-    signal: AbortSignal.timeout(timeout),
-  });
-  if (!res.ok) throw new Error(String(res.status));
-  return res.text();
-}
+let displayNames = null;
+try {
+  displayNames = new Intl.DisplayNames(['en'], { type: 'region' });
+} catch {}
 
-async function resolveRegion() {
-  let code = '';
-  let name = '';
-
+export function regionName(cc) {
+  if (!cc || cc === 'GLOBAL') return 'Worldwide';
+  if (COUNTRY_NAMES[cc]) return COUNTRY_NAMES[cc];
   try {
-    const body = await fetchText('https://www.cloudflare.com/cdn-cgi/trace');
-    const m = /^loc=([A-Z]{2})$/m.exec(body);
-    if (m) code = m[1];
-  } catch {}
-
-  if (!code) {
-    try {
-      const j = JSON.parse(await fetchText('https://api.country.is/'));
-      if (/^[A-Za-z]{2}$/.test(j?.country || '')) code = j.country.toUpperCase();
-    } catch {}
+    return displayNames?.of(cc) || cc;
+  } catch {
+    return cc;
   }
-
-  if (!code) {
-    try {
-      const j = JSON.parse(await fetchText('https://ipwho.is/'));
-      if (j?.success !== false && /^[A-Za-z]{2}$/.test(j?.country_code || '')) {
-        code = j.country_code.toUpperCase();
-        name = j.country || '';
-      }
-    } catch {}
-  }
-
-  if (!code) {
-    try {
-      const j = JSON.parse(await fetchText('http://ip-api.com/json/?fields=status,country,countryCode'));
-      if (j?.status === 'success') {
-        code = String(j.countryCode || '').toUpperCase();
-        name = j.country || '';
-      }
-    } catch {}
-  }
-
-  if (!code) {
-    const locale = (Intl.DateTimeFormat().resolvedOptions().locale || '').split('-')[1];
-    if (locale) code = locale.toUpperCase();
-  }
-
-  return code
-    ? { code, name: name || COUNTRY_NAMES[code] || code }
-    : { code: 'GLOBAL', name: 'Worldwide' };
 }
 
-async function fetchArtists() {
+const cacheKey = (cc) => `catalog:v3:${cc}`;
+
+async function fetchArtists(cc = 'GLOBAL') {
   const [country, kworb] = await Promise.all([
-    it.chartArtists().catch(() => []),
+    it.chartArtists(cc).catch(() => []),
     it.kworbNames(120).catch(() => []),
   ]);
 
@@ -105,46 +71,51 @@ async function fetchArtists() {
 
 const fresh = (section, now) => (section && section.exp > now ? section.value : null);
 
-let memo = null;
+const memo = new Map();
 const MEMO_SEC = 15;
 
-export async function getCatalog(env) {
+export async function getCatalog(env, cc = 'GLOBAL') {
   const now = Date.now() / 1000;
-  if (memo && now - memo.at < MEMO_SEC) return memo.value;
+  const hit = memo.get(cc);
+  if (hit && now - hit.at < MEMO_SEC) return hit.value;
 
-  const row = await readCache(env, KEY);
+  const row = await readCache(env, cacheKey(cc));
   const data = row?.value || {};
 
-  const region = fresh(data.region, now);
   const artists = fresh(data.artists, now);
   const trending = fresh(data.trending, now);
 
-  if (region?.code) it.setRegion(region.code);
+  // YouTube Music reads the market from a module-level variable, so it is set
+  // per request — the catalogue itself is cached per country below.
+  if (cc !== 'GLOBAL') it.setRegion(cc);
 
-  const value = { region, artists, trending, data, stale: !region || !artists || !trending };
-  memo = { at: now, value };
+  const value = {
+    cc,
+    name: regionName(cc),
+    artists,
+    trending,
+    data,
+    stale: !artists || !trending,
+  };
+  memo.set(cc, { at: now, value });
   return value;
 }
 
-export async function warmCatalog(env, snap) {
+export async function warmCatalog(env, cat, cc = 'GLOBAL') {
   const now = Date.now() / 1000;
-  const data = { ...(snap?.data || {}) };
+  const data = { ...(cat?.data || {}) };
 
   try {
-    if (!snap?.region) {
-      data.region = { value: await resolveRegion(), exp: now + DAY };
-    }
-    if (!snap?.artists) {
-      const a = await fetchArtists();
+    if (!cat?.artists) {
+      const a = await fetchArtists(cc);
       data.artists = { value: a.value, exp: now + a.ttl };
     }
-    if (!snap?.trending) {
-      const tracks = await it.homeFeed().catch(() => []);
-      const country = data.region?.value?.name || 'Worldwide';
-      data.trending = { value: { tracks, country }, exp: now + SIX_HOURS };
+    if (!cat?.trending) {
+      const tracks = await it.homeFeed(cc).catch(() => []);
+      data.trending = { value: { tracks, country: regionName(cc) }, exp: now + SIX_HOURS };
     }
-    await writeCache(env, KEY, data, now + WEEK);
-    memo = null;
+    await writeCache(env, cacheKey(cc), data, now + WEEK);
+    memo.delete(cc);
     return true;
   } catch (e) {
     console.error('[catalog] warm failed', e?.message || e);

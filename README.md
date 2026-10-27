@@ -188,14 +188,21 @@ is hidden.
 client. Only the list the current view renders is included in a poll, which
 keeps a Home poll near 4 KB instead of 34 KB.
 
-**Switching views does not wait for the server.** The server owns the view, so
-a tab click used to do nothing visible until the round trip came back — and a
-poll that had started earlier could land afterwards and drag the UI back to the
-view you just left, which read as a dead button. Now the client draws the switch
-immediately: home, playlists, lyrics and now are already complete in the
-snapshot, and queue/search/mix keep their last list in `viewCache` so a revisit
-paints at once and reconciles when the answer arrives. While a switch is in
-flight, snapshots carrying the old view are ignored.
+**Switching views does not get undone by a late poll.** The server owns the
+view, so a tab click is a round trip. What made it read as a dead button was a
+poll that had started earlier landing afterwards and dragging the UI back to the
+view you just left. Every snapshot carries a revision and the client ignores
+anything older than what it already has, so a poll in flight when you click
+cannot undo the click.
+
+**The catalogue is per country, not global.** It used to be one row for the
+whole site, warmed by whoever happened to arrive first, and the region was
+resolved by asking an external IP service *from inside the Worker* — which
+answers where the Worker egresses from, not where the visitor is. A visitor on
+a Singapore VPN got the Philippines, because that is where the cache was
+warmed. `request.cf.country` is the visitor's country, free and already
+resolved at the edge; the catalogue is cached under that code (`catalog:v3:SG`)
+and the market is passed to YouTube Music explicitly.
 
 The catalogue row is also memoised per isolate for 15 seconds. It changes about
 once a week, but it was being read and parsed on every command — including a tab
@@ -220,7 +227,7 @@ use it and should not see it. The Function relays byte ranges.
 | **Repeat** | off / all / one; repeat-one keeps playlist mode |
 | **Taste profile** | +0.05 for ≥70% played, −0.10 under 25%, ±1 clamp, per account |
 | **Lyrics chain** | 6 providers asked **in parallel** and read in preference order, first **synced** wins, plain as fallback, ±5 s duration match, LRC coverage check, 4 s per request, 24 h miss TTL, per-track offset and skip list |
-| **Region** | Cloudflare trace → country.is → ipwho.is → ip-api → locale, 24 h cache. Label only. |
+| **Region** | `request.cf.country` — the visitor's country, resolved by Cloudflare at the edge. One catalogue per country, cached separately. |
 | **Artist discovery** | 40 from `FEmusic_charts` + 50 global from kworb + iTunes artwork per tile |
 
 ---
@@ -518,6 +525,7 @@ test-captcha.mjs    14 assertions: gate challenge, tolerance, single use
 test-e2e.mjs        48 assertions: the mechanics
 test-api.mjs        keys, bearer auth, /api/v1, CORS, signed stream URLs
 test-rules.mjs      46 assertions: counters, budget, stream rights, registration
+test-region.mjs     18 assertions: the visitor's country, one catalogue each
 test-lyrics.mjs     27 assertions: the source cycle, its cache key, chain timing
 test-access.mjs     stream rights per account, and the registration modes
 ```
@@ -595,6 +603,11 @@ hit must still reach the end of its window), the 4 GB audio budget — a heavy d
 is 9.4% of it, a script is stopped at 741 tracks — and both access rules: a
 stream request naming a search result rather than a track you have, and every
 registration mode including an unset invite code.
+
+`test-region.mjs` — serverless. Stubs `fetch` and the cache table, then warms
+two countries and checks they never see each other's catalogue. It also reads
+the outgoing YouTube requests and asserts the market (`gl`) in the body matches
+the visitor, which is the part that was silently wrong before.
 
 `test-lyrics.mjs` — also serverless. Pins `Date.now` and stubs the cache table.
 It covers the source cycle (a click skips the source on screen, skips

@@ -17,13 +17,13 @@ export function setRegion(code) {
   if (code && /^[A-Z]{2}$/.test(code)) _gl = code;
 }
 
-function context(client, extra = {}) {
+function context(client, extra = {}, gl = _gl) {
   return {
     client: {
       clientName: client.name,
       clientVersion: client.version,
       hl: 'en',
-      gl: _gl,
+      gl,
       ...extra,
     },
   };
@@ -208,14 +208,14 @@ export async function radio(videoId) {
   return extractTracks(data, true);
 }
 
-export async function homeFeed() {
-  const body = { context: context(WEB_REMIX), browseId: 'FEmusic_home' };
+export async function homeFeed(gl) {
+  const body = { context: context(WEB_REMIX, {}, gl), browseId: 'FEmusic_home' };
   const data = await api('browse', body, WEB_REMIX);
   return extractTracks(data);
 }
 
-export async function chartArtists() {
-  const body = { context: context(WEB_REMIX), browseId: 'FEmusic_charts' };
+export async function chartArtists(gl) {
+  const body = { context: context(WEB_REMIX, {}, gl), browseId: 'FEmusic_charts' };
   const data = await api('browse', body, WEB_REMIX);
   return extractArtists(data);
 }

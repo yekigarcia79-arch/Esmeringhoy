@@ -6,7 +6,7 @@ import * as auth from '../_lib/auth.js';
 import { startOtp, verifyOtp, normEmail, validEmail } from '../_lib/otp.js';
 import { newChallenge, verifyChallenge } from '../_lib/captcha.js';
 import { createPlayer } from '../_lib/player.js';
-import { search as itSearch } from '../_lib/innertube.js';
+import { search as itSearch, setRegion } from '../_lib/innertube.js';
 import { getCatalog, warmCatalog, resolveArtistThumb } from '../_lib/catalog.js';
 import { getLyrics, peekLyrics, forgetLyrics } from '../_lib/lyrics.js';
 import { proxyAudio } from '../_lib/stream.js';
@@ -31,15 +31,26 @@ async function readJson(request) {
   }
 }
 
-async function loadPlayer(ctx, env, userId) {
-  const [blob, cat] = await Promise.all([loadState(env, userId), getCatalog(env)]);
+// Cloudflare resolves the visitor's country at the edge and hands it over on
+// the request. Asking an external IP service from inside the Worker answers a
+// different question — where the Worker egresses from — and then caches that
+// answer for everybody.
+function countryOf(request) {
+  const raw = String(request?.cf?.country || request?.headers?.get('cf-ipcountry') || '').toUpperCase();
+  // XX is "unknown", T1 is Tor; neither is a market worth a catalogue.
+  return /^[A-Z]{2}$/.test(raw) && raw !== 'XX' && raw !== 'T1' ? raw : 'GLOBAL';
+}
 
-  if (cat.stale) ctx.waitUntil(warmCatalog(env, cat));
+async function loadPlayer(ctx, env, userId) {
+  const cc = countryOf(ctx.request);
+  const [blob, cat] = await Promise.all([loadState(env, userId), getCatalog(env, cc)]);
+
+  if (cat.stale) ctx.waitUntil(warmCatalog(env, cat, cc));
 
   return createPlayer({
     initial: blob,
     trending: cat.trending?.tracks || [],
-    regionName: cat.region?.name || 'Worldwide',
+    regionName: cat.name,
   });
 }
 
@@ -319,6 +330,7 @@ async function handleV1(ctx, env, request, url, path, method) {
   if (path === '/v1/search' && method === 'GET') {
     const q = String(url.searchParams.get('q') || '').trim();
     if (!q) return json({ error: 'Pass ?q= a search string.' }, 400, CORS_H);
+    setRegion(countryOf(request));
     try {
       return json({ tracks: await itSearch(q) }, 200, CORS_H);
     } catch (e) {
@@ -577,14 +589,15 @@ export async function onRequest(ctx) {
     }
 
     if (path === '/catalog' && method === 'GET') {
-      const cat = await getCatalog(env);
-      if (cat.stale) ctx.waitUntil(warmCatalog(env, cat));
+      const cc = countryOf(request);
+      const cat = await getCatalog(env, cc);
+      if (cat.stale) ctx.waitUntil(warmCatalog(env, cat, cc));
       return json({
         ready: !cat.stale,
         country: cat.artists?.country || [],
         global: cat.artists?.global || [],
         trending: cat.trending?.tracks || [],
-        countryName: cat.region?.name || 'Worldwide',
+        countryName: cat.name,
       });
     }
 
