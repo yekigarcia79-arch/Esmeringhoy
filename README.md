@@ -411,6 +411,7 @@ the last playlist entry seeds radio so the fall-through lands on music.
 | `POST` | `/api/cmd` | ✓ | `{cmd, ...}` |
 | `GET` | `/api/stream/:videoId` | ✓ | ranged audio relay, only for tracks in your own player |
 | `GET` | `/api/video/:videoId` | ✓ | ranged video relay for the same track |
+| `GET` | `/api/videofind?title=&artist=` | ✓ | the music video for a song, not its art track |
 | `GET` | `/api/playlist/:id` | ✓ | playlist with tracks |
 | `GET` | `/api/artist/:id` | ✓ | artist profile: top songs and releases |
 | `GET` | `/api/album/:id` | ✓ | an album's tracks |
@@ -637,6 +638,16 @@ a dead link.
 The player bar carries a **Video** toggle under the track title. Turning it on
 swaps the artwork for the video and takes you to the Now view; clicking the
 frame goes full screen.
+
+**A song's own id is usually not a video.** Most YouTube Music "songs" are art
+tracks — the album cover encoded as a still — so playing the song id gives you
+a photograph in a video frame. Pressing Video therefore asks
+`/api/videofind?title=&artist=` for the actual music video: a video-filter
+search, scored on artist *and* title so lyric re-uploads are rejected, with ties
+broken towards the longer upload (the art track is song-length, the video is
+not). Playback then switches to that id, so picture and sound share one
+timeline. Tracks opened from an artist's video shelf already are videos and
+skip the lookup.
 
 No YouTube client returns a muxed stream any more — audio and video are
 separate adaptive formats, and every other client is unplayable for this

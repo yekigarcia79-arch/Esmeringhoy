@@ -7,6 +7,7 @@ const VISIONOS = { name: 'VISIONOS', version: '1.02.00', id: 101 };
 
 const SONG_FILTER = 'EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D';
 const ARTIST_FILTER = 'EgWKAQIgAWoKEAkQChAFEAMQBA%3D%3D';
+const VIDEO_FILTER = 'EgWKAQIQAWoKEAkQChAFEAMQBA%3D%3D';
 
 const ITAG_OPUS_FIRST = [251, 250, 249, 140, 139];
 const ITAG_AAC_FIRST = [140, 139, 251, 250, 249];
@@ -324,8 +325,53 @@ export async function artistPage(browseId) {
   };
 }
 
-export async function albumPage(browseId) {
-  const data = await api('browse', { context: context(WEB_REMIX), browseId }, WEB_REMIX);
+// Most "songs" on YouTube Music are art tracks: the album cover encoded as a
+// still video. Asking for the song's own id therefore shows a photo, not a
+// music video — the real one is a different upload, found with the video
+// filter.
+export async function searchVideos(query) {
+  const body = { context: context(WEB_REMIX), query: String(query || ''), params: VIDEO_FILTER };
+  const data = await api('search', body, WEB_REMIX);
+  return extractTracks(data).map((t) => ({ ...t, video: true }));
+}
+
+const loose = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+
+// Video results are polluted with lyric re-uploads, so a candidate has to match
+// both the artist and the title. The artist field on a video result is the
+// channel, which for an official video is the artist.
+export async function findMusicVideo(title, artist) {
+  const q = `${title || ''} ${artist || ''}`.trim();
+  if (!q) return null;
+
+  const found = await searchVideos(q);
+  const wantT = loose(title);
+  const wantA = loose(artist);
+
+  let best = null;
+  let bestScore = 0;
+
+  for (const t of found) {
+    const ta = loose(t.artist);
+    const tt = loose(t.title);
+    const artistHit = wantA && ta && (ta.includes(wantA) || wantA.includes(ta));
+    const titleHit = wantT && tt && (tt.includes(wantT) || wantT.includes(tt));
+    const score = (artistHit ? 2 : 0) + (titleHit ? 1 : 0);
+
+    // An artist page often lists the song twice: the art track (song length)
+    // and the real video (longer, with an intro). Same score, so prefer the
+    // longer one rather than whichever happened to rank first.
+    const longer = best && t.durationSec > best.durationSec;
+    if (score > bestScore || (score === bestScore && longer)) {
+      best = t;
+      bestScore = score;
+    }
+  }
+
+  return bestScore >= 3 ? best : null;
+}
+
+export async function albumPage(browseId) {  const data = await api('browse', { context: context(WEB_REMIX), browseId }, WEB_REMIX);
 
   const head = collect(data, 'musicResponsiveHeaderRenderer')[0]
     || collect(data, 'musicDetailHeaderRenderer')[0];

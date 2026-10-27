@@ -248,6 +248,7 @@ let endedSeq = -1;
 // against the audio element, which stays the clock and the sound.
 let videoMode = false;
 let videoEl = null;
+let videoBusy = false;
 
 // Where this tab was in the current track, so a discarded or reloaded tab
 // resumes instead of starting the song over.
@@ -400,15 +401,56 @@ audio.addEventListener('error', () => {
   if (S) S.transport = 'idle';
 });
 
-function setVideoMode(on) {
+async function findVideo(t) {
+  try {
+    const q = new URLSearchParams({ title: t.title || '', artist: t.artist || '' });
+    const res = await fetch(`/api/videofind?${q}`);
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data.track || null;
+  } catch {
+    return null;
+  }
+}
+
+async function setVideoMode(on) {
   if (on && IS_MOBILE) {
     openAppSheet();
     return;
   }
-  if (on && !S?.current) return;
-  videoMode = !!on;
+
+  if (!on) {
+    videoMode = false;
+    lastViewSig = '';
+    renderView();
+    renderPlayer();
+    return;
+  }
+
+  const cur = S?.current;
+  if (!cur || videoBusy) return;
+
+  // A song search returns an art track — the album cover encoded as a still —
+  // so its "video" is a photo. Find the real music video and play that, which
+  // also keeps picture and sound on one timeline.
+  if (!cur.video) {
+    videoBusy = true;
+    toast('Finding the video…');
+    try {
+      const mv = await findVideo(cur);
+      if (!mv) {
+        toast('No music video for this track');
+        return;
+      }
+      if (mv.videoId !== cur.videoId) await send('play', { track: mv });
+    } finally {
+      videoBusy = false;
+    }
+  }
+
+  videoMode = true;
   lastViewSig = '';
-  if (videoMode && S.view !== 'now') {
+  if (S.view !== 'now') {
     go('now');
     return;
   }
