@@ -711,6 +711,14 @@ Strictly monochrome chassis. Every surface, border and glyph is black, white or
 a neutral between them. Type is three roles: **Archivo Black** for display,
 **Inter** for UI, **JetBrains Mono** for every number.
 
+**The mark is a halftone portrait**, cropped to the head so it still reads at
+26 px, and round — a square crop of a face looks like a badge. The same file
+sits in the player's topbar, on the sign-in screen at 132 px, and in the
+portal's header. `img/mark.jpg` (256 px) is the header size, `img/icon.png`
+(64 px) the favicon, `img/logo.jpg` (640 px) the sign-in portrait; the 1080 px
+original is not shipped, because 264 KB behind a 30 px logo is not a trade
+worth making.
+
 **Colour enters in exactly one place: the album art.** Not just as a thumbnail —
 the current cover is also laid behind the whole page, blurred to 96px and held at
 low opacity, so the room takes on the artwork's colour. That is the one thing

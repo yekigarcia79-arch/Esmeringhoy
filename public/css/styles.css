@@ -127,6 +127,18 @@ html.booting .app { opacity: 0; }
   letter-spacing: 0.01em;
 }
 
+/* The mark is a portrait, so it sits on the text's optical centre rather than
+   its baseline, and it is round — a square crop of a face reads as a badge. */
+.brand-logo {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  align-self: center;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid var(--line-2);
+}
+
 .brand-sub {
   font: 500 9px/1 var(--font-mono);
   letter-spacing: 0.22em;
@@ -1397,6 +1409,16 @@ input[type="range"]:hover::-moz-range-thumb { opacity: 1; }
 .auth-brand > *:nth-child(2) { animation-delay: 110ms; }
 .auth-brand > *:nth-child(3) { animation-delay: 180ms; }
 .auth-brand > *:nth-child(4) { animation-delay: 250ms; }
+.auth-brand > *:nth-child(5) { animation-delay: 320ms; }
+
+.auth-portrait {
+  width: 132px;
+  height: 132px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid var(--line-2);
+  margin-bottom: 26px;
+}
 
 .auth-brand h1 {
   font-family: var(--font-display);
@@ -1944,6 +1966,7 @@ input[type="range"]:hover::-moz-range-thumb { opacity: 1; }
   }
   .brand { order: 1; }
   .brand-mark { font-size: 20px; }
+  .brand-logo { width: 26px; height: 26px; }
   .topbar-right { order: 2; margin-left: auto; }
   .user-btn { max-width: 118px; }
 

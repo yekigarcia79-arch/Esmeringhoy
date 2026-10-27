@@ -59,6 +59,17 @@ body {
 }
 
 .brand { display: flex; align-items: baseline; gap: 10px; }
+
+/* Same mark as the player: a round portrait sitting on the text's centre. */
+.brand-logo {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  align-self: center;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid var(--line-2);
+}
 .brand-mark { font-family: var(--display); font-size: 20px; letter-spacing: 0.02em; }
 .brand-sub {
   font-family: var(--mono); font-size: 11px; color: var(--ink-3);
