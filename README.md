@@ -434,8 +434,15 @@ the last remaining source starts the chain over.
 
 Other apps can play tracks through this server. Everything the site can do is
 reachable with an **API key**: `Authorization: Bearer esm_…`. A key belongs to
-the account that made it, so its plays land on that account — queue, history,
-taste, exactly as if the website had done it.
+the account that made it, so its plays land on that account: playlists, taste
+and artist picks are the same ones the website uses, and anything the key adds
+shows up there.
+
+What a key does *not* share is a player. Each key is its own device
+(`key-<id>`), with its own queue, history and current track — so a script
+playing a track cannot start audio in your browser or move its view, and
+`/api/v1/state` reports what that key is doing rather than what your browser is
+doing.
 
 Keys are 43 random characters, stored **only as a SHA-256 hash** (the same
 pattern as sessions), shown once at creation, capped at 10 active per account,
@@ -447,7 +454,7 @@ the portal, which lives on another origin, authenticates.
 |---|---|---|---|
 | `GET` | `/api/v1/search?q=` | key | song search |
 | `POST` | `/api/v1/play` | key | `{track}` / `{videoId}` / `{q}` → starts it |
-| `GET` | `/api/v1/state` | key | player snapshot |
+| `GET` | `/api/v1/state` | key | this key's player snapshot |
 | `POST` | `/api/v1/stream-url/:id` | key | 5-minute signed stream URL, for a track in your player |
 | `GET` | `/api/v1/stream/:id?st=` | signed URL | ranged audio relay (206) |
 | `POST` | `/api/keys` | session | `{name}` → the key, once |
