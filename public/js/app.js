@@ -413,6 +413,18 @@ async function findVideo(t) {
   }
 }
 
+async function findSong(t) {
+  try {
+    const q = new URLSearchParams({ title: t.title || '', artist: t.artist || '' });
+    const res = await fetch(`/api/songfind?${q}`);
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data.track || null;
+  } catch {
+    return null;
+  }
+}
+
 // Which song a music video was swapped in for, so Audio can put it back. Kept
 // in the tab so a reload mid-video still knows what to return to.
 const PAIR_KEY = 'esmVideoPair';
@@ -444,8 +456,27 @@ async function setVideoMode(on) {
     // Back to the song, not just back to the artwork: the video's audio is a
     // different edit, so leaving it playing is not "audio mode".
     const cur = S?.current;
-    const back = cur && cur.video ? pairedAudio(cur.videoId) : null;
-    if (back && back.videoId !== cur.videoId) await send('play', { track: back });
+    if (cur && cur.video && !videoBusy) {
+      let back = pairedAudio(cur.videoId);
+
+      // A video opened straight from an artist's shelf has no song recorded,
+      // so go and find one.
+      if (!back) {
+        videoBusy = true;
+        toast('Finding the track…');
+        try {
+          back = await findSong(cur);
+        } finally {
+          videoBusy = false;
+        }
+        if (!back) toast('No separate track for this video');
+      }
+
+      if (back && back.videoId !== cur.videoId) {
+        rememberPair(cur.videoId, back);
+        await send('play', { track: back });
+      }
+    }
 
     lastViewSig = '';
     renderView();

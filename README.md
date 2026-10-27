@@ -412,6 +412,7 @@ the last playlist entry seeds radio so the fall-through lands on music.
 | `GET` | `/api/stream/:videoId` | ✓ | ranged audio relay, only for tracks in your own player |
 | `GET` | `/api/video/:videoId` | ✓ | ranged video relay for the same track |
 | `GET` | `/api/videofind?title=&artist=` | ✓ | the music video for a song, not its art track |
+| `GET` | `/api/songfind?title=&artist=` | ✓ | the song behind a music video |
 | `GET` | `/api/playlist/:id` | ✓ | playlist with tracks |
 | `GET` | `/api/artist/:id` | ✓ | artist profile: top songs and releases |
 | `GET` | `/api/album/:id` | ✓ | an album's tracks |
@@ -653,8 +654,11 @@ skip the lookup.
 turning Video off would otherwise leave the video's mix playing with only the
 picture hidden. The pair is remembered in the tab (`esmVideoPair`), so Audio
 switches playback back to the song it came from — and a reload mid-video still
-knows what to return to. A video opened directly from an artist page has no
-song to return to, so it keeps its own audio.
+knows what to return to. A video opened straight from an artist's shelf has no
+pair recorded, so `/api/songfind` looks the song up by title and artist, the
+mirror image of the video lookup and with the tie-break pointing at the shorter
+upload. If nothing matches, the video's own audio keeps playing and the UI says
+so.
 
 No YouTube client returns a muxed stream any more — audio and video are
 separate adaptive formats, and every other client is unplayable for this

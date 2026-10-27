@@ -7,7 +7,7 @@ import * as auth from '../_lib/auth.js';
 import { startOtp, verifyOtp, normEmail, validEmail } from '../_lib/otp.js';
 import { newChallenge, verifyChallenge } from '../_lib/captcha.js';
 import { createPlayer } from '../_lib/player.js';
-import { search as itSearch, setRegion, artistPage, albumPage, findMusicVideo } from '../_lib/innertube.js';
+import { search as itSearch, setRegion, artistPage, albumPage, findMusicVideo, findSongVersion } from '../_lib/innertube.js';
 import { getCatalog, warmCatalog, resolveArtistThumb } from '../_lib/catalog.js';
 import { getLyrics, peekLyrics, forgetLyrics } from '../_lib/lyrics.js';
 import { proxyAudio, proxyVideo } from '../_lib/stream.js';
@@ -681,6 +681,20 @@ export async function onRequest(ctx) {
     // check as the audio — if you may hear it, you may see it.
     // A song's own id is usually an art track — the cover encoded as a still.
     // This finds the actual music video for it.
+    // The other direction: the song behind a music video, for when Audio is
+    // pressed on a video that was opened straight from an artist's shelf.
+    if (path === '/songfind' && method === 'GET') {
+      const title = String(url.searchParams.get('title') || '');
+      const artist = String(url.searchParams.get('artist') || '');
+      if (!title) return json({ error: 'Pass ?title=' }, 400);
+      try {
+        return json({ track: await findSongVersion(title, artist) });
+      } catch (e) {
+        console.error('[songfind]', title, e?.message || e);
+        return json({ track: null });
+      }
+    }
+
     if (path === '/videofind' && method === 'GET') {
       const title = String(url.searchParams.get('title') || '');
       const artist = String(url.searchParams.get('artist') || '');
