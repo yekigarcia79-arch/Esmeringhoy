@@ -1699,12 +1699,48 @@ input[type="range"]:hover::-moz-range-thumb { opacity: 1; }
 @media (max-width: 820px) {
   :root { --hdr: 56px; --player: 150px; --pad: 18px; }
 
-  .app { grid-template-rows: var(--hdr) 1fr var(--player); }
+  .app { grid-template-rows: auto 1fr var(--player); }
   .body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
 
-  .topbar { gap: 14px; }
+  /* The bar is two rows on a phone: brand and account above, search across the
+     full width below. One row left the input ~60px wide, and the suggestion
+     panel is anchored to it, so the history list inherited that width and
+     every row came out clipped. */
+  .topbar {
+    flex-wrap: wrap;
+    gap: 0 12px;
+    padding: 10px var(--pad) 0;
+  }
+  .brand { order: 1; }
+  .brand-mark { font-size: 20px; }
+  .topbar-right { order: 2; margin-left: auto; }
+  .user-btn { max-width: 118px; }
+
   .brand-sub, .status, .search .hint { display: none; }
-  .search { max-width: none; }
+
+  .search {
+    order: 3;
+    flex: 0 0 100%;
+    max-width: none;
+    min-height: 44px;
+    padding: 10px 0;
+    margin-bottom: 8px;
+    gap: 12px;
+  }
+  .search .ic { width: 18px; height: 18px; }
+  .search input { font-size: 16px; }
+
+  /* Full-bleed, edge to edge. The panel is anchored to .search, so any future
+     squeeze on the input would clip the history list again; bleeding by the
+     page padding pins it to the viewport instead. */
+  .sug {
+    left: calc(-1 * var(--pad));
+    right: calc(-1 * var(--pad));
+    max-height: max(160px, calc(100dvh - 320px));
+    border-radius: 0 0 var(--r-md) var(--r-md);
+    border-left: 0;
+    border-right: 0;
+  }
 
   .side {
     flex-direction: row;
@@ -1928,7 +1964,7 @@ body::after {
 
 .topbar {
   position: relative;
-  z-index: 20;
+  z-index: 35;
   background: linear-gradient(180deg, rgba(6, 6, 6, 0.86), rgba(6, 6, 6, 0.58));
   -webkit-backdrop-filter: blur(var(--blur)) saturate(1.4);
   backdrop-filter: blur(var(--blur)) saturate(1.4);
