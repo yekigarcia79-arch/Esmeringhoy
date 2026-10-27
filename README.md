@@ -618,6 +618,7 @@ test-playback.mjs   14 assertions: replay after a track ends, and resume points
 test-region.mjs     18 assertions: the visitor's country, one catalogue each
 test-lyrics.mjs     27 assertions: the source cycle, its cache key, chain timing
 test-import.mjs     36 assertions: Exportify CSV, quoting, durations, the import command
+test-video.mjs      26 assertions: view counts, and which upload is "the video"
 test-access.mjs     stream rights per account, and the registration modes
 ```
 
@@ -660,12 +661,35 @@ frame goes full screen.
 **A song's own id is usually not a video.** Most YouTube Music "songs" are art
 tracks — the album cover encoded as a still — so playing the song id gives you
 a photograph in a video frame. Pressing Video therefore asks
-`/api/videofind?title=&artist=` for the actual music video: a video-filter
-search, scored on artist *and* title so lyric re-uploads are rejected, with ties
-broken towards the longer upload (the art track is song-length, the video is
-not). Playback then switches to that id, so picture and sound share one
-timeline. Tracks opened from an artist's video shelf already are videos and
-skip the lookup.
+`/api/videofind?title=&artist=&id=&dur=` for the actual music video. Playback
+then switches to that id, so picture and sound share one timeline. Tracks opened
+from an artist's video shelf already are videos and skip the lookup.
+
+The lookup runs three queries — the full credit, then the primary artist alone,
+then "title official video" — because an `&` in the credit ("Kendrick Lamar &
+SZA") pushes the official upload off the first page entirely. Every variant is
+asked and the whole pool is scored once; scoring query by query let a later,
+worse result win. The song's own id is excluded from the candidates, so the art
+track can never be the answer.
+
+Ranking, in order:
+
+1. names both the song **and** the artist (lyric re-uploads by third-party
+   channels fail this and are dropped);
+2. a clean title — not a lyric video, a cover, a remix, a sped-up edit or an
+   "(Audio)" upload;
+3. the artist's own channel, exactly;
+4. **audience** — an upload with three times the views of the alternative is the
+   one people mean, even when it is not the longer one;
+5. longer than the song, which is what separates a video from the song's own
+   upload when the two are otherwise identical;
+6. then plain popularity, then length.
+
+The duration tie-break is why `luther` returns its 5:12 video rather than the
+2:58 audio upload (184M views against 69M — a 2.7× gap, below the threshold),
+while `Die With A Smile` returns the official video (1.9B views, same length as
+the song) rather than a 98M-view upload that happens to run 30 seconds longer.
+`test-video.mjs` pins that order without touching the network.
 
 **Audio puts the song back.** Switching to a video replaces the track, so
 turning Video off would otherwise leave the video's mix playing with only the

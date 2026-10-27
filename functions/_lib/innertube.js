@@ -116,6 +116,20 @@ function parseDuration(s) {
   return 0;
 }
 
+// "5.2M views", "1,234 views", "3.2M plays". Video rows carry this where a song
+// row carries the album, and it is the popularity signal used to break ties
+// between two uploads that both look right.
+const VIEW_COUNT = /^([\d.,]+)\s*([KMB])?\s+(?:views?|plays?)$/i;
+
+export function viewCount(s) {
+  const m = VIEW_COUNT.exec(String(s || '').trim());
+  if (!m) return 0;
+  const n = Number(String(m[1]).replace(/,/g, ''));
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  const scale = { K: 1e3, M: 1e6, B: 1e9 }[String(m[2] || '').toUpperCase()] || 1;
+  return Math.round(n * scale);
+}
+
 function trackFromRenderer(r, fromRadio) {
   const t = {
     videoId: '',
@@ -123,6 +137,7 @@ function trackFromRenderer(r, fromRadio) {
     artist: '',
     album: '',
     plays: '',
+    views: 0,
     thumb: '',
     durationSec: 0,
     radio: !!fromRadio,
@@ -142,9 +157,19 @@ function trackFromRenderer(r, fromRadio) {
   if (subtitle) {
     const parts = splitBullets(subtitle);
     if (parts[0]) t.artist = parts[0];
-    const pm = /^([\d.,]+\s*[KMB]?)\s+plays?$/i.exec(parts[1] || '');
-    if (pm) t.plays = `${pm[1]} plays`;
-    else if (parts[1]) t.album = parts[1];
+
+    // A video row reads "Artist • 5.2M views". The count is not an album name,
+    // and it used to land in `album`, where the Now view would print it.
+    let viewAt = -1;
+    for (let i = 1; i < parts.length; i++) {
+      if (VIEW_COUNT.test(parts[i])) { viewAt = i; break; }
+    }
+    if (viewAt > 0) {
+      t.views = viewCount(parts[viewAt]);
+      t.plays = parts[viewAt];
+    }
+
+    if (parts[1] && viewAt !== 1) t.album = parts[1];
     t.durationSec = parseDuration(parts[parts.length - 1]);
   }
 
@@ -372,61 +397,93 @@ function covers(want, got) {
   return hit / Math.min(want.size, got.size) >= 0.6;
 }
 
-// A lyric video, a cover or a sped-up edit is not the music video, even when
-// the artist field looks right.
-const NOISY = /\b(lyrics?|sped\s*up|slowed|reverb|nightcore|8d|cover|remix|instrumental|karaoke|type\s*beat|reaction|tutorial|lesson|chords?|drum\s*cover)\b/i;
+// A lyric video, a cover, a sped-up edit or an "(Audio)" upload is not the music
+// video, even when the artist field looks right.
+const NOISY = /\b(lyrics?|sped\s*up|slowed|reverb|nightcore|8d|cover|remix|instrumental|karaoke|type\s*beat|reaction|tutorial|lesson|chords?|drum\s*cover|audio)\b/i;
+
+// Two uploads can both be "the right video", and the search payload cannot say
+// which one has a moving picture: the song's own upload and its music video are
+// often the same length and the same title. Audience is what separates them —
+// an upload with several times the views of the alternative is the one people
+// mean, even when it is not the longer one.
+const VIEWS_DOMINATE = 3;
 
 // Video results are polluted with lyric re-uploads, so a candidate has to match
 // both the artist and the title. The artist field on a video result is the
 // channel, which for an official video is the artist.
-function bestMatch(found, title, artist, preferLonger, wantDur = 0) {
+// Which of two candidates is the upload someone means, in order: the one that
+// names both the song and the artist; the one whose title is not a lyric, a
+// cover or an audio upload; the one from the artist's own channel; the one with
+// several times the audience; the one that is actually longer than the song;
+// then plain popularity; and only then the longer or closer one.
+export function outranks(a, b, preferLonger, want) {
+  if (a.score !== b.score) return a.score > b.score;
+  if (a.clean !== b.clean) return a.clean;
+  if (a.exact !== b.exact) return a.exact;
+
+  if (a.views > 0 && b.views > 0 && a.views !== b.views) {
+    const hi = Math.max(a.views, b.views);
+    const lo = Math.min(a.views, b.views);
+    if (hi >= lo * VIEWS_DOMINATE) return a.views > b.views;
+  }
+
+  if (a.videoish !== b.videoish) return a.videoish;
+
+  // Song rows carry no view count, so this only decides between two videos.
+  if (a.views > 0 && b.views > 0 && a.views !== b.views) return a.views > b.views;
+
+  if (!preferLonger && want > 0 && a.duration > 0 && b.duration > 0) {
+    return Math.abs(a.duration - want) < Math.abs(b.duration - want);
+  }
+  return preferLonger ? a.duration > b.duration : a.duration < b.duration;
+}
+
+// Everything that decides between two candidates, in one comparable shape.
+// Exported so test-video.mjs can pin the order without the network.
+export function rankCandidate(t, title, artist, preferLonger, wantDur = 0) {
   const wantT = loose(title);
   const wantA = loose(artist);
-  const wantTW = words(title);
-  const wantAW = words(artist);
+  const ta = loose(t.artist);
+  const tt = loose(t.title);
+
+  const artistHit = wantA && ta && (ta.includes(wantA) || wantA.includes(ta))
+    ? true
+    : covers(words(artist), words(t.artist));
+  const titleHit = wantT && tt && (tt.includes(wantT) || wantT.includes(tt))
+    ? true
+    : covers(words(title), words(t.title));
+
+  const duration = Number(t.durationSec) || 0;
+  const want = Number(wantDur) || 0;
+
+  return {
+    score: (artistHit ? 2 : 0) + (titleHit ? 1 : 0),
+    clean: !NOISY.test(String(t.title || '')),
+    // A real music video runs longer than the song it belongs to; the song's
+    // own upload is the same length and shows a still cover.
+    videoish: preferLonger && want > 0 && duration >= want + 15,
+    exact: !!wantA && !!ta && ta === wantA,
+    views: Number(t.views) || 0,
+    duration,
+  };
+}
+
+function bestMatch(found, title, artist, preferLonger, wantDur = 0) {
   const want = Number(wantDur) || 0;
 
   let best = null;
-  let bestScore = 0;
-  let bestNoisy = true;
-  let bestDur = 0;
+  let bestRank = null;
 
   for (const t of found) {
-    const ta = loose(t.artist);
-    const tt = loose(t.title);
+    const rank = rankCandidate(t, title, artist, preferLonger, want);
 
-    const artistHit = wantA && ta && (ta.includes(wantA) || wantA.includes(ta))
-      ? true
-      : covers(wantAW, words(t.artist));
-    const titleHit = wantT && tt && (tt.includes(wantT) || wantT.includes(tt))
-      ? true
-      : covers(wantTW, words(t.title));
-
-    const score = (artistHit ? 2 : 0) + (titleHit ? 1 : 0);
-
-    // An artist often lists the same song twice: the art track (song length)
-    // and the real video (longer, with an intro). Same score, so which one wins
-    // depends on where you are coming from — a clean title beats a "lyrics"
-    // upload either way, and a known duration settles the rest.
-    const duration = Number(t.durationSec) || 0;
-    const noisy = NOISY.test(String(t.title || ''));
-    const closer = best
-      ? (noisy !== bestNoisy
-        ? bestNoisy
-        : want > 0 && !preferLonger && bestDur > 0 && duration > 0
-          ? Math.abs(duration - want) < Math.abs(bestDur - want)
-          : preferLonger ? duration > bestDur : duration < bestDur)
-      : false;
-
-    if (score > bestScore || (score === bestScore && closer)) {
+    if (!best || outranks(rank, bestRank, preferLonger, want)) {
       best = t;
-      bestScore = score;
-      bestNoisy = noisy;
-      bestDur = duration;
+      bestRank = rank;
     }
   }
 
-  return bestScore >= 3 ? best : null;
+  return bestRank && bestRank.score >= 3 ? best : null;
 }
 
 // Search is noisy enough that the official video is often not on the first
@@ -454,56 +511,44 @@ function queryVariants(title, artist, suffix) {
   return out;
 }
 
-// How much a candidate looks like the thing being asked for. For a music video
-// that means a clean upload clearly longer than the song; for a song it just
-// means not a lyric re-upload.
-function matchRank(t, wantDur, preferLonger) {
-  const dur = Number(t.durationSec) || 0;
-  const noisy = NOISY.test(String(t.title || ''));
-  if (!preferLonger) return noisy ? 0 : 2;
-  const longer = wantDur > 0 && dur >= wantDur + 15;
-  if (!noisy && longer) return 3;
-  if (!noisy) return 2;
-  if (longer) return 1;
-  return 0;
-}
-
 async function findAcross(queries, title, artist, preferLonger, wantDur, fetchRows, excludeId = '') {
   const seen = new Set();
-  const stopAt = preferLonger ? 3 : 2;
-  let best = null;
-  let bestRank = -1;
+  const pool = [];
 
-  for (const q of queries) {
-    let rows = [];
-    try {
-      rows = await fetchRows(q);
-    } catch {
-      rows = [];
-    }
-
-    const fresh = [];
-    for (const r of rows) {
+  const take = (rows) => {
+    for (const r of rows || []) {
       if (!r?.videoId || seen.has(r.videoId)) continue;
       seen.add(r.videoId);
       // The song's own id is its art track: the cover encoded as a still. It is
       // never the answer to "show me the video".
       if (excludeId && r.videoId === excludeId) continue;
-      fresh.push(r);
+      pool.push(r);
     }
-
-    const hit = bestMatch(fresh, title, artist, preferLonger, wantDur);
-    if (!hit) continue;
-
-    const rank = matchRank(hit, wantDur, preferLonger);
-    if (rank > bestRank) {
-      best = hit;
-      bestRank = rank;
+  };
+  const grab = async (q) => {
+    try {
+      take(await fetchRows(q));
+    } catch {
+      // One dead query is not a dead lookup.
     }
-    if (bestRank >= stopAt) break;
+  };
+
+  if (preferLonger) {
+    // A music video is often not on the first page of the first query, so every
+    // variant is asked and the whole pool is scored once. Scoring query by query
+    // and keeping the winner is how a 1.9-billion-view official video lost to a
+    // longer upload that merely turned up later.
+    await Promise.all(queries.slice(0, 2).map(grab));
+    for (const q of queries.slice(2)) await grab(q);
+    return bestMatch(pool, title, artist, preferLonger, wantDur);
   }
 
-  return best;
+  for (const q of queries) {
+    await grab(q);
+    const hit = bestMatch(pool, title, artist, preferLonger, wantDur);
+    if (hit) return hit;
+  }
+  return null;
 }
 
 export function findMusicVideo(title, artist, excludeId = '', wantDur = 0) {
