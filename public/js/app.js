@@ -447,15 +447,24 @@ audio.addEventListener('error', () => {
   explainFailure(loadedId);
 });
 
-// The toast used to be a guess. Ask the endpoint what it actually said: 403 is
-// a rights refusal, 429 is the rate limit, 502 is the proxy failing upstream.
+// The toast used to be a guess. Ask the endpoint what it actually said, and say
+// what that means: 403 is a rights refusal, 429 is the rate limit, 502 is the
+// proxy failing upstream. Each one needs a different thing from you.
+const FAIL_WHY = {
+  403: 'that track is no longer in your player',
+  429: 'too many requests — give it a few minutes',
+  502: 'YouTube did not hand it over — try again',
+};
+
 async function explainFailure(id) {
-  let why = '';
+  let status = 0;
   try {
     const r = await fetch(audioUrl(id), { method: 'HEAD', headers: { range: 'bytes=0-1' } });
-    if (r.status !== 200 && r.status !== 206) why = String(r.status);
+    status = r.status;
   } catch {}
-  toast(why ? `Could not load this track (${why})` : 'Could not load this track');
+
+  const why = FAIL_WHY[status];
+  toast(why ? `Could not load this track — ${why}` : 'Could not load this track');
 }
 
 async function findVideo(t) {
