@@ -652,6 +652,30 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     else S.lyricOffsets[S.current.videoId] = snapped;
   }
 
+  function cycleLyricsSource(from) {
+    if (!S.hasCurrent || !S.current) {
+      S.status = 'Nothing playing';
+      return;
+    }
+
+    const order = S.lyricSources.length ? S.lyricSources : DEFAULT_ORDER;
+    const skip = Array.isArray(S.current.skipSources)
+      ? S.current.skipSources.filter((id) => order.includes(id))
+      : [];
+
+    if (from && order.includes(from) && !skip.includes(from)) skip.push(from);
+    const added = skip.includes(from);
+
+    const restart = skip.length >= order.length;
+    if (restart) skip.length = 0;
+
+    S.current = { ...S.current, skipSources: skip.slice() };
+
+    if (restart) S.status = 'Lyrics: starting over';
+    else if (added) S.status = `Lyrics: skipping ${SOURCES.find((s) => s.id === from)?.name || from}`;
+    else S.status = 'Lyrics: searching again';
+  }
+
   async function dispatch(msg) {
     const cmd = String(msg?.cmd || '');
 
@@ -757,6 +781,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       case 'playlistPlay': playlistStart(String(msg.id || ''), Number(msg.index) || 0); break;
 
       case 'lyricsOffset': setLyricOffset(Number(msg.sec) || 0); break;
+      case 'lyricsCycle': cycleLyricsSource(String(msg.from || '')); break;
       case 'setLyricSources':
         S.lyricSources = sanitizeSources(msg.sources);
         S.status = `Lyrics: ${S.lyricSources.length} source${S.lyricSources.length === 1 ? '' : 's'}`;

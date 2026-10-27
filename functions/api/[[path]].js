@@ -8,7 +8,7 @@ import { newChallenge, verifyChallenge } from '../_lib/captcha.js';
 import { createPlayer } from '../_lib/player.js';
 import { search as itSearch } from '../_lib/innertube.js';
 import { getCatalog, warmCatalog, resolveArtistThumb } from '../_lib/catalog.js';
-import { getLyrics, peekLyrics } from '../_lib/lyrics.js';
+import { getLyrics, peekLyrics, forgetLyrics } from '../_lib/lyrics.js';
 import { proxyAudio } from '../_lib/stream.js';
 import * as keys from '../_lib/keys.js';
 import * as limits from '../_lib/limits.js';
@@ -46,7 +46,7 @@ async function loadPlayer(ctx, env, userId) {
 async function decorate(ctx, env, snap) {
   if (!snap.hasCurrent || !snap.current?.videoId) return snap;
 
-  const cached = await peekLyrics(env, snap.current.videoId, snap.lyricSources);
+  const cached = await peekLyrics(env, snap.current, snap.lyricSources);
   snap.lyrics = cached || {
     loaded: false, synced: false, instrumental: false, notFound: false,
     plain: '', lines: [], source: '', sourceName: '',
@@ -597,6 +597,12 @@ export async function onRequest(ctx) {
 
       const before = JSON.stringify(player.serialize());
       ctx.waitUntil(persistBackground(env, userId, player, before).catch(() => {}));
+
+      // Cycling drops the cached answer for this skip set, so the chain really
+      // runs again instead of replaying what is already stored.
+      if (body.cmd === 'lyricsCycle') {
+        await forgetLyrics(env, snap.current, snap.lyricSources).catch(() => {});
+      }
 
       return json(await decorate(ctx, env, snap));
     }

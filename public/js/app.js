@@ -1372,7 +1372,7 @@ $('#view').addEventListener('click', async (e) => {
       send('lyricsOffset', { sec: (S.lyOffset || 0) - 0.5 });
       break;
     case 'lyrcycle':
-      send('lyricsCycle');
+      send('lyricsCycle', { from: S?.lyrics?.source || '' });
       break;
     case 'lyrSources':
       openSourceModal();

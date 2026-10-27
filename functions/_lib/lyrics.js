@@ -254,14 +254,29 @@ export function sanitizeSources(list) {
 
 const orderKey = (order) => (order && order.length ? order.join(',') : DEFAULT_ORDER.join(','));
 
+const skipKey = (track) => {
+  const s = Array.isArray(track?.skipSources) ? track.skipSources.filter((x) => SOURCE_IDS.has(x)) : [];
+  return s.length ? `:s=${[...s].sort().join('+')}` : '';
+};
+
+const lyricsKey = (videoId, order, track) => `lyrics:${videoId}:${orderKey(order)}${skipKey(track)}`;
+
 const empty = () => ({
   loaded: true, synced: false, instrumental: false, notFound: false,
   plain: '', lines: [], source: '', sourceName: '',
 });
 
-export async function peekLyrics(env, videoId, order) {
-  if (!videoId) return null;
-  return cacheGet(env, `lyrics:${videoId}:${orderKey(order)}`);
+export async function peekLyrics(env, track, order) {
+  if (!track?.videoId) return null;
+  return cacheGet(env, lyricsKey(track.videoId, order, track));
+}
+
+export async function forgetLyrics(env, track, order) {
+  if (!track?.videoId) return;
+  const list = sanitizeSources(order);
+  try {
+    await writeCache(env, lyricsKey(track.videoId, list, track), null, 0);
+  } catch {}
 }
 
 const running = new Set();
@@ -270,7 +285,7 @@ export async function getLyrics(env, track, order) {
   if (!track?.videoId) return { ...empty(), notFound: true };
 
   const list = sanitizeSources(order);
-  const key = `lyrics:${track.videoId}:${orderKey(list)}`;
+  const key = lyricsKey(track.videoId, list, track);
   const cached = await cacheGet(env, key);
   if (cached) return cached;
   if (running.has(key)) return null;

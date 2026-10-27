@@ -219,7 +219,7 @@ use it and should not see it. The Function relays byte ranges.
 | **Two shuffles** | queue: random index, erase. Playlist: Fisher-Yates pass excluding current |
 | **Repeat** | off / all / one; repeat-one keeps playlist mode |
 | **Taste profile** | +0.05 for ≥70% played, −0.10 under 25%, ±1 clamp, per account |
-| **Lyrics chain** | 6 providers, first **synced** wins, plain as fallback, ±5 s duration match, LRC coverage check, 24 h miss TTL, per-track offset |
+| **Lyrics chain** | 6 providers, first **synced** wins, plain as fallback, ±5 s duration match, LRC coverage check, 24 h miss TTL, per-track offset and per-track skip list |
 | **Region** | Cloudflare trace → country.is → ipwho.is → ip-api → locale, 24 h cache. Label only. |
 | **Artist discovery** | 40 from `FEmusic_charts` + 50 global from kworb + iTunes artwork per tile |
 
@@ -360,12 +360,18 @@ the last playlist entry seeds radio so the fall-through lands on music.
 | `GET` | `/api/captcha` | — | a fresh challenge (art + piece) |
 | `POST` | `/api/captcha/verify` | — | `{id, x, moves, ms}` → pass cookie |
 
-Commands: `search`, `play`, `next`, `prev`, `ended`, `togglePlay`, `transport`,
-`volume`, `shuffle`, `repeat`, `queueAppend`, `queueNext`, `queuePlayAt`,
-`queueRemove`, `queueMove`, `queueClear`, `playlistCreate`, `playlistDelete`,
-`playlistRename`, `playlistAdd`, `playlistRemove`, `playlistMove`, `playlistPlay`,
-`toggleArtist`, `clearArtists`, `buildMix`, `changeArtists`, `skipGate`,
-`lyricsOffset`, `setView`.
+Commands: `back`, `search`, `play`, `next`, `prev`, `ended`, `togglePlay`,
+`transport`, `volume`, `shuffle`, `repeat`, `queueAppend`, `queueNext`,
+`queuePlayAt`, `queueRemove`, `queueMove`, `queueClear`, `playlistCreate`,
+`playlistDelete`, `playlistRename`, `playlistAdd`, `playlistRemove`,
+`playlistMove`, `playlistPlay`, `toggleArtist`, `clearArtists`, `buildMix`,
+`changeArtists`, `skipGate`, `clearHistory`, `clearSearches`, `lyricsOffset`,
+`lyricsCycle`, `setLyricSources`, `setView`.
+
+`lyricsCycle` takes `{ from }` — the source currently on screen. It is added to
+that track's `skipSources`, the chain re-runs without it, and the cached answer
+for that skip set is dropped first so the button always does something. Skipping
+the last remaining source starts the chain over.
 
 ---
 
@@ -512,6 +518,7 @@ test-captcha.mjs    14 assertions: gate challenge, tolerance, single use
 test-e2e.mjs        48 assertions: the mechanics
 test-api.mjs        keys, bearer auth, /api/v1, CORS, signed stream URLs
 test-rules.mjs      46 assertions: counters, budget, stream rights, registration
+test-lyrics.mjs     22 assertions: the source cycle, and the cache key it needs
 test-access.mjs     stream rights per account, and the registration modes
 ```
 
@@ -581,13 +588,21 @@ own session, cross-origin refusal.
 edits, the next cascade, repeat-one, playlists, playlist mode surviving across
 requests, persistence.
 
-`test-rules.mjs` — the only suite that needs no server. It stubs D1 with a Map
+`test-rules.mjs` — one of two suites that need no server. It stubs D1 with a Map
 and pins `Date.now`, so it can walk a window forward in milliseconds. It covers
 the counters (including the case that matters: a counter that is still being
 hit must still reach the end of its window), the 4 GB audio budget — a heavy day
 is 9.4% of it, a script is stopped at 741 tracks — and both access rules: a
 stream request naming a search result rather than a track you have, and every
 registration mode including an unset invite code.
+
+`test-lyrics.mjs` — also serverless. Pins `Date.now` and stubs the cache table.
+It covers the source cycle (a click skips the source on screen, skips
+accumulate, an unknown id is ignored, skipping the last one starts over, a new
+track starts clean) and the thing that would quietly break it: the skip set is
+part of the lyrics cache key, so a skipped source cannot be served from the
+entry cached before it was skipped — while an un-skipped read still hits the old
+key, so existing cached lyrics survive the change.
 
 `test-access.mjs` — anonymous streaming is refused; an empty player grants
 nothing; a search result is *not* streamable until it is played; the current
