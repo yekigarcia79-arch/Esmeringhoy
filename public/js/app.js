@@ -329,6 +329,14 @@ function syncAudio(s) {
     audio.src = audioUrl(cur.videoId);
     audio.load();
     resumePosition(cur.videoId);
+    retriedId = '';
+    failedId = '';
+  }
+
+  // Do not hammer a track that just failed; give it half a minute.
+  if (failedId === cur.videoId && Date.now() - failedAt < 30000) {
+    applyVolume(s);
+    return;
   }
 
   if (s.transport === 'playing' || s.transport === 'loading') {
@@ -405,11 +413,50 @@ audio.addEventListener('timeupdate', () => {
 
 window.addEventListener('pagehide', rememberPosition);
 
+// A track whose stream failed. Without this the poll re-plays the same src
+// every 1.5 s, which spams the toast and burns the stream rate limit — and
+// once that limit trips, every track fails and the player looks dead.
+let failedId = '';
+let failedAt = 0;
+let retriedId = '';
+
 audio.addEventListener('error', () => {
   if (!loadedId) return;
-  toast('Could not load this track');
-  if (S) S.transport = 'idle';
+
+  // One quiet retry: a stale resolved URL or a blip usually clears.
+  if (retriedId !== loadedId) {
+    retriedId = loadedId;
+    setTimeout(() => {
+      if (loadedId !== retriedId) return;
+      audio.load();
+      audio.play().catch(() => {});
+    }, 1500);
+    return;
+  }
+
+  failedId = loadedId;
+  failedAt = Date.now();
+
+  // Say so honestly rather than leaving the bar showing "playing" in silence.
+  if (S) {
+    S.transport = 'paused';
+    renderPlayer();
+  }
+  send('transport', { state: 'paused' }, { silent: true });
+
+  explainFailure(loadedId);
 });
+
+// The toast used to be a guess. Ask the endpoint what it actually said: 403 is
+// a rights refusal, 429 is the rate limit, 502 is the proxy failing upstream.
+async function explainFailure(id) {
+  let why = '';
+  try {
+    const r = await fetch(audioUrl(id), { method: 'HEAD', headers: { range: 'bytes=0-1' } });
+    if (r.status !== 200 && r.status !== 206) why = String(r.status);
+  } catch {}
+  toast(why ? `Could not load this track (${why})` : 'Could not load this track');
+}
 
 async function findVideo(t) {
   try {
