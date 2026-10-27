@@ -35,6 +35,8 @@ function freshState() {
     mixArtists: [],
     mixLoading: false,
     mixStartedAt: 0,
+    // A follow that arrived while the mix was still building.
+    mixQueued: null,
 
     homePicks: [],
     homePicksSource: 0,
@@ -629,7 +631,14 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
   }
 
   async function buildMix(names = S.selectedArtists) {
-    if (S.mixLoading) return;
+    if (S.mixLoading) {
+      // Following a second artist while the first mix is still building must
+      // not be dropped on the floor: remember it and run it afterwards.
+      S.mixQueued = names.slice();
+      return;
+    }
+    S.mixQueued = null;
+
     S.mixArtists = names.slice();
     S.mix = [];
     S.mixLoading = names.length > 0;
@@ -662,6 +671,13 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     S.mixStartedAt = 0;
     S.status = `${S.mix.length} tracks, alternating ${names.length} artists`;
     buildHomePicks();
+
+    // A follow that arrived mid-build.
+    if (S.mixQueued) {
+      const next = S.mixQueued;
+      S.mixQueued = null;
+      if (next.join('\u0000') !== names.join('\u0000')) background(buildMix(next));
+    }
   }
 
   function toggleArtist(name) {
@@ -673,6 +689,50 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     }
     S.selectedArtists.push(name);
     return true;
+  }
+
+  // Following an artist from their profile is the same act as adding them to
+  // the mix — that list is the one thing that decides what the player puts in
+  // front of you — so a follow is enough to make their tracks show up there,
+  // and a follow also settles the first-run gate.
+  const FOLLOW_MAX = 40;
+
+  function followArtist(name, on) {
+    const who = String(name || '').trim();
+    if (!who) return false;
+
+    const i = S.selectedArtists.indexOf(who);
+    const want = on === undefined ? i < 0 : !!on;
+
+    if (want && i < 0) {
+      if (S.selectedArtists.length >= FOLLOW_MAX) {
+        S.status = `You can follow ${FOLLOW_MAX} artists at a time`;
+        return false;
+      }
+      S.selectedArtists.push(who);
+    } else if (!want && i >= 0) {
+      S.selectedArtists.splice(i, 1);
+    } else {
+      return want;
+    }
+
+    S.artistGate = false;
+
+    if (!S.selectedArtists.length) {
+      // Nothing left to build from; an empty mix is the honest answer.
+      S.mix = [];
+      S.mixArtists = [];
+      S.mixLoading = false;
+      S.status = `Unfollowed ${who}`;
+      return want;
+    }
+
+    // Start the rebuild, then say what the person just did — buildMix sets its
+    // own "building" status first, and the per-artist progress takes over from
+    // there.
+    background(buildMix(S.selectedArtists));
+    S.status = want ? `Following ${who}` : `Unfollowed ${who}`;
+    return want;
   }
 
   function confirmArtists(force = false) {
@@ -804,6 +864,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
         break;
 
       case 'toggleArtist': toggleArtist(String(msg.name || '')); break;
+      case 'followArtist': followArtist(String(msg.name || ''), msg.on === undefined ? undefined : !!msg.on); break;
       case 'clearArtists': S.selectedArtists = []; break;
       case 'buildMix':
         S.artistGate = false;

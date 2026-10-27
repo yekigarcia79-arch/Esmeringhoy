@@ -278,7 +278,7 @@ back does not return to the form.
 | **Lyrics chain** | 6 providers asked **in parallel** and read in preference order, first **synced** wins, plain as fallback, ±5 s duration match, LRC coverage check, 4 s per request, 24 h miss TTL, per-track offset and skip list |
 | **Region** | `request.cf.country` — the visitor's country, resolved by Cloudflare at the edge. One catalogue per country, cached separately. |
 | **Artist discovery** | 40 from `FEmusic_charts` + 50 global from kworb + iTunes artwork per tile |
-| **Artist profile** | search runs the song filter *and* the artist filter at once, so a name resolves to a profile; one browse gives the header, the "Top songs" shelf, the video carousel and the album/single carousels |
+| **Artist profile** | search runs the song filter *and* the artist filter at once, so a name resolves to a profile; one browse gives the header, the "Top songs" shelf, the video carousel and the album/single carousels. **Follow** on the profile adds the artist to the mix list and rebuilds it, so their tracks start appearing in *Your mix* |
 
 ---
 
@@ -427,7 +427,8 @@ Commands: `back`, `search`, `play`, `playList`, `next`, `prev`, `ended`, `toggle
 `transport`, `volume`, `shuffle`, `repeat`, `queueAppend`, `queueNext`,
 `queuePlayAt`, `queueRemove`, `queueMove`, `queueClear`, `playlistCreate`,
 `playlistDelete`, `playlistRename`, `playlistAdd`, `playlistRemove`,
-`playlistMove`, `playlistPlay`, `playlistImport`, `toggleArtist`, `clearArtists`, `buildMix`,
+`playlistMove`, `playlistPlay`, `playlistImport`, `toggleArtist`, `followArtist`,
+`clearArtists`, `buildMix`,
 `changeArtists`, `skipGate`, `clearHistory`, `clearSearches`, `lyricsOffset`,
 `lyricsCycle`, `setLyricSources`, `setView`.
 
@@ -619,6 +620,7 @@ test-region.mjs     18 assertions: the visitor's country, one catalogue each
 test-lyrics.mjs     27 assertions: the source cycle, its cache key, chain timing
 test-import.mjs     36 assertions: Exportify CSV, quoting, durations, the import command
 test-video.mjs      26 assertions: view counts, and which upload is "the video"
+test-follow.mjs     18 assertions: following an artist, the mix list, its ceiling
 test-access.mjs     stream rights per account, and the registration modes
 ```
 

@@ -911,7 +911,7 @@ function viewSignature() {
   if (!S) return '';
   switch (S.view) {
     case 'search': return `search:${S.results.length}:${S.status}:${S.artistHit?.browseId || ''}`;
-    case 'artist': return `ar:${artistDetail?.id || ''}:${artistDetail?.loading ? 1 : 0}:${artistDetail?.tracks?.length ?? -1}`;
+    case 'artist': return `ar:${artistDetail?.id || ''}:${artistDetail?.loading ? 1 : 0}:${artistDetail?.tracks?.length ?? -1}:${(S.selectedArtists || []).includes(artistDetail?.name) ? 1 : 0}`;
     case 'mix': return `mix:${S.mix?.length}:${S.mixLoading}:${S.selectedArtists.join(',')}`;
     case 'playlists': return `pl:${plDetail?.id || ''}:${plDetail?.tracks?.length ?? -1}:${S.playlists.length}`;
     case 'queue': return `q:${S.queueCount}:${S.current?.videoId || ''}:${S.transport}`;
@@ -1137,6 +1137,9 @@ function renderArtistView() {
   }
 
   const albums = a.albums || [];
+  // Following an artist is what puts their tracks in the mix, so the button
+  // reads the same list the mix is built from.
+  const followed = (S?.selectedArtists || []).includes(a.name);
 
   return `
     <button class="btn ghost" data-act="artistback" style="margin-bottom:22px">${icon('back')} Back to search</button>
@@ -1151,7 +1154,12 @@ function renderArtistView() {
           ${videos.length ? `<span class="chip">${videos.length} videos</span>` : ''}
           ${albums.length ? `<span class="chip">${albums.length} releases</span>` : ''}
         </div>
-        ${tracks.length ? `<div class="pl-actions"><button class="btn primary" data-act="artistplay">Play top songs</button></div>` : ''}
+        <div class="pl-actions">
+          ${tracks.length ? `<button class="btn primary" data-act="artistplay">Play top songs</button>` : ''}
+          <button class="btn ${followed ? 'on' : ''}" data-act="artistfollow"
+            aria-pressed="${followed ? 'true' : 'false'}"
+            title="${followed ? 'Stop following' : 'Add to your mix'}">${followed ? 'Following' : 'Follow'}</button>
+        </div>
       </div>
     </header>
     ${tracks.length ? `
@@ -2199,6 +2207,14 @@ $('#view').addEventListener('click', async (e) => {
     case 'artistplay':
       if (artistDetail?.tracks?.length) send('playList', { tracks: artistDetail.tracks });
       break;
+    case 'artistfollow': {
+      const name = artistDetail?.name;
+      if (!name) break;
+      const on = !(S?.selectedArtists || []).includes(name);
+      send('followArtist', { name, on });
+      toast(on ? `Following ${name} — added to your mix` : `Unfollowed ${name}`);
+      break;
+    }
 
     case 'plopen': {
       const id = node.dataset.id;
