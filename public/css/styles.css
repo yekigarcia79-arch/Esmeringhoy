@@ -1006,6 +1006,33 @@ button.lyr-line:active { transform: scale(0.995); }
 
 .np-big img { width: 100%; height: 100%; object-fit: cover; }
 
+/* The picture replaces the artwork, so the frame goes 16:9 to match it. */
+.np-video-wrap {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: #000;
+}
+
+.np-video-wrap video {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+  background: #000;
+  cursor: zoom-in;
+}
+
+.np-video-hint {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  font: 500 9.5px/1 var(--font-mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.72);
+  pointer-events: none;
+}
+
 .np-info h1 {
   font-family: var(--font-display);
   font-weight: 400;
@@ -1084,6 +1111,28 @@ button.lyr-line:active { transform: scale(0.995); }
 .np-art.playing .np-ring { opacity: 1; }
 
 .np-text { min-width: 0; }
+
+.np-video {
+  display: inline-block;
+  margin-top: 5px;
+  font: 500 9.5px/1 var(--font-mono);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 5px 10px;
+  transition: color var(--t) var(--ease), border-color var(--t) var(--ease),
+    background var(--t) var(--ease);
+}
+
+.np-video:hover { color: var(--ink); border-color: var(--line-2); }
+
+.np-video.on {
+  color: var(--black);
+  background: var(--ink);
+  border-color: var(--ink);
+}
 
 .np-title {
   font-size: 13px;

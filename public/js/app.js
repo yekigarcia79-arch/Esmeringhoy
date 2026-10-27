@@ -244,6 +244,11 @@ let endedRev = -1;
 let endedId = '';
 let endedSeq = -1;
 
+// Video is the same track, different picture: a muted video stream played
+// against the audio element, which stays the clock and the sound.
+let videoMode = false;
+let videoEl = null;
+
 // Where this tab was in the current track, so a discarded or reloaded tab
 // resumes instead of starting the song over.
 const POS_KEY = 'esmPos';
@@ -395,6 +400,76 @@ audio.addEventListener('error', () => {
   if (S) S.transport = 'idle';
 });
 
+function setVideoMode(on) {
+  if (on && IS_MOBILE) {
+    openAppSheet();
+    return;
+  }
+  if (on && !S?.current) return;
+  videoMode = !!on;
+  lastViewSig = '';
+  if (videoMode && S.view !== 'now') {
+    go('now');
+    return;
+  }
+  renderView();
+  renderPlayer();
+}
+
+// The video element only exists while the Now view is on screen, so it is
+// mounted after each render and dropped when the view goes away.
+function mountVideo() {
+  const el = $('#npVideo');
+
+  if (!el) {
+    if (videoEl) {
+      videoEl.pause();
+      videoEl.removeAttribute('src');
+      videoEl.load();
+    }
+    videoEl = null;
+    return;
+  }
+
+  const id = S?.current?.videoId;
+  if (!id) return;
+
+  if (el.dataset.for !== id) {
+    el.dataset.for = id;
+    el.src = `/api/video/${encodeURIComponent(id)}`;
+    el.addEventListener('error', () => {
+      if (!videoMode) return;
+      toast('No video for this track');
+      setVideoMode(false);
+    }, { once: true });
+    el.addEventListener('click', () => {
+      if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
+      else if (el.webkitEnterFullscreen) el.webkitEnterFullscreen();
+    });
+  }
+
+  videoEl = el;
+  syncVideo(true);
+}
+
+// The audio element is the clock. The video is muted and nudged back into
+// line when it drifts, rather than being seeked every frame.
+function syncVideo(force = false) {
+  if (!videoMode || !videoEl || !videoEl.getAttribute('src')) return;
+
+  if (force || Math.abs(videoEl.currentTime - audio.currentTime) > 0.45) {
+    videoEl.currentTime = audio.currentTime || 0;
+  }
+
+  if (audio.paused) {
+    if (!videoEl.paused) videoEl.pause();
+  } else if (videoEl.paused) {
+    videoEl.play().catch(() => {});
+  }
+}
+
+$('#btnVideo').addEventListener('click', () => setVideoMode(!videoMode));
+
 let ambientLayer = 0;
 let ambientId = null;
 
@@ -482,6 +557,13 @@ function renderPlayer() {
     ? [cur.artist, cur.album].filter(Boolean).join('  ·  ') || '—'
     : 'Pick a track to begin';
 
+  const vb = $('#btnVideo');
+  vb.hidden = !has || IS_MOBILE;
+  vb.classList.toggle('on', videoMode);
+  vb.setAttribute('aria-pressed', videoMode ? 'true' : 'false');
+  vb.textContent = videoMode ? 'Audio' : 'Video';
+  vb.title = videoMode ? 'Back to the artwork' : 'Watch the video';
+
   $('#npArt').classList.toggle('playing', S.transport === 'playing');
 
   const playing = S.transport === 'playing';
@@ -525,7 +607,7 @@ function viewSignature() {
     case 'playlists': return `pl:${plDetail?.id || ''}:${plDetail?.tracks?.length ?? -1}:${S.playlists.length}`;
     case 'queue': return `q:${S.queueCount}:${S.current?.videoId || ''}:${S.transport}`;
     case 'lyrics': return `ly:${S.current?.videoId || ''}:${S.lyrics?.source || ''}:${S.lyrics?.lines?.length || 0}`;
-    case 'now': return `now:${S.current?.videoId || ''}`;
+    case 'now': return `now:${S.current?.videoId || ''}:${videoMode ? 1 : 0}`;
     default: return `home:${S.picks.length}:${S.jump.length}:${CAT.trending.length}:${S.mixCount}`;
   }
 }
@@ -554,6 +636,7 @@ function renderView() {
 
 
   $('#content').scrollTop = scroll;
+  mountVideo();
   refreshLiveBits();
 }
 
@@ -1052,9 +1135,13 @@ function renderNowView() {
       ? esc(lyr.plain.split('\n').slice(0, 3).join('\n'))
       : 'No lyrics yet.';
 
+  const big = videoMode
+    ? `<div class="np-big np-video-wrap"><video id="npVideo" muted playsinline preload="metadata"></video><span class="np-video-hint">Click for full screen</span></div>`
+    : `<div class="np-big">${art(cur.thumb, cur.title)}</div>`;
+
   return `
     <div class="np-view">
-      <div class="np-big">${art(cur.thumb, cur.title)}</div>
+      ${big}
       <div class="np-info">
         <p class="eyebrow">${S.transport === 'playing' ? 'Now playing' : S.transport === 'paused' ? 'Paused' : 'Loaded'}</p>
         <h1>${esc(cur.title)}</h1>
@@ -1792,6 +1879,7 @@ function frame() {
   if (dur) $('#tDur').textContent = fmt(dur);
 
   if (S.view === 'lyrics') updateLyricHighlight();
+  syncVideo();
   if (S.view === 'queue') {
     const bar = $('.now-card .mini-bar i');
     if (bar && dur) bar.style.width = `${(pos / dur) * 100}%`;

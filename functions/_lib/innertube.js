@@ -11,6 +11,11 @@ const ARTIST_FILTER = 'EgWKAQIgAWoKEAkQChAFEAMQBA%3D%3D';
 const ITAG_OPUS_FIRST = [251, 250, 249, 140, 139];
 const ITAG_AAC_FIRST = [140, 139, 251, 250, 249];
 
+// No client returns a muxed stream any more, so video is resolved alongside
+// the audio and played muted against it. mp4 first for the widest support,
+// 720p before 1080p so a phone does not pull 4K.
+const ITAG_VIDEO_FIRST = [136, 135, 134, 137, 247, 244];
+
 let _visitorData = null;
 let _gl = 'US';
 
@@ -367,6 +372,13 @@ export async function player(videoId, { preferOpus = true } = {}) {
   }
 
   const formats = data?.streamingData?.adaptiveFormats || [];
+
+  // Resolved here rather than in a second call: one player request answers
+  // both "what does this sound like" and "is there a picture".
+  const vf = ITAG_VIDEO_FIRST
+    .map((want) => formats.find((x) => x.itag === want && x.url))
+    .find(Boolean);
+
   const order = preferOpus ? ITAG_OPUS_FIRST : ITAG_AAC_FIRST;
   for (const want of order) {
     const f = formats.find((x) => x.itag === want && x.url);
@@ -375,6 +387,9 @@ export async function player(videoId, { preferOpus = true } = {}) {
       url: f.url,
       itag: want,
       mime: String(f.mimeType || 'audio/webm').split(';')[0],
+      videoUrl: vf ? vf.url : '',
+      videoItag: vf ? vf.itag : 0,
+      videoMime: vf ? String(vf.mimeType || 'video/mp4').split(';')[0] : '',
       length: Number(f.contentLength || 0),
       loudness: data?.playerConfig?.audioConfig?.loudnessDb,
       durationSec: Number(data?.videoDetails?.lengthSeconds || 0),

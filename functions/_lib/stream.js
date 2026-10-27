@@ -37,6 +37,9 @@ export async function resolve(videoId, { force = false, env = null } = {}) {
     url: p.url,
     itag: p.itag,
     mime: p.mime,
+    videoUrl: p.videoUrl || '',
+    videoItag: p.videoItag || 0,
+    videoMime: p.videoMime || '',
     expiresAt: expiryOf(p.url) || now + 3600,
   };
   cache.set(videoId, entry);
@@ -62,17 +65,31 @@ function upstreamFetch(url, range, method) {
 }
 
 export async function proxyAudio(request, videoId, env) {
+  return relay(request, videoId, env, 'audio');
+}
+
+// Video is a separate adaptive stream with no audio track of its own; the
+// browser plays it muted against the audio element.
+export async function proxyVideo(request, videoId, env) {
+  return relay(request, videoId, env, 'video');
+}
+
+async function relay(request, videoId, env, kind) {
   if (!/^[A-Za-z0-9_-]{5,20}$/.test(videoId || '')) {
     return new Response('bad id', { status: 400 });
   }
 
+  const urlOf = (e) => (kind === 'video' ? e.videoUrl : e.url);
   const range = request.headers.get('range');
   let entry;
   let upstream;
 
   try {
     entry = await resolve(videoId, { env });
-    upstream = await upstreamFetch(entry.url, range, request.method);
+    // A cached entry written before video was resolved has no videoUrl.
+    if (!urlOf(entry)) entry = await resolve(videoId, { force: true, env });
+    if (!urlOf(entry)) return new Response('no video stream', { status: 404 });
+    upstream = await upstreamFetch(urlOf(entry), range, request.method);
   } catch (e) {
     return new Response(`resolve failed: ${e.message}`, { status: 502 });
   }
@@ -80,7 +97,7 @@ export async function proxyAudio(request, videoId, env) {
   if (upstream.status === 403 || upstream.status === 410) {
     try {
       entry = await resolve(videoId, { force: true, env });
-      upstream = await upstreamFetch(entry.url, range, request.method);
+      upstream = await upstreamFetch(urlOf(entry), range, request.method);
     } catch (e) {
       return new Response(`retry failed: ${e.message}`, { status: 502 });
     }
@@ -93,7 +110,8 @@ export async function proxyAudio(request, videoId, env) {
   }
 
   const headers = new Headers({
-    'content-type': upstream.headers.get('content-type') || entry.mime,
+    'content-type': upstream.headers.get('content-type')
+      || (kind === 'video' ? entry.videoMime : entry.mime),
     'accept-ranges': 'bytes',
     'cache-control': 'no-store',
   });

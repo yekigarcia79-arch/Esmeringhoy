@@ -10,7 +10,7 @@ import { createPlayer } from '../_lib/player.js';
 import { search as itSearch, setRegion, artistPage, albumPage } from '../_lib/innertube.js';
 import { getCatalog, warmCatalog, resolveArtistThumb } from '../_lib/catalog.js';
 import { getLyrics, peekLyrics, forgetLyrics } from '../_lib/lyrics.js';
-import { proxyAudio } from '../_lib/stream.js';
+import { proxyAudio, proxyVideo } from '../_lib/stream.js';
 import * as keys from '../_lib/keys.js';
 import * as limits from '../_lib/limits.js';
 import { mayStream, registrationRefusal, registrationMode } from '../_lib/access.js';
@@ -675,6 +675,22 @@ export async function onRequest(ctx) {
       }
 
       return proxyAudio(request, videoId, env);
+    }
+
+    // The picture for a track already in this device's player. Same rights
+    // check as the audio — if you may hear it, you may see it.
+    if (path.startsWith('/video/') && (method === 'GET' || method === 'HEAD')) {
+      const videoId = path.slice('/video/'.length).split('/')[0];
+
+      if (!(await streamAllowed(env, userId, device, videoId))) {
+        return json({ error: 'That track is not in this device’s player.' }, 403);
+      }
+
+      if ((await limits.hit(env, `vr:${userId}`, SITE_STREAM_MAX, SITE_STREAM_WINDOW_SEC)).over) {
+        return streamRefusal('requests');
+      }
+
+      return proxyVideo(request, videoId, env);
     }
 
     if (path.startsWith('/playlist/') && method === 'GET') {

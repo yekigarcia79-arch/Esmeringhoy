@@ -410,6 +410,7 @@ the last playlist entry seeds radio so the fall-through lands on music.
 | `GET` | `/api/catalog` | ✓ | artists, home feed, region (fetched once) |
 | `POST` | `/api/cmd` | ✓ | `{cmd, ...}` |
 | `GET` | `/api/stream/:videoId` | ✓ | ranged audio relay, only for tracks in your own player |
+| `GET` | `/api/video/:videoId` | ✓ | ranged video relay for the same track |
 | `GET` | `/api/playlist/:id` | ✓ | playlist with tracks |
 | `GET` | `/api/artist/:id` | ✓ | artist profile: top songs and releases |
 | `GET` | `/api/album/:id` | ✓ | an album's tracks |
@@ -630,6 +631,24 @@ header. Not done, deliberately.
 Set `ANDROID_APP_URL` in `public/js/app.js` once the APK or Play Store listing
 exists. While it is empty the sheet says "App coming soon" instead of offering
 a dead link.
+
+## Video
+
+The player bar carries a **Video** toggle under the track title. Turning it on
+swaps the artwork for the video and takes you to the Now view; clicking the
+frame goes full screen.
+
+No YouTube client returns a muxed stream any more — audio and video are
+separate adaptive formats, and every other client is unplayable for this
+catalogue — so the `<video>` is **muted and slaved to the audio element**, which
+stays both the clock and the sound. It is nudged back into line when it drifts
+past 0.45 s rather than being seeked every frame.
+
+`/api/video/:id` reuses the same player response as the audio (one call answers
+both), preferring mp4 720p over 1080p so a phone does not pull 4K. It applies
+the same rights check as the audio: if the track is not in this device's
+player, there is no picture either. The mobile gate hides the button and shows
+the app sheet instead.
 
 ## Design
 
