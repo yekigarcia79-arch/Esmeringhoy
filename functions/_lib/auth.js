@@ -67,8 +67,11 @@ const b64url = (bytes) =>
 
 export async function startSession(env, userId) {
   const token = b64url(crypto.getRandomValues(new Uint8Array(32)));
-  await createSession(env, await sha256Hex(token), userId, now() + SESSION_TTL_SEC);
-  return token;
+  const tokenHash = await sha256Hex(token);
+  await createSession(env, tokenHash, userId, now() + SESSION_TTL_SEC);
+  // The hash doubles as this device's id: one login is one device, which is
+  // exactly the split the player needs.
+  return { token, tokenHash };
 }
 
 export async function readSession(env, request) {

@@ -26,6 +26,16 @@ CREATE TABLE IF NOT EXISTS player_state (
   updated_at INTEGER NOT NULL DEFAULT 0
 );
 
+-- Playback and navigation are per device. player_state holds the account's
+-- library (playlists, taste, artists); this holds one row per login.
+CREATE TABLE IF NOT EXISTS device_state (
+  user_id    INTEGER NOT NULL,
+  device_id  TEXT    NOT NULL,
+  data       TEXT    NOT NULL DEFAULT '{}',
+  updated_at INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (user_id, device_id)
+);
+
 CREATE TABLE IF NOT EXISTS auth_attempts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   ip TEXT    NOT NULL,

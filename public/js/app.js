@@ -38,6 +38,19 @@ const PORTAL_BASE = ['localhost', '127.0.0.1'].includes(location.hostname)
   ? `${location.protocol}//${location.hostname}:8789`
   : 'https://esmeringhoy-portal.pages.dev';
 
+// Full playback on a phone belongs to the Android app, not the browser. This is
+// user-agent based on purpose: a narrow desktop window must keep playing, so a
+// width test would be wrong. iPadOS reports itself as a Mac, hence the touch
+// check.
+const IS_MOBILE = /Android|iPhone|iPad|iPod|Windows Phone/i.test(navigator.userAgent)
+  || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+// Point this at the APK or Play Store listing when the app ships. Empty means
+// the sheet says "coming soon" instead of offering a dead link.
+const ANDROID_APP_URL = '';
+
+const PLAY_CMDS = new Set(['play', 'queuePlayAt', 'playlistPlay', 'next', 'prev', 'ended', 'togglePlay']);
+
 const trimPath = (p) => '/' + String(p || '').split('/').filter(Boolean).join('/');
 
 const viewForPath = (pathname) => PATH_VIEW[trimPath(pathname)] || null;
@@ -139,6 +152,11 @@ const icon = (name, cls = '') => `<svg class="ic ${cls}" aria-hidden="true"><use
 let inflight = null;
 
 async function send(cmd, extra = {}, opts = {}) {
+  if (IS_MOBILE && PLAY_CMDS.has(cmd)) {
+    openAppSheet();
+    return null;
+  }
+
   try {
     const res = await fetch('/api/cmd', {
       method: 'POST',
@@ -164,12 +182,34 @@ audio.preload = 'auto';
 
 let unlocked = false;
 function unlockAudio() {
-  if (unlocked) return;
+  if (unlocked || IS_MOBILE) return;
   unlocked = true;
   const p = audio.play();
   if (p) p.catch(() => {});
 }
 document.addEventListener('pointerdown', unlockAudio, { capture: true });
+
+function openAppSheet() {
+  const modal = $('#appModal');
+  if (!modal) return;
+  const get = $('#appGet');
+  if (ANDROID_APP_URL) {
+    get.href = ANDROID_APP_URL;
+    get.textContent = 'Get the Android app';
+    get.removeAttribute('aria-disabled');
+  } else {
+    get.removeAttribute('href');
+    get.textContent = 'App coming soon';
+    get.setAttribute('aria-disabled', 'true');
+  }
+  modal.hidden = false;
+  $('#appClose').focus();
+}
+
+function closeAppSheet() {
+  const modal = $('#appModal');
+  if (modal) modal.hidden = true;
+}
 
 let loadedId = null;
 let selfPause = false;
@@ -182,6 +222,7 @@ function audioUrl(videoId) {
 let prefetched = '';
 
 function prefetchNext() {
+  if (IS_MOBILE) return;
   const id = S?.nextId;
   if (!id || id === prefetched || id === loadedId) return;
   prefetched = id;
@@ -194,6 +235,10 @@ function prefetchNext() {
 }
 
 function syncAudio(s) {
+  // The mobile web player never holds audio. Belt and braces: the commands that
+  // would start a track are already refused in send().
+  if (IS_MOBILE) return;
+
   const cur = s.current;
   if (!cur || !cur.videoId) {
     if (!audio.paused) { selfPause = true; audio.pause(); }
@@ -1073,6 +1118,13 @@ $('#accountBtn').addEventListener('click', (e) => {
 });
 $('#acctClose').addEventListener('click', closeAcctModal);
 $('#acctBackdrop').addEventListener('click', closeAcctModal);
+
+$('#appClose').addEventListener('click', closeAppSheet);
+$('#appBackdrop').addEventListener('click', closeAppSheet);
+$('#appDismiss').addEventListener('click', closeAppSheet);
+$('#appGet').addEventListener('click', (e) => {
+  if (!ANDROID_APP_URL) e.preventDefault();
+});
 $('#acctSave').addEventListener('click', saveAcctEmail);
 $('#acctEmail').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
@@ -1494,7 +1546,8 @@ document.addEventListener('keydown', (e) => {
     $('#q').focus();
   }
   if (e.key === 'Escape') {
-    if (!$('#acctModal').hidden) closeAcctModal();
+    if (!$('#appModal').hidden) closeAppSheet();
+    else if (!$('#acctModal').hidden) closeAcctModal();
     else if (!$('#srcModal').hidden) closeSourceModal();
     else if (!$('#plModal').hidden) closePlaylistModal();
     else if (!$('#sug').hidden) hideSuggestions();
@@ -2133,6 +2186,7 @@ async function runGate() {
 }
 
 function restoreAudio() {
+  if (IS_MOBILE) return;
   if (S?.hasCurrent && S.current) {
     loadedId = S.current.videoId;
     audio.src = audioUrl(loadedId);

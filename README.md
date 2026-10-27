@@ -67,8 +67,10 @@ form.
 | Brute force | 12 failed attempts per IP per 10 min, counted in D1 (isolates are not shared) |
 | CSRF | `SameSite=Lax` plus an `Origin` check on every POST |
 
-Each account gets its own queue, history, playlists, selected artists, taste
-profile and lyric offsets. The chart, home feed and lyric cache are shared.
+Each account gets its own playlists, selected artists, taste profile and lyric
+settings — **shared by every device you sign in on**. What is playing, the
+queue, the history, the volume and the current view are **per device**: two
+logins are two players. The chart, home feed and lyric cache are shared.
 
 ### Signing in with an email code
 
@@ -178,6 +180,19 @@ consequence of having no memory: `serialize()` must round-trip *everything* the
 UI shows — queue, mix, results, view, playlist mode — or it vanishes on the next
 poll. Work that outlives the response (radio, mix building, lyrics, catalogue
 warming) goes to `ctx.waitUntil()` and saves when it settles.
+
+**Two documents, not one.** They used to be a single blob per account, so every
+device read and wrote the same row: starting a track on a phone also started it
+on the desktop, and a tab switch on one moved the other. `player_state` now
+holds only the account's library — playlists, taste, artists, searches, lyric
+settings — and `device_state` holds one row per login with playback and
+navigation. `loadDoc()` merges the two on the way in, `splitDoc()` splits them
+on the way out, and the library row is written only when its contents actually
+changed, so two devices playing at once cannot overwrite each other's playlists.
+A device *is* a login: the session's token hash, or `key-<id>` for the developer
+API. Rows written before the split are migrated on first read — the first device
+to arrive keeps the playback that was already there, then the row is rewritten
+without it.
 
 **Polling, not SSE.** A streaming response would hold an invocation open per
 client. A 1.5 s poll costs two indexed reads and ~12 ms, and stops when the tab
@@ -568,12 +583,29 @@ test-captcha.mjs    14 assertions: gate challenge, tolerance, single use
 test-e2e.mjs        48 assertions: the mechanics
 test-api.mjs        keys, bearer auth, /api/v1, CORS, signed stream URLs
 test-rules.mjs      46 assertions: counters, budget, stream rights, registration
+test-devices.mjs    24 assertions: the library/session split and its migration
 test-region.mjs     18 assertions: the visitor's country, one catalogue each
 test-lyrics.mjs     27 assertions: the source cycle, its cache key, chain timing
 test-access.mjs     stream rights per account, and the registration modes
 ```
 
 ---
+
+## Mobile
+
+The web player does not play full tracks on a phone. Tapping play there opens a
+sheet pointing at the Android app; browsing, search, playlists and the queue
+keep working. `IS_MOBILE` is user-agent based on purpose — a narrow desktop
+window must keep playing, so a width test would be wrong.
+
+The refusal is client-side: `send()` drops the playback commands before they
+reach the server, and `syncAudio()` never starts audio on a phone as a second
+line of defence. That is a product decision, not a security boundary — the
+stream endpoint does not ask what kind of device is calling.
+
+Set `ANDROID_APP_URL` in `public/js/app.js` once the APK or Play Store listing
+exists. While it is empty the sheet says "App coming soon" instead of offering
+a dead link.
 
 ## Design
 
@@ -647,6 +679,14 @@ is 9.4% of it, a script is stopped at 741 tracks — and both access rules: a
 stream request naming a search result rather than a track you have, and every
 registration mode including an unset invite code.
 
+`test-devices.mjs` — serverless, with a two-table fake D1. It checks that
+`splitDoc()` puts playlists, taste and artists in the library and playback,
+view and volume in the session; that two devices on one account see each
+other's *playlists* but not each other's *current track*; and that a row
+written before the split is migrated once — the first device keeps the playback
+that was already there and the row is rewritten without it, so the next device
+starts clean.
+
 `test-region.mjs` — serverless. Stubs `fetch` and the cache table, then warms
 two countries and checks they never see each other's catalogue. It also reads
 the outgoing YouTube requests and asserts the market (`gl`) in the body matches
@@ -677,8 +717,10 @@ EXPECT_REGISTRATION=invite INVITE_CODE=… node test-access.mjs
 
 ## Limits worth knowing
 
-- **Workers Free**: 10 ms CPU, 50 subrequests, 100k D1 rows written/day. A
-  command is one row write; a poll is two row reads. Comfortable for personal use.
+- **Workers Free**: 10 ms CPU, 50 subrequests, 100k D1 rows written/day. A poll
+  is two row reads; a command writes the device row, and the library row only
+  when playlists, taste or artists actually changed. Comfortable for personal
+  use.
 - Lyrics, catalogue and artwork are cached in the `cache` table, not the Cache
   API — the Cache API is per-colo and is not shared between requests.
 - **A cold lyric is six requests at once**, 4 s each, and the chain gives up at
@@ -690,7 +732,9 @@ EXPECT_REGISTRATION=invite INVITE_CODE=… node test-access.mjs
   durations appear once a track has been played.
 - VISIONOS does not return `loudnessDb`, so normalisation is a no-op in practice.
   The formula and plumbing are in place.
-- Two concurrent commands can overwrite each other (read-modify-write, last one
-  wins). Fine for one listener; would need optimistic locking for more.
+- Two commands from the *same* device can overwrite each other
+  (read-modify-write, last one wins). Two devices no longer can — they have
+  separate rows — but a single client firing two commands at once still races.
+  Optimistic locking would fix that; nothing here needs it yet.
 - Serving other people's YouTube streams publicly is your call. The proxy is
   per-request and unauthenticated upstream; nothing is cached or redistributed.

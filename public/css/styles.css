@@ -1670,6 +1670,15 @@ input[type="range"]:hover::-moz-range-thumb { opacity: 1; }
 .sheet-new input::placeholder { color: var(--ink-4); }
 .sheet-new input:focus { border-color: var(--line-3); outline: none; }
 
+.sheet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 18px;
+}
+.sheet-actions .btn { flex: 1 1 auto; justify-content: center; text-align: center; }
+.sheet-actions .btn[aria-disabled="true"] { opacity: 0.45; pointer-events: none; }
+
 .toast {
   position: fixed;
   left: 50%;

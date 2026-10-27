@@ -20,6 +20,13 @@ const SCHEMA = [
      data TEXT NOT NULL DEFAULT '{}',
      updated_at INTEGER NOT NULL DEFAULT 0
    )`,
+  `CREATE TABLE IF NOT EXISTS device_state (
+     user_id INTEGER NOT NULL,
+     device_id TEXT NOT NULL,
+     data TEXT NOT NULL DEFAULT '{}',
+     updated_at INTEGER NOT NULL DEFAULT 0,
+     PRIMARY KEY (user_id, device_id)
+   )`,
   `CREATE TABLE IF NOT EXISTS auth_attempts (
      id INTEGER PRIMARY KEY AUTOINCREMENT,
      ip TEXT NOT NULL,
@@ -120,25 +127,90 @@ export async function deleteSession(env, tokenHash) {
 
 export async function purgeExpiredSessions(env) {
   await env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(now()).run();
+  // One device row per login, so they outlive the session that created them.
+  await env.DB
+    .prepare('DELETE FROM device_state WHERE updated_at < ?')
+    .bind(now() - 90 * 24 * 3600)
+    .run()
+    .catch(() => {});
 }
 
-export async function loadState(env, userId) {
-  const row = await env.DB.prepare('SELECT data FROM player_state WHERE user_id = ?').bind(userId).first();
-  if (!row?.data) return null;
+// The document is split in two, because it was one blob shared by every device
+// on the account: playing on a phone also started audio on the desktop, and a
+// tab switch on one moved the other.
+//
+//   library — the account's own data. Same on every device, changes rarely.
+//   session — what this device is doing. Never shared.
+const LIBRARY_KEYS = new Set(['playlists', 'taste', 'artists', 'searches', 'lyricOffsets', 'lyricSources']);
+
+export function splitDoc(doc) {
+  const library = {};
+  const session = {};
+  for (const [k, v] of Object.entries(doc || {})) {
+    if (LIBRARY_KEYS.has(k)) library[k] = v;
+    else session[k] = v;
+  }
+  return { library, session };
+}
+
+function parseDoc(raw) {
+  if (!raw) return null;
   try {
-    return JSON.parse(row.data);
+    return JSON.parse(raw);
   } catch {
     return null;
   }
 }
 
-export async function saveState(env, userId, data) {
+export async function loadDoc(env, userId, device) {
+  const [libRow, devRow] = await Promise.all([
+    env.DB.prepare('SELECT data FROM player_state WHERE user_id = ?').bind(userId).first(),
+    env.DB
+      .prepare('SELECT data FROM device_state WHERE user_id = ? AND device_id = ?')
+      .bind(userId, device)
+      .first(),
+  ]);
+
+  const stored = parseDoc(libRow?.data);
+  const mine = parseDoc(devRow?.data);
+
+  let library = {};
+  let session = mine || {};
+
+  if (stored) {
+    const split = splitDoc(stored);
+    library = split.library;
+    const legacy = Object.keys(split.session).length > 0;
+
+    // A row written before the split still holds one device's playback. Hand
+    // it to the first device that asks, then rewrite the row as library-only
+    // so it cannot be picked up again.
+    if (legacy) {
+      if (!mine) session = split.session;
+      await saveLibrary(env, userId, library).catch(() => {});
+    }
+  }
+
+  return { doc: { ...library, ...session }, libraryJson: JSON.stringify(library) };
+}
+
+export async function saveDevice(env, userId, device, session) {
+  await env.DB
+    .prepare(
+      `INSERT INTO device_state (user_id, device_id, data, updated_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(user_id, device_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`,
+    )
+    .bind(userId, device, JSON.stringify(session), now())
+    .run();
+}
+
+export async function saveLibrary(env, userId, library) {
   await env.DB
     .prepare(
       `INSERT INTO player_state (user_id, data, updated_at) VALUES (?, ?, ?)
        ON CONFLICT(user_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`,
     )
-    .bind(userId, JSON.stringify(data), now())
+    .bind(userId, JSON.stringify(library), now())
     .run();
 }
 

@@ -1,5 +1,6 @@
 import {
-  ensureSchema, loadState, saveState, createUser, findUserByUsername, findUserByEmail, updateUserPass,
+  ensureSchema, loadDoc, saveDevice, saveLibrary, splitDoc,
+  createUser, findUserByUsername, findUserByEmail, updateUserPass,
   setUserEmail, readCache, writeCache,
 } from '../_lib/db.js';
 import * as auth from '../_lib/auth.js';
@@ -41,17 +42,27 @@ function countryOf(request) {
   return /^[A-Z]{2}$/.test(raw) && raw !== 'XX' && raw !== 'T1' ? raw : 'GLOBAL';
 }
 
-async function loadPlayer(ctx, env, userId) {
+// A device is a login: the session's token hash. The website has one per
+// browser, the developer API gets one per key, and neither can move the other.
+const deviceOf = (session) => (session.via === 'key' ? `key-${session.keyId}` : session.tokenHash);
+
+async function loadPlayer(ctx, env, userId, device) {
   const cc = countryOf(ctx.request);
-  const [blob, cat] = await Promise.all([loadState(env, userId), getCatalog(env, cc)]);
+  const [{ doc, libraryJson }, cat] = await Promise.all([
+    loadDoc(env, userId, device),
+    getCatalog(env, cc),
+  ]);
 
   if (cat.stale) ctx.waitUntil(warmCatalog(env, cat, cc));
 
-  return createPlayer({
-    initial: blob,
-    trending: cat.trending?.tracks || [],
-    regionName: cat.name,
-  });
+  return {
+    player: createPlayer({
+      initial: doc,
+      trending: cat.trending?.tracks || [],
+      regionName: cat.name,
+    }),
+    libraryJson,
+  };
 }
 
 async function decorate(ctx, env, snap) {
@@ -67,8 +78,15 @@ async function decorate(ctx, env, snap) {
   return snap;
 }
 
-async function persist(env, userId, player) {
-  await saveState(env, userId, player.serialize());
+async function persist(env, userId, device, player, libraryJson) {
+  const { library, session } = splitDoc(player.serialize());
+  await saveDevice(env, userId, device, session);
+
+  // Only touch the shared row when account data actually moved. Two devices
+  // playing at once would otherwise overwrite each other's library.
+  const lib = JSON.stringify(library);
+  if (lib !== libraryJson) await saveLibrary(env, userId, library);
+  return lib;
 }
 
 const ASYNC_OWNED = [
@@ -76,19 +94,24 @@ const ASYNC_OWNED = [
   'mix', 'mixArtists', 'mixLoading', 'mixStartedAt', 'homePicks', 'homePicksSource',
 ];
 
-async function persistBackground(env, userId, player, before) {
+async function persistBackground(env, userId, device, player, before, libraryJson) {
   await player.pending();
   const after = player.serialize();
   if (JSON.stringify(after) === before) return;
 
-  const fresh = await loadState(env, userId).catch(() => null);
-  if (fresh && Number(fresh.rev) > Number(after.rev)) {
-    for (const k of ASYNC_OWNED) fresh[k] = after[k];
-    fresh.rev = Number(fresh.rev) + 1;
-    await saveState(env, userId, fresh);
+  const fresh = await loadDoc(env, userId, device).catch(() => null);
+  if (fresh && Number(fresh.doc.rev) > Number(after.rev)) {
+    const merged = { ...fresh.doc };
+    for (const k of ASYNC_OWNED) merged[k] = after[k];
+    merged.rev = Number(merged.rev) + 1;
+
+    const split = splitDoc(merged);
+    await saveDevice(env, userId, device, split.session);
+    const lib = JSON.stringify(split.library);
+    if (lib !== fresh.libraryJson) await saveLibrary(env, userId, split.library);
     return;
   }
-  await saveState(env, userId, after);
+  await persist(env, userId, device, player, libraryJson);
 }
 
 const secs = () => Math.floor(Date.now() / 1000);
@@ -124,14 +147,16 @@ const allowedTracks = new Map();
 const ALLOWED_TTL_MS = 10 * 60 * 1000;
 const ALLOWED_MAX = 500;
 
-async function streamAllowed(env, userId, videoId) {
+async function streamAllowed(env, userId, device, videoId) {
   if (!videoId) return false;
 
-  const key = `${userId}:${videoId}`;
+  const key = `${userId}:${device}:${videoId}`;
   const seen = allowedTracks.get(key);
   if (seen && Date.now() - seen < ALLOWED_TTL_MS) return true;
 
-  const doc = await loadState(env, userId).catch(() => null);
+  // The track has to be in *this device's* player. Another device on the same
+  // account playing it does not make it streamable here.
+  const { doc } = await loadDoc(env, userId, device).catch(() => ({ doc: null }));
   if (!mayStream(doc, videoId)) return false;
 
   if (allowedTracks.size >= ALLOWED_MAX) allowedTracks.clear();
@@ -223,10 +248,10 @@ async function handleRegister(ctx, env, request) {
   const id = await createUser(env, username, lc, hash, email || null);
   if (!id) return jsonAuth({ error: 'Could not create the account.' }, 500);
 
-  const token = await auth.startSession(env, id);
+  const { token, tokenHash } = await auth.startSession(env, id);
   await auth.noteAttempt(env, ip, true);
 
-  const player = await loadPlayer(ctx, env, id);
+  const { player } = await loadPlayer(ctx, env, id, tokenHash);
   const snap = await decorate(ctx, env, player.snapshot());
 
   return jsonAuth(
@@ -269,8 +294,8 @@ async function handleLogin(ctx, env, request) {
   await auth.noteAttempt(env, ip, true);
   await auth.purgeExpiredSessions(env);
 
-  const token = await auth.startSession(env, row.id);
-  const player = await loadPlayer(ctx, env, row.id);
+  const { token, tokenHash } = await auth.startSession(env, row.id);
+  const { player } = await loadPlayer(ctx, env, row.id, tokenHash);
   const snap = await decorate(ctx, env, player.snapshot());
 
   return jsonAuth(
@@ -356,18 +381,19 @@ async function handleV1(ctx, env, request, url, path, method) {
     }
     if (!track) return json({ error: 'Pass a track object, a videoId, or a q to search.' }, 400, CORS_H);
 
-    const player = await loadPlayer(ctx, env, who.user.id);
+    const device = deviceOf(who);
+    const { player, libraryJson } = await loadPlayer(ctx, env, who.user.id, device);
     const snap = await player.dispatch({ cmd: 'play', track });
-    await persist(env, who.user.id, player);
+    await persist(env, who.user.id, device, player, libraryJson);
 
     const before = JSON.stringify(player.serialize());
-    ctx.waitUntil(persistBackground(env, who.user.id, player, before).catch(() => {}));
+    ctx.waitUntil(persistBackground(env, who.user.id, device, player, before, libraryJson).catch(() => {}));
 
     return json({ state: snap }, 200, CORS_H);
   }
 
   if (path === '/v1/state' && method === 'GET') {
-    const player = await loadPlayer(ctx, env, who.user.id);
+    const { player } = await loadPlayer(ctx, env, who.user.id, deviceOf(who));
     return json({ state: player.snapshot() }, 200, CORS_H);
   }
 
@@ -375,7 +401,7 @@ async function handleV1(ctx, env, request, url, path, method) {
     const videoId = path.slice('/v1/stream-url/'.length).split('/')[0];
     if (!VIDEO_ID_RE.test(videoId)) return json({ error: 'bad id' }, 400, CORS_H);
 
-    const doc = await loadState(env, who.user.id).catch(() => null);
+    const { doc } = await loadDoc(env, who.user.id, deviceOf(who)).catch(() => ({ doc: null }));
     if (!mayStream(doc, videoId)) {
       return json({ error: 'That track is not in this account’s player. Play it first.' }, 403, CORS_H);
     }
@@ -468,8 +494,8 @@ export async function onRequest(ctx) {
         created = true;
       }
 
-      const token = await auth.startSession(env, row.id);
-      const player = await loadPlayer(ctx, env, row.id);
+      const { token, tokenHash } = await auth.startSession(env, row.id);
+      const { player } = await loadPlayer(ctx, env, row.id, tokenHash);
       const snap = await decorate(ctx, env, player.snapshot());
 
       return jsonAuth(
@@ -548,6 +574,7 @@ export async function onRequest(ctx) {
     const userId = session.user.id;
 
     const viaKey = session.via === 'key';
+    const device = deviceOf(session);
 
     if (path === '/keys' && method === 'POST') {
       const body = await readJson(request);
@@ -584,7 +611,7 @@ export async function onRequest(ctx) {
     }
 
     if (path === '/state' && method === 'GET') {
-      const player = await loadPlayer(ctx, env, userId);
+      const { player } = await loadPlayer(ctx, env, userId, device);
       return json(await decorate(ctx, env, player.snapshot()));
     }
 
@@ -603,13 +630,13 @@ export async function onRequest(ctx) {
 
     if (path === '/cmd' && method === 'POST') {
       const body = await readJson(request);
-      const player = await loadPlayer(ctx, env, userId);
+      const { player, libraryJson } = await loadPlayer(ctx, env, userId, device);
 
       const snap = await player.dispatch(body);
-      await persist(env, userId, player);
+      await persist(env, userId, device, player, libraryJson);
 
       const before = JSON.stringify(player.serialize());
-      ctx.waitUntil(persistBackground(env, userId, player, before).catch(() => {}));
+      ctx.waitUntil(persistBackground(env, userId, device, player, before, libraryJson).catch(() => {}));
 
       // Cycling drops the cached answer for this skip set, so the chain really
       // runs again instead of replaying what is already stored.
@@ -623,8 +650,8 @@ export async function onRequest(ctx) {
     if (path.startsWith('/stream/') && (method === 'GET' || method === 'HEAD')) {
       const videoId = path.slice('/stream/'.length).split('/')[0];
 
-      if (!(await streamAllowed(env, userId, videoId))) {
-        return json({ error: 'That track is not in this account’s player.' }, 403);
+      if (!(await streamAllowed(env, userId, device, videoId))) {
+        return json({ error: 'That track is not in this device’s player.' }, 403);
       }
 
       if (viaKey) {
@@ -644,7 +671,7 @@ export async function onRequest(ctx) {
     }
 
     if (path.startsWith('/playlist/') && method === 'GET') {
-      const player = await loadPlayer(ctx, env, userId);
+      const { player } = await loadPlayer(ctx, env, userId, device);
       const p = player.fullPlaylist(path.slice('/playlist/'.length));
       return p ? json(p) : json({ error: 'not found' }, 404);
     }
