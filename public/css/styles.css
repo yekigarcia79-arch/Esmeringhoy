@@ -819,6 +819,61 @@ html {
 
 .artist-hit:hover .artist-hit-go { color: var(--ink); border-color: var(--line-2); }
 
+.videos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+}
+
+.video-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  text-align: left;
+  min-width: 0;
+}
+
+.video-thumb {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.video-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+.video-play {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+.video-play .ic { width: 14px; height: 14px; }
+
+.video-title {
+  font-size: 13px;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.video-sub { font-size: 11.5px; color: var(--ink-3); }
+
+.video-card:hover .video-thumb { border-color: var(--line-2); }
+
 .chip {
   font: 400 10.5px/1 var(--font-mono);
   letter-spacing: 0.05em;

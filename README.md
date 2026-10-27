@@ -278,7 +278,7 @@ back does not return to the form.
 | **Lyrics chain** | 6 providers asked **in parallel** and read in preference order, first **synced** wins, plain as fallback, ±5 s duration match, LRC coverage check, 4 s per request, 24 h miss TTL, per-track offset and skip list |
 | **Region** | `request.cf.country` — the visitor's country, resolved by Cloudflare at the edge. One catalogue per country, cached separately. |
 | **Artist discovery** | 40 from `FEmusic_charts` + 50 global from kworb + iTunes artwork per tile |
-| **Artist profile** | search runs the song filter *and* the artist filter at once, so a name resolves to a profile; one browse gives the header, the "Top songs" shelf and the album/single carousels |
+| **Artist profile** | search runs the song filter *and* the artist filter at once, so a name resolves to a profile; one browse gives the header, the "Top songs" shelf, the video carousel and the album/single carousels |
 
 ---
 

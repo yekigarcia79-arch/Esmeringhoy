@@ -263,17 +263,47 @@ export async function artistPage(browseId) {
   }
 
   const albums = [];
-  const seen = new Set();
+  const videos = [];
+  const seenAlbum = new Set();
+  const seenVideo = new Set();
+
   for (const car of collect(data, 'musicCarouselShelfRenderer')) {
     const h = collect(car, 'musicCarouselShelfBasicHeaderRenderer')[0];
     const section = h ? textOf(h.title) : '';
+
+    // Videos are two-row items too, but they carry a watchEndpoint instead of
+    // a browseEndpoint, and their artwork is 16:9 rather than square.
+    if (/video/i.test(section)) {
+      for (const n of collect(car, 'musicTwoRowItemRenderer')) {
+        const videoId = collect(n, 'watchEndpoint').map((w) => w?.videoId).find(Boolean) || '';
+        const title = textOf(n.title);
+        if (!videoId || !title || seenVideo.has(videoId)) continue;
+        seenVideo.add(videoId);
+
+        const parts = splitBullets(textOf(n.subtitle) || '');
+        const plays = parts.find((p) => /views?$/i.test(p)) || '';
+        videos.push({
+          videoId,
+          title,
+          artist: parts.filter((p) => p && p !== plays).join(' '),
+          plays,
+          thumb: largestThumb(n),
+          album: '',
+          durationSec: 0,
+          radio: false,
+          video: true,
+        });
+      }
+      continue;
+    }
+
     if (!/album|single|\bEP\b/i.test(section)) continue;
 
     for (const n of collect(car, 'musicTwoRowItemRenderer')) {
       const id = collect(n, 'browseEndpoint').find((b) => b?.browseId)?.browseId || '';
       const title = textOf(n.title);
-      if (!id || !title || seen.has(id)) continue;
-      seen.add(id);
+      if (!id || !title || seenAlbum.has(id)) continue;
+      seenAlbum.add(id);
       albums.push({ id, title, year: textOf(n.subtitle), thumb: largestThumb(n), section });
     }
   }
@@ -285,6 +315,7 @@ export async function artistPage(browseId) {
     thumb: head ? largestThumb(head) : '',
     tracks,
     albums,
+    videos,
   };
 }
 

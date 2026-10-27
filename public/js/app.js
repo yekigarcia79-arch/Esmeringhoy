@@ -710,7 +710,12 @@ function renderSearchView() {
 
 function renderArtistView() {
   const a = artistDetail;
-  viewList = a?.tracks || [];
+  const tracks = a?.tracks || [];
+  const videos = a?.videos || [];
+
+  // Video cards index into the same list as the song rows, so one click
+  // handler plays either.
+  viewList = [...tracks, ...videos];
   viewCtx = {};
 
   if (!a || a.loading) {
@@ -724,7 +729,6 @@ function renderArtistView() {
   }
 
   const albums = a.albums || [];
-  const tracks = a.tracks || [];
 
   return `
     <button class="btn ghost" data-act="artistback" style="margin-bottom:22px">${icon('back')} Back to search</button>
@@ -736,6 +740,7 @@ function renderArtistView() {
         ${a.description ? `<p class="artist-desc">${esc(a.description)}</p>` : ''}
         <div class="chips">
           ${tracks.length ? `<span class="chip solid">${tracks.length} top tracks</span>` : ''}
+          ${videos.length ? `<span class="chip">${videos.length} videos</span>` : ''}
           ${albums.length ? `<span class="chip">${albums.length} releases</span>` : ''}
         </div>
         ${tracks.length ? `<div class="pl-actions"><button class="btn primary" data-act="artistplay">Play top songs</button></div>` : ''}
@@ -744,6 +749,14 @@ function renderArtistView() {
     ${tracks.length ? `
       <div class="sec"><div><h2>Top songs</h2></div><span class="sec-meta">${tracks.length}</span></div>
       <div class="rows">${tracks.map((t, i) => trackRow(t, i)).join('')}</div>` : ''}
+    ${videos.length ? `
+      <div class="sec"><div><h2>Music videos</h2><p class="sub">The video's own artwork — audio plays here</p></div><span class="sec-meta">${videos.length}</span></div>
+      <div class="videos">${videos.map((v, i) => `
+        <button class="video-card" style="--i:${i}" data-act="play" data-i="${tracks.length + i}" aria-label="Play ${esc(v.title)}">
+          <span class="video-thumb">${art(v.thumb, v.title)}<span class="video-play">${icon('play')}</span></span>
+          <span class="video-title">${esc(v.title)}</span>
+          <span class="video-sub">${esc(v.plays || v.artist || '')}</span>
+        </button>`).join('')}</div>` : ''}
     ${albums.length ? `
       <div class="sec"><div><h2>Albums &amp; singles</h2><p class="sub">Tap one to play it</p></div><span class="sec-meta">${albums.length}</span></div>
       <div class="cards">${albums.map((al, i) => `
