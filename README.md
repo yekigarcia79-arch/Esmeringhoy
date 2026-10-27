@@ -699,6 +699,12 @@ low opacity, so the room takes on the artwork's colour. That is the one thing
 Spotify does that is worth copying, and it keeps the rule intact: the palette is
 still the artwork's, never the app's. Two layers cross-fade on a track change.
 
+**Thumbnails are requested at the size they are drawn.** YouTube hands out
+`=w120-h120` by default, which is a three-fold upscale behind the Now view's
+280 px cover — the blur that made the art look cheap. The same asset is served
+at any size, so `art()` rewrites the query to match the slot: 120 in rows, 320
+on cards, 640 behind the big cover and the blurred backdrop.
+
 On top of that:
 
 - **Glass** — the fixed chrome (topbar, player, menus, modals, gate footer) is

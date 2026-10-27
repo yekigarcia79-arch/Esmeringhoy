@@ -149,8 +149,14 @@ function letterTile(seed) {
 
 const thumbUrl = (name) => `/api/thumb?name=${encodeURIComponent(name)}`;
 
-function art(url, seed, cls = '') {
-  const src = url || letterTile(seed);
+// YouTube hands out =w120-h120 thumbnails, which is a three-fold upscale in the
+// Now view. The same asset is served at any size, so ask for one that matches
+// where it lands — rows stay cheap, the big art does not turn to mush.
+const thumbAt = (url, size) =>
+  String(url || '').replace(/=w\d+-h\d+/, `=w${size}-h${size}`);
+
+function art(url, seed, cls = '', size = 0) {
+  const src = url ? (size ? thumbAt(url, size) : url) : letterTile(seed);
   return `<img class="${cls}" src="${esc(src)}" alt="" aria-hidden="true" loading="lazy" decoding="async" data-seed="${esc(seed || '')}">`;
 }
 
@@ -691,7 +697,7 @@ function renderPlayer() {
   const has = S.hasCurrent && cur;
 
   const img = $('#npImg');
-  const src = has ? cur.thumb || letterTile(cur.title) : '';
+  const src = has ? (cur.thumb ? thumbAt(cur.thumb, 120) : letterTile(cur.title)) : '';
   if (src) {
     if (img.getAttribute('src') !== src) img.setAttribute('src', src);
   } else if (img.hasAttribute('src')) {
@@ -701,7 +707,7 @@ function renderPlayer() {
 
   if (has && cur.thumb && cur.videoId !== ambientId) {
     ambientId = cur.videoId;
-    setAmbient(cur.thumb);
+    setAmbient(thumbAt(cur.thumb, 640));
   }
 
   $('#npTitle').textContent = has ? cur.title : 'Nothing playing';
@@ -831,7 +837,7 @@ function trackRow(t, i, opts = {}) {
   return `
     <div class="row ${isCurrent ? 'on is-current' : ''}" style="--i:${i}" data-act="${playAct}" data-i="${i}" tabindex="0" role="button" aria-label="Play ${esc(t.title)}">
       <div class="r-idx">${isCurrent ? '<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>' : i + 1}</div>
-      <div class="r-art">${art(t.thumb, t.title)}<span class="play-hint">${icon('play')}</span></div>
+      <div class="r-art">${art(t.thumb, t.title, '', 120)}<span class="play-hint">${icon('play')}</span></div>
       <div class="r-main">
         <div class="r-title">${esc(t.title)}</div>
         <div class="r-sub">${esc(t.artist || 'Unknown artist')}</div>
@@ -845,7 +851,7 @@ function trackRow(t, i, opts = {}) {
 function trackCard(t, i) {
   return `
     <button class="card" style="--i:${i}" data-act="play" data-i="${i}">
-      <div class="card-art">${art(t.thumb, t.title)}<span class="card-play">${icon('play')}</span></div>
+      <div class="card-art">${art(t.thumb, t.title, '', 320)}<span class="card-play">${icon('play')}</span></div>
       <div class="card-title">${esc(t.title)}</div>
       <div class="card-sub">${esc(t.artist || '')}</div>
     </button>`;
@@ -854,10 +860,10 @@ function trackCard(t, i) {
 function mosaic(p) {
   const thumbs = (p.thumbs || []).filter(Boolean);
   if (!thumbs.length) return `<div class="mosaic one"><img src="${letterTile(p.name)}" alt=""></div>`;
-  if (thumbs.length === 1) return `<div class="mosaic one">${art(thumbs[0], p.name)}</div>`;
+  if (thumbs.length === 1) return `<div class="mosaic one">${art(thumbs[0], p.name, '', 320)}</div>`;
   const cells = [];
   for (let i = 0; i < 4; i++) {
-    cells.push(thumbs[i] ? art(thumbs[i], p.name) : '<div class="blank"></div>');
+    cells.push(thumbs[i] ? art(thumbs[i], p.name, '', 320) : '<div class="blank"></div>');
   }
   return `<div class="mosaic">${cells.join('')}</div>`;
 }
@@ -905,7 +911,7 @@ function renderHomeView() {
       ${feature ? `
         <button class="hero-art" data-act="play" data-i="${featureIdx}" aria-label="Play ${esc(feature.title)}">
           <span class="ha-frame">
-            ${art(feature.thumb, feature.title)}
+            ${art(feature.thumb, feature.title, '', 640)}
             <span class="ha-play">${icon('play')}</span>
           </span>
           <span class="ha-cap">${esc(feature.title)} — ${esc(feature.artist || '')}</span>
@@ -944,7 +950,7 @@ function renderSearchView() {
   const hit = S.artistHit;
   const card = hit ? `
     <button class="artist-hit" data-act="artist" data-id="${esc(hit.browseId)}">
-      <span class="artist-hit-art">${art(hit.thumb, hit.name)}</span>
+      <span class="artist-hit-art">${art(hit.thumb, hit.name, '', 160)}</span>
       <span class="artist-hit-main">
         <span class="artist-hit-kicker">Artist</span>
         <span class="artist-hit-name">${esc(hit.name)}</span>
@@ -994,7 +1000,7 @@ function renderArtistView() {
   return `
     <button class="btn ghost" data-act="artistback" style="margin-bottom:22px">${icon('back')} Back to search</button>
     <header class="artist-hero">
-      <div class="artist-portrait">${art(a.thumb, a.name)}</div>
+      <div class="artist-portrait">${art(a.thumb, a.name, '', 400)}</div>
       <div class="artist-info">
         <p class="eyebrow">Artist</p>
         <h1>${esc(a.name)}</h1>
@@ -1014,7 +1020,7 @@ function renderArtistView() {
       <div class="sec"><div><h2>Music videos</h2><p class="sub">The video's own artwork — audio plays here</p></div><span class="sec-meta">${videos.length}</span></div>
       <div class="videos">${videos.map((v, i) => `
         <button class="video-card" style="--i:${i}" data-act="play" data-i="${tracks.length + i}" aria-label="Play ${esc(v.title)}">
-          <span class="video-thumb">${art(v.thumb, v.title)}<span class="video-play">${icon('play')}</span></span>
+          <span class="video-thumb">${art(v.thumb, v.title, '', 480)}<span class="video-play">${icon('play')}</span></span>
           <span class="video-title">${esc(v.title)}</span>
           <span class="video-sub">${esc(v.plays || v.artist || '')}</span>
         </button>`).join('')}</div>` : ''}
@@ -1022,7 +1028,7 @@ function renderArtistView() {
       <div class="sec"><div><h2>Albums &amp; singles</h2><p class="sub">Tap one to play it</p></div><span class="sec-meta">${albums.length}</span></div>
       <div class="cards">${albums.map((al, i) => `
         <button class="card" style="--i:${i}" data-act="album" data-id="${esc(al.id)}">
-          <div class="card-art">${art(al.thumb, al.title)}<span class="card-play">${icon('play')}</span></div>
+          <div class="card-art">${art(al.thumb, al.title, '', 320)}<span class="card-play">${icon('play')}</span></div>
           <div class="card-title">${esc(al.title)}</div>
           <div class="card-sub">${esc(al.year || al.section || '')}</div>
         </button>`).join('')}</div>` : ''}
@@ -1195,7 +1201,7 @@ function renderQueueView() {
   if (cur) {
     now = `
       <div class="now-card">
-        <div class="now-card-art">${art(cur.thumb, cur.title)}</div>
+        <div class="now-card-art">${art(cur.thumb, cur.title, '', 480)}</div>
         <div class="now-card-body">
           <div class="now-card-label">${S.transport === 'playing' ? 'Now playing' : S.transport === 'paused' ? 'Paused' : 'Up next'}</div>
           <div class="now-card-title">${esc(cur.title)}</div>
@@ -1299,7 +1305,7 @@ function renderNowView() {
 
   const big = videoMode
     ? `<div class="np-big np-video-wrap"><video id="npVideo" muted playsinline preload="metadata"></video><span class="np-video-hint">Click for full screen</span></div>`
-    : `<div class="np-big">${art(cur.thumb, cur.title)}</div>`;
+    : `<div class="np-big">${art(cur.thumb, cur.title, '', 640)}</div>`;
 
   return `
     <div class="np-view">
@@ -1382,7 +1388,7 @@ function renderGate() {
   $('#gateGrid').innerHTML = list.length
     ? list.map((a, i) => `
       <button class="tile ${sel.has(a.name) ? 'sel' : ''}" style="--i:${i}" data-artist="${esc(a.name)}" aria-pressed="${sel.has(a.name)}">
-        <span class="tile-art">${art(a.thumb || thumbUrl(a.name), a.name)}<span class="tile-tick">${icon('check')}</span></span>
+        <span class="tile-art">${art(a.thumb || thumbUrl(a.name), a.name, '', 240)}<span class="tile-tick">${icon('check')}</span></span>
         <span class="tile-name">${esc(a.name)}</span>
       </button>`).join('')
     : CAT.ready
@@ -1411,7 +1417,7 @@ function openPlaylistModal(track) {
   modalTrack = track;
   $('#plModal').hidden = false;
 
-  $('#plTrack').innerHTML = `${art(track.thumb, track.title)}<span>${esc(track.title)} — ${esc(track.artist || '')}</span>`;
+  $('#plTrack').innerHTML = `${art(track.thumb, track.title, '', 120)}<span>${esc(track.title)} — ${esc(track.artist || '')}</span>`;
 
   const lists = S.playlists || [];
   $('#plList').innerHTML = lists.length
@@ -1694,7 +1700,7 @@ function renderSuggestions() {
         <button type="button" class="link" data-sug-clear="played">Clear</button>
       </div>
       ${recent.map((t, i) => `<button class="sug-row" type="button" data-sug="${i}">
-        <span class="sug-art">${art(t.thumb, t.title)}</span>
+        <span class="sug-art">${art(t.thumb, t.title, '', 120)}</span>
         <span class="sug-main">
           <span class="sug-title">${esc(t.title)}</span>
           <span class="sug-sub">${esc(t.artist || '')}</span>
