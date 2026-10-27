@@ -454,6 +454,9 @@ export async function onRequest(ctx) {
           ok: true,
           backend: 'cloudflare-d1',
           registration: registrationMode(env),
+          // Which deploy is answering. The only way to tell "my change is live"
+          // from "my change is in the branch" from outside.
+          commit: String(env.CF_PAGES_COMMIT_SHA || '').slice(0, 7),
         },
         200,
         CORS_H,
