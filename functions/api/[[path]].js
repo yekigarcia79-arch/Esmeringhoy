@@ -704,13 +704,16 @@ export async function onRequest(ctx) {
     }
 
     // A song's own id is usually an art track — the cover encoded as a still.
-    // This finds the actual music video for it.
+    // This finds the actual music video for it. `id` is the track being
+    // watched, so the lookup can never hand that still back as the answer.
     if (path === '/videofind' && method === 'GET') {
       const title = String(url.searchParams.get('title') || '');
       const artist = String(url.searchParams.get('artist') || '');
+      const exclude = String(url.searchParams.get('id') || '');
+      const dur = Number(url.searchParams.get('dur')) || 0;
       if (!title) return json({ error: 'Pass ?title=' }, 400);
       try {
-        return json({ track: await findMusicVideo(title, artist) });
+        return json({ track: await findMusicVideo(title, artist, exclude, dur) });
       } catch (e) {
         console.error('[videofind]', title, e?.message || e);
         return json({ track: null });

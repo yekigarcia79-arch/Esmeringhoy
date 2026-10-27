@@ -473,7 +473,14 @@ async function explainFailure(id) {
 
 async function findVideo(t) {
   try {
-    const q = new URLSearchParams({ title: t.title || '', artist: t.artist || '' });
+    // The id rules out the track's own art track (the cover encoded as a
+    // still); the duration tells a real video from the same recording.
+    const q = new URLSearchParams({
+      title: t.title || '',
+      artist: t.artist || '',
+      id: t.videoId || '',
+      dur: t.durationSec || '',
+    });
     const res = await fetch(`/api/videofind?${q}`);
     if (!res.ok) return null;
     const data = await res.json();
@@ -570,7 +577,7 @@ async function setVideoMode(on) {
       // still. Switching would put a frozen picture in the frame, which is the
       // thing this button exists to avoid, so say why and stay put.
       if (!mv || mv.videoId === cur.videoId) {
-        toast('No music video for this track');
+        toast('Could not find a music video for this track');
         return;
       }
 

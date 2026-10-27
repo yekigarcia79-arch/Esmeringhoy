@@ -343,44 +343,168 @@ export async function searchVideos(query) {
 
 const loose = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
 
+// The same song is credited "Kendrick Lamar & SZA", "Kendrick Lamar, SZA",
+// "Kendrick Lamar ft. SZA" or just "Kendrick Lamar", and its title arrives with
+// "(Lyrics)", "[Official Video]" or a channel name glued on. Comparing whole
+// strings misses most of those, so names are compared as word sets.
+const STOP_WORDS = new Set([
+  'the', 'and', 'feat', 'ft', 'with', 'vs', 'official', 'video', 'videos',
+  'music', 'lyrics', 'lyric', 'audio', 'hd', 'hq', 'mv',
+]);
+
+function words(s) {
+  return new Set(
+    String(s || '')
+      .toLowerCase()
+      .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length > 1 && !STOP_WORDS.has(w)),
+  );
+}
+
+// Overlap measured against the smaller set: "Drake" against "Drake, Don Toliver
+// & Yebba" is a full match, "Rap Samurai" against "Kendrick Lamar & SZA" is
+// none at all.
+function covers(want, got) {
+  if (!want.size || !got.size) return false;
+  let hit = 0;
+  for (const w of want) if (got.has(w)) hit++;
+  return hit / Math.min(want.size, got.size) >= 0.6;
+}
+
+// A lyric video, a cover or a sped-up edit is not the music video, even when
+// the artist field looks right.
+const NOISY = /\b(lyrics?|sped\s*up|slowed|reverb|nightcore|8d|cover|remix|instrumental|karaoke|type\s*beat|reaction|tutorial|lesson|chords?|drum\s*cover)\b/i;
+
 // Video results are polluted with lyric re-uploads, so a candidate has to match
 // both the artist and the title. The artist field on a video result is the
 // channel, which for an official video is the artist.
 function bestMatch(found, title, artist, preferLonger) {
   const wantT = loose(title);
   const wantA = loose(artist);
+  const wantTW = words(title);
+  const wantAW = words(artist);
 
   let best = null;
   let bestScore = 0;
+  let bestNoisy = true;
+  let bestDur = 0;
 
   for (const t of found) {
     const ta = loose(t.artist);
     const tt = loose(t.title);
-    const artistHit = wantA && ta && (ta.includes(wantA) || wantA.includes(ta));
-    const titleHit = wantT && tt && (tt.includes(wantT) || wantT.includes(tt));
+
+    const artistHit = wantA && ta && (ta.includes(wantA) || wantA.includes(ta))
+      ? true
+      : covers(wantAW, words(t.artist));
+    const titleHit = wantT && tt && (tt.includes(wantT) || wantT.includes(tt))
+      ? true
+      : covers(wantTW, words(t.title));
+
     const score = (artistHit ? 2 : 0) + (titleHit ? 1 : 0);
 
     // An artist often lists the same song twice: the art track (song length)
     // and the real video (longer, with an intro). Same score, so which one wins
-    // depends on where you are coming from.
+    // depends on where you are coming from — and a clean title beats a "lyrics"
+    // upload either way.
     const duration = Number(t.durationSec) || 0;
+    const noisy = NOISY.test(String(t.title || ''));
     const closer = best
-      ? (preferLonger ? duration > best.durationSec : duration < best.durationSec)
+      ? (noisy !== bestNoisy
+        ? bestNoisy
+        : preferLonger ? duration > bestDur : duration < bestDur)
       : false;
 
     if (score > bestScore || (score === bestScore && closer)) {
       best = t;
       bestScore = score;
+      bestNoisy = noisy;
+      bestDur = duration;
     }
   }
 
   return bestScore >= 3 ? best : null;
 }
 
-export async function findMusicVideo(title, artist) {
-  const q = `${title || ''} ${artist || ''}`.trim();
-  if (!q) return null;
-  return bestMatch(await searchVideos(q), title, artist, true);
+// Search is noisy enough that the official video is often not on the first
+// page: the video filter ranks third-party lyric and cover uploads above it,
+// and an "&" in the artist string can push the real one off the page entirely.
+// So the query is narrowed until something matches.
+function primaryArtist(artist) {
+  return String(artist || '')
+    .split(/\s*(?:&|,|\/|\bfeat\b\.?|\bft\b\.?|\bwith\b|\bx\b|\band\b)\s*/i)[0]
+    .trim();
+}
+
+function videoQueries(title, artist) {
+  const t = String(title || '').trim();
+  const a = String(artist || '').trim();
+  const p = primaryArtist(a);
+  const out = [];
+  const add = (q) => {
+    q = q.replace(/\s+/g, ' ').trim();
+    if (q && !out.includes(q)) out.push(q);
+  };
+  if (t && a) add(`${t} ${a}`);
+  if (t && p && p.toLowerCase() !== a.toLowerCase()) add(`${t} ${p}`);
+  if (t) add(`${t} official video`);
+  return out;
+}
+
+// How much of a music video a candidate looks like. An artist's channel
+// usually carries both the song (same length as the track, still cover) and the
+// video (longer, with an intro), and both match by name — so length is what
+// tells them apart.
+function matchRank(t, wantDur) {
+  const dur = Number(t.durationSec) || 0;
+  const noisy = NOISY.test(String(t.title || ''));
+  const longer = wantDur > 0 && dur >= wantDur + 15;
+  if (!noisy && longer) return 3;
+  if (!noisy) return 2;
+  if (longer) return 1;
+  return 0;
+}
+
+export async function findMusicVideo(title, artist, excludeId = '', wantDur = 0) {
+  if (!String(title || '').trim()) return null;
+
+  const seen = new Set();
+  let best = null;
+  let bestRank = -1;
+
+  for (const q of videoQueries(title, artist)) {
+    let rows = [];
+    try {
+      rows = await searchVideos(q);
+    } catch {
+      rows = [];
+    }
+
+    const fresh = [];
+    for (const r of rows) {
+      if (!r?.videoId || seen.has(r.videoId)) continue;
+      seen.add(r.videoId);
+      // The song's own id is its art track: the cover encoded as a still. It is
+      // never the answer to "show me the video".
+      if (excludeId && r.videoId === excludeId) continue;
+      fresh.push(r);
+    }
+
+    const hit = bestMatch(fresh, title, artist, true);
+    if (!hit) continue;
+
+    const rank = matchRank(hit, Number(wantDur) || 0);
+    if (rank > bestRank) {
+      best = hit;
+      bestRank = rank;
+    }
+
+    // A clean upload that is clearly longer than the song is the music video.
+    // Anything else might still be the song itself, so keep asking.
+    if (bestRank >= 3) break;
+  }
+
+  return best;
 }
 
 // The other direction: a video opened straight from an artist's shelf has no
