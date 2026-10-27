@@ -256,6 +256,10 @@ let videoMode = false;
 let videoEl = null;
 let barVideoEl = null;
 let videoBusy = false;
+// The track the frame was last mounted for. The bar tile has to follow the
+// track on every view, but renderView() only rebuilds when the view's own
+// signature changes — so the mount is also driven from apply().
+let videoMountedFor = '';
 // True while the native bar is being dragged: the drift correction has to stand
 // down, or it snaps the picture back to the audio clock mid-scrub.
 let videoSeeking = false;
@@ -588,78 +592,87 @@ async function setVideoMode(on) {
 // mounted after each render and dropped when the view goes away. The bar keeps
 // a second, low-quality one so the thumbnail is live without pulling a second
 // 1080p stream.
+//
+// Called from renderView() and from apply() on every track change, so it has
+// to be idempotent: re-assigning the same src reloads the stream from zero,
+// which would stutter once per poll.
 function mountVideo() {
   const id = S?.current?.videoId;
   const now = $('#npVideo');
   const bar = $('#npBarVideo');
 
-  if (!now) {
-    if (videoEl) {
-      videoEl.pause();
-      videoEl.removeAttribute('src');
-      videoEl.load();
-    }
+  // The view is rebuilt from HTML, so the previous track's frame is a detached
+  // element rather than a reused one — and a detached <video> keeps its stream
+  // open until it is told to stop.
+  if (videoEl && videoEl !== now) {
+    videoEl.pause();
+    videoEl.removeAttribute('src');
+    videoEl.load();
     videoEl = null;
   }
 
-  if (now && id && now.dataset.for !== id) {
-    now.dataset.for = id;
-    now.src = `/api/video/${encodeURIComponent(id)}`;
-    now.addEventListener('error', () => {
-      if (!videoMode) return;
-      toast('No video for this track');
-      setVideoMode(false);
-    }, { once: true });
-    now.addEventListener('click', () => {
-      if (now.requestFullscreen) now.requestFullscreen().catch(() => {});
-      else if (now.webkitEnterFullscreen) now.webkitEnterFullscreen();
-    });
+  if (now && id) {
+    const want = `/api/video/${encodeURIComponent(id)}`;
+    if (now.getAttribute('src') !== want) {
+      now.setAttribute('src', want);
+      now.addEventListener('error', () => {
+        if (!videoMode) return;
+        toast('No video for this track');
+        setVideoMode(false);
+      }, { once: true });
+      now.addEventListener('click', () => {
+        if (now.requestFullscreen) now.requestFullscreen().catch(() => {});
+        else if (now.webkitEnterFullscreen) now.webkitEnterFullscreen();
+      });
 
-    // The native bar seeks the video, but the audio is the clock — so a seek
-    // here has to move the audio, or the next frame drags the video back.
-    // Our own drift correction lands within milliseconds of the audio, so
-    // anything further apart is a real seek.
-    now.addEventListener('seeking', () => { videoSeeking = true; });
-    now.addEventListener('seeked', () => {
-      videoSeeking = false;
-      if (Math.abs(now.currentTime - audio.currentTime) < 0.5) return;
-      audio.currentTime = now.currentTime;
-    });
+      // The native bar seeks the video, but the audio is the clock — so a seek
+      // here has to move the audio, or the next frame drags the video back.
+      // Our own drift correction lands within milliseconds of the audio, so
+      // anything further apart is a real seek.
+      now.addEventListener('seeking', () => { videoSeeking = true; });
+      now.addEventListener('seeked', () => {
+        videoSeeking = false;
+        if (Math.abs(now.currentTime - audio.currentTime) < 0.5) return;
+        audio.currentTime = now.currentTime;
+      });
 
-    // Full screen exposes play/pause too; mirror them so the sound follows the
-    // picture instead of carrying on underneath a frozen frame.
-    let wasPlaying = false;
-    now.addEventListener('playing', () => { wasPlaying = true; });
-    now.addEventListener('play', () => {
-      if (audio.paused) audio.play().catch(() => {});
-    });
-    now.addEventListener('pause', () => {
-      if (!wasPlaying) return;
-      wasPlaying = false;
-      if (!audio.paused && !now.ended) audio.pause();
-    });
-  }
-  if (now) videoEl = now;
-
-  if (!bar || !videoMode) {
-    // Off means no stream at all, not a hidden one still downloading.
-    if (barVideoEl) {
-      barVideoEl.pause();
-      barVideoEl.removeAttribute('src');
-      barVideoEl.load();
-      delete barVideoEl.dataset.for;
+      // Full screen exposes play/pause too; mirror them so the sound follows
+      // the picture instead of carrying on underneath a frozen frame.
+      let wasPlaying = false;
+      now.addEventListener('playing', () => { wasPlaying = true; });
+      now.addEventListener('play', () => {
+        if (audio.paused) audio.play().catch(() => {});
+      });
+      now.addEventListener('pause', () => {
+        // Tearing the frame down calls pause() on an element that is already
+        // out of the document; that is not the listener pausing the song.
+        if (!wasPlaying || !now.isConnected) return;
+        wasPlaying = false;
+        if (!audio.paused && !now.ended) audio.pause();
+      });
     }
-    barVideoEl = null;
-  } else if (id) {
-    const key = `${id}:low`;
-    if (bar.dataset.for !== key) {
-      bar.dataset.for = key;
-      bar.src = `/api/video/${encodeURIComponent(id)}?q=low`;
-    }
-    barVideoEl = bar;
+    videoEl = now;
   }
 
-  syncVideo(true);
+  const wantBar = bar && videoMode && id ? `/api/video/${encodeURIComponent(id)}?q=low` : '';
+  if (bar) {
+    if (!wantBar) {
+      // Off means no stream at all, not a hidden one still downloading.
+      if (barVideoEl) barVideoEl.pause();
+      if (bar.hasAttribute('src')) {
+        bar.removeAttribute('src');
+        bar.load();
+      }
+      barVideoEl = null;
+    } else if (bar.getAttribute('src') !== wantBar) {
+      bar.setAttribute('src', wantBar);
+      barVideoEl = bar;
+    } else {
+      barVideoEl = bar;
+    }
+  }
+
+  syncVideo();
 }
 
 // The audio element is the clock. The video is muted and nudged back into
@@ -715,6 +728,15 @@ function apply(snap) {
 
   S = snap;
 
+  // Video mode belongs to the track that has a video. When the queue moves on
+  // to a song, the frame would show that song's cover as a still — a video
+  // frame whose picture does not move, and does not match what you hear.
+  // Dropping back to artwork is the honest thing.
+  if (videoMode && S.current && !S.current.video) {
+    videoMode = false;
+    lastViewSig = '';
+  }
+
   if ($('#sug') && !$('#sug').hidden) renderSuggestions();
 
   syncAudio(snap);
@@ -722,6 +744,16 @@ function apply(snap) {
   renderGate();
   renderView();
   renderPlayer();
+
+  // renderView() only rebuilds when the view's own signature changes, so on
+  // Home or Search the bar's video tile would keep the previous track's stream
+  // while the next track plays — the picture and the sound drift apart. Mount
+  // on a track change whatever the view did.
+  const curId = snap.current?.videoId || '';
+  if (curId !== videoMountedFor) {
+    videoMountedFor = curId;
+    mountVideo();
+  }
 
   // A command can change the view server-side (skip the gate, start a
   // playlist), so the URL follows the snapshot rather than the other way round.
