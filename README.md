@@ -607,8 +607,20 @@ window must keep playing, so a width test would be wrong.
 
 The refusal is client-side: `send()` drops the playback commands before they
 reach the server, and `syncAudio()` never starts audio on a phone as a second
-line of defence. That is a product decision, not a security boundary — the
-stream endpoint does not ask what kind of device is calling.
+line of defence. The portal's `/docs` playground is gated the same way — it has
+its own `<audio>` element, so without that it was a way to listen on a phone.
+
+Detection is the user agent, plus a touch check for iPadOS (which claims to be a
+Mac) and for Android's "Request desktop site", which rewrites the UA to a Linux
+one. The touch clause is bounded to a phone-sized screen so a touchscreen laptop
+still plays.
+
+**This is a product decision, not a security boundary.** The stream endpoint
+does not ask what kind of device is calling, so anyone holding a signed URL can
+still play it in a mobile browser tab — and that is not fixable from the client.
+Enforcing it server-side would mean refusing mobile user agents in the stream
+handler, which would also lock out the APK unless it identified itself with a
+header. Not done, deliberately.
 
 Set `ANDROID_APP_URL` in `public/js/app.js` once the APK or Play Store listing
 exists. While it is empty the sheet says "App coming soon" instead of offering

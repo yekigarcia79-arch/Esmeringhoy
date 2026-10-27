@@ -41,9 +41,12 @@ const PORTAL_BASE = ['localhost', '127.0.0.1'].includes(location.hostname)
 // Full playback on a phone belongs to the Android app, not the browser. This is
 // user-agent based on purpose: a narrow desktop window must keep playing, so a
 // width test would be wrong. iPadOS reports itself as a Mac, hence the touch
-// check.
+// check — and "Request desktop site" rewrites the UA on Android too, so a
+// coarse pointer on a phone-sized screen catches that case without catching a
+// laptop (whose primary pointer is fine).
 const IS_MOBILE = /Android|iPhone|iPad|iPod|Windows Phone/i.test(navigator.userAgent)
-  || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  || (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) <= 500);
 
 // Point this at the APK or Play Store listing when the app ships. Empty means
 // the sheet says "coming soon" instead of offering a dead link.

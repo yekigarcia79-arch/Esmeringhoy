@@ -93,6 +93,14 @@ document.getElementById('pgResults').addEventListener('click', (e) => {
 
 const audio = document.getElementById('pgAudio');
 
+// Same rule as the player: a phone does not play full tracks in a browser.
+// Keep this in step with IS_MOBILE in public/js/app.js.
+const IS_MOBILE = /Android|iPhone|iPad|iPod|Windows Phone/i.test(navigator.userAgent)
+  || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  || (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) <= 500);
+
+if (IS_MOBILE) audio.style.display = 'none';
+
 async function playTrack(t, urlOnly, btn) {
   pgErr('');
   const key = keyInput.value.trim();
@@ -116,6 +124,13 @@ async function playTrack(t, urlOnly, btn) {
   document.getElementById('pgTitle').textContent = t.title || t.videoId;
   document.getElementById('pgArtist').textContent = t.artist || '';
   document.getElementById('pgUrl').value = full;
+
+  // The API call went through; only the listening part is refused here.
+  if (IS_MOBILE) {
+    pgErr('Playback needs the Android app. The signed URL above is still valid for 5 minutes if you are testing.');
+    return;
+  }
+
   audio.src = full;
   if (!urlOnly) audio.play().catch(() => pgErr('Signed URL is set — press play on the audio bar.'));
   toast(urlOnly ? 'Signed URL ready (5 min)' : 'Playing through the API');
