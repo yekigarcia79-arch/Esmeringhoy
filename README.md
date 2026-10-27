@@ -439,7 +439,7 @@ the last remaining source starts the chain over.
 
 ## Developer API
 
-Other apps can play tracks through this server. Everything the site can do is
+Other apps can play tracks through this server. Most of what the site can do is
 reachable with an **API key**: `Authorization: Bearer esm_…`. A key belongs to
 the account that made it, so its plays land on that account: playlists, taste
 and artist picks are the same ones the website uses, and anything the key adds
@@ -462,8 +462,8 @@ the portal, which lives on another origin, authenticates.
 | `GET` | `/api/v1/search?q=` | key | song search |
 | `POST` | `/api/v1/play` | key | `{track}` / `{videoId}` / `{q}` → starts it |
 | `GET` | `/api/v1/state` | key | this key's player snapshot |
-| `POST` | `/api/v1/stream-url/:id` | key | 5-minute signed stream URL, for a track in your player |
-| `GET` | `/api/v1/stream/:id?st=` | signed URL | ranged audio relay (206) |
+| `POST` | `/api/v1/stream-url/:id` | key | 5-minute signed URLs — `url` for audio, `videoUrl` for the picture |
+| `GET` | `/api/v1/stream/:id?st=` | signed URL | ranged relay (206); add `&v=1` for video, `&q=low` for 360p |
 | `POST` | `/api/keys` | session | `{name}` → the key, once |
 | `GET` | `/api/keys` | session | list (prefix only) |
 | `DELETE` | `/api/keys/:id` | session | revoke |
@@ -472,6 +472,19 @@ the portal, which lives on another origin, authenticates.
 Exchange the key for `/api/v1/stream/<id>?st=…` (valid 5 minutes, bound to that
 one video) and hand that to a browser. Plain `Range` requests work for
 server-side clients.
+
+**The picture comes with it.** `stream-url` also returns `videoUrl` — the same
+token with `&v=1`, relaying the video (1080p; add `&q=low` for 360p). It is
+budgeted like the audio: a byte of picture costs what a byte of sound costs, so
+asking for the video cannot be used to slip past the 4 GB day. Drive it the way
+the site does — muted `<video>` following an `<audio>` element that owns the
+clock.
+
+**Not on `/api/v1`:** artist profiles (`/api/artist/:id`) and the two lookups
+that find a music video for a song (`/api/videofind`, `/api/songfind`). A key
+can reach them on those paths — the session gate accepts keys — but they sit
+outside `/api/v1`, so the 60-per-minute key limit does not apply to them. Treat
+them as internal until they are promoted.
 
 The exchange only succeeds for a track the account has actually played or
 queued — call `/api/v1/play` first, which the quick start already does. Without

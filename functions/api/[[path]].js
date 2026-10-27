@@ -324,6 +324,12 @@ async function handleV1(ctx, env, request, url, path, method) {
     const st = url.searchParams.get('st') || '';
     if (!VIDEO_ID_RE.test(videoId)) return json({ error: 'bad id' }, 400, CORS_H);
 
+    // ?v=1 asks for the picture instead of the sound; ?q=low is the 360p
+    // preview. Same signed token, same budget — a byte is a byte.
+    const wantVideo = url.searchParams.get('v') === '1';
+    const low = url.searchParams.get('q') === 'low';
+    const relay = wantVideo ? (low ? proxyVideoLow : proxyVideo) : proxyAudio;
+
     let userId = 0;
     if (st) {
       const tok = await keys.validStreamToken(env, st, videoId);
@@ -341,7 +347,7 @@ async function handleV1(ctx, env, request, url, path, method) {
       if (!budget.ok) return streamRefusal(budget.reason, CORS_H);
     }
 
-    const res = await proxyAudio(request, videoId, env);
+    const res = await relay(request, videoId, env);
     if (userId && budget.state) {
       ctx.waitUntil(streamCharge(env, userId, budget.state, res, method).catch(() => {}));
     }
@@ -415,7 +421,13 @@ async function handleV1(ctx, env, request, url, path, method) {
 
     const st = await keys.issueStreamToken(env, videoId, who.keyId || 0, who.user.id);
     return json(
-      { url: `/api/v1/stream/${videoId}?st=${st}`, expiresInSeconds: keys.STREAM_TOKEN_TTL },
+      {
+        url: `/api/v1/stream/${videoId}?st=${st}`,
+        // The picture, when the caller wants to show the video rather than
+        // play the song. Same token, same five minutes.
+        videoUrl: `/api/v1/stream/${videoId}?st=${st}&v=1`,
+        expiresInSeconds: keys.STREAM_TOKEN_TTL,
+      },
       200,
       CORS_H,
     );
@@ -677,10 +689,6 @@ export async function onRequest(ctx) {
       return proxyAudio(request, videoId, env);
     }
 
-    // The picture for a track already in this device's player. Same rights
-    // check as the audio — if you may hear it, you may see it.
-    // A song's own id is usually an art track — the cover encoded as a still.
-    // This finds the actual music video for it.
     // The other direction: the song behind a music video, for when Audio is
     // pressed on a video that was opened straight from an artist's shelf.
     if (path === '/songfind' && method === 'GET') {
@@ -695,6 +703,8 @@ export async function onRequest(ctx) {
       }
     }
 
+    // A song's own id is usually an art track — the cover encoded as a still.
+    // This finds the actual music video for it.
     if (path === '/videofind' && method === 'GET') {
       const title = String(url.searchParams.get('title') || '');
       const artist = String(url.searchParams.get('artist') || '');
@@ -707,6 +717,8 @@ export async function onRequest(ctx) {
       }
     }
 
+    // The picture for a track already in this device's player. Same rights
+    // check as the audio — if you may hear it, you may see it.
     if (path.startsWith('/video/') && (method === 'GET' || method === 'HEAD')) {
       const videoId = path.slice('/video/'.length).split('/')[0];
 
@@ -714,14 +726,26 @@ export async function onRequest(ctx) {
         return json({ error: 'That track is not in this device’s player.' }, 403);
       }
 
+      // ?q=low is the small preview in the player bar; the full frame is 1080p.
+      const low = url.searchParams.get('q') === 'low';
+      const relay = low ? proxyVideoLow : proxyVideo;
+
+      // A key pays for the picture out of the same allowance as the sound,
+      // otherwise the 4 GB day is bypassed by asking for the video instead.
+      if (viaKey) {
+        const budget = await streamBudget(env, userId);
+        if (!budget.ok) return streamRefusal(budget.reason, CORS_H);
+
+        const res = await relay(request, videoId, env);
+        ctx.waitUntil(streamCharge(env, userId, budget.state, res, method).catch(() => {}));
+        return res;
+      }
+
       if ((await limits.hit(env, `vr:${userId}`, SITE_STREAM_MAX, SITE_STREAM_WINDOW_SEC)).over) {
         return streamRefusal('requests');
       }
 
-      // ?q=low is the small preview in the player bar; the full frame is 1080p.
-      return url.searchParams.get('q') === 'low'
-        ? proxyVideoLow(request, videoId, env)
-        : proxyVideo(request, videoId, env);
+      return relay(request, videoId, env);
     }
 
     if (path.startsWith('/playlist/') && method === 'GET') {
