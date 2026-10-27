@@ -13,9 +13,12 @@ const ITAG_OPUS_FIRST = [251, 250, 249, 140, 139];
 const ITAG_AAC_FIRST = [140, 139, 251, 250, 249];
 
 // No client returns a muxed stream any more, so video is resolved alongside
-// the audio and played muted against it. mp4 first for the widest support,
-// 720p before 1080p so a phone does not pull 4K.
-const ITAG_VIDEO_FIRST = [136, 135, 134, 137, 247, 244];
+// the audio and played muted against it.
+//
+// Resolution first, codec second: 1080p in whatever container exists before
+// dropping to 720p. The old order put 480p and 360p ahead of 1080p, so a video
+// with no 720p stream came out at 360p — which is what "ugly" looked like.
+const ITAG_VIDEO_FIRST = [137, 248, 399, 136, 247, 135, 244, 134];
 
 let _visitorData = null;
 let _gl = 'US';

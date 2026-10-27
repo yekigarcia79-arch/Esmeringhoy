@@ -667,10 +667,12 @@ stays both the clock and the sound. It is nudged back into line when it drifts
 past 0.45 s rather than being seeked every frame.
 
 `/api/video/:id` reuses the same player response as the audio (one call answers
-both), preferring mp4 720p over 1080p so a phone does not pull 4K. It applies
-the same rights check as the audio: if the track is not in this device's
-player, there is no picture either. The mobile gate hides the button and shows
-the app sheet instead.
+both) and picks **1080p** — `137` (H.264), then `248`/`399`, before dropping to
+720p. Resolution first, codec second; the earlier order put 480p and 360p ahead
+of 1080p, so any video without a 720p stream came out at 360p. It applies the
+same rights check as the audio: if the track is not in this device's player,
+there is no picture either. The mobile gate hides the button and shows the app
+sheet instead.
 
 ## Design
 

@@ -22,7 +22,7 @@ export async function resolve(videoId, { force = false, env = null } = {}) {
   if (!force && hit && hit.expiresAt - TTL_MARGIN_SEC > now) return hit;
 
   if (!force && env) {
-    const row = await readCache(env, `stream:${videoId}`).catch(() => null);
+    const row = await readCache(env, `stream:v2:${videoId}`).catch(() => null);
     const v = row?.value;
     if (v?.url && Number(row.expiresAt) - TTL_MARGIN_SEC > now) {
       cache.set(videoId, v);
@@ -45,7 +45,9 @@ export async function resolve(videoId, { force = false, env = null } = {}) {
   cache.set(videoId, entry);
 
   if (env && entry.expiresAt - TTL_MARGIN_SEC > now) {
-    await writeCache(env, `stream:${videoId}`, entry, entry.expiresAt - TTL_MARGIN_SEC).catch(() => {});
+    // v2: entries written before video resolution are stale — they carry the
+    // old 720p/360p itag, and a cached URL would keep serving it for hours.
+    await writeCache(env, `stream:v2:${videoId}`, entry, entry.expiresAt - TTL_MARGIN_SEC).catch(() => {});
   }
 
   if (p.durationSec > 0) noteDuration(videoId, p.durationSec);
