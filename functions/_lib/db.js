@@ -185,8 +185,15 @@ export async function loadDoc(env, userId, device) {
     // A row written before the split still holds one device's playback. Hand
     // it to the first device that asks, then rewrite the row as library-only
     // so it cannot be picked up again.
+    //
+    // The handover has to be written, not just returned: a poll never writes,
+    // so a read-only first visit would take the queue once and drop it on the
+    // next poll.
     if (legacy) {
-      if (!mine) session = split.session;
+      if (!mine) {
+        session = split.session;
+        await saveDevice(env, userId, device, session).catch(() => {});
+      }
       await saveLibrary(env, userId, library).catch(() => {});
     }
   }

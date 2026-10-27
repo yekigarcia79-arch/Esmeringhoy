@@ -123,6 +123,10 @@ async function migration() {
     first.doc.current?.videoId === 'legacy-track');
   check('and the library', first.doc.playlists[0].id === 'p1');
 
+  const again = await loadDoc(env, 1, 'phone');
+  check('and still has it on the next poll', again.doc.current?.videoId === 'legacy-track',
+    String(again.doc.current?.videoId));
+
   const rewritten = JSON.parse(lib.get(1));
   check('the shared row is rewritten without playback',
     !('current' in rewritten) && !('transport' in rewritten) && !('view' in rewritten),
