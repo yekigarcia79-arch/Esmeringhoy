@@ -716,11 +716,15 @@ function renderPlayer() {
   vb.textContent = videoMode ? 'Audio' : 'Video';
   vb.title = videoMode ? 'Back to the artwork' : 'Watch the video';
 
-  // The bar thumbnail becomes the video itself while video mode is on.
+  // The bar thumbnail becomes the video itself while video mode is on, and the
+  // button goes 16:9 so the picture fills it rather than shrinking inside a
+  // square.
   const barVid = $('#npBarVideo');
   const barImg = $('#npImg');
+  const barArt = $('#npArt');
   if (barVid) barVid.hidden = !(videoMode && has);
   if (barImg) barImg.hidden = videoMode && has;
+  if (barArt) barArt.classList.toggle('is-video', videoMode && has);
 
   $('#npArt').classList.toggle('playing', S.transport === 'playing');
 

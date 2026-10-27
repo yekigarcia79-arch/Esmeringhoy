@@ -673,9 +673,9 @@ audio's position mid-drag, which reads as "the indicator moves but nothing
 happens". Play and pause in full screen are mirrored the same way.
 
 **The player bar shows it too.** While video mode is on, the 52 px thumbnail
-becomes a live preview — letterboxed to 16:9, so it reads as a small rectangle
-inside the square button — and clicking it opens the Now view, where clicking
-the frame goes full screen. It is a **second, 360p stream**
+becomes a live preview and the button itself goes 16:9 — a wide rectangle rather
+than a square with a letterboxed sliver inside it. Clicking it opens the Now
+view, where clicking the frame goes full screen. It is a **second, 360p stream**
 (`/api/video/:id?q=low`), because pulling 1080p twice for a thumbnail would
 double the bytes for no visible gain.
 

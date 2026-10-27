@@ -1109,6 +1109,15 @@ button.lyr-line:active { transform: scale(0.995); }
   background: #000;
 }
 
+/* In video mode the button itself becomes the rectangle, so the picture fills
+   it instead of shrinking into a letterboxed sliver inside a square. */
+.np-art.is-video {
+  width: auto;
+  aspect-ratio: 16 / 9;
+}
+
+.np-art.is-video video { object-fit: cover; }
+
 .np-ring {
   position: absolute;
   inset: 0;
