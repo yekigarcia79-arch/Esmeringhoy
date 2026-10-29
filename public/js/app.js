@@ -3001,7 +3001,23 @@ function restoreAudio() {
   }
 }
 
+async function loadBuild() {
+  // Which deploy is answering, and whether this browser is willing to animate.
+  // /api/health already reports the commit; putting it on screen is the only
+  // way to tell "my change is live" from "my tab is running a stale bundle".
+  const el = $('#build');
+  if (!el) return;
+  const motion = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'motion off' : 'motion on';
+  let commit = '';
+  try {
+    const res = await fetch('/api/health', { cache: 'no-store' });
+    if (res.ok) commit = (await res.json()).commit || '';
+  } catch {}
+  el.textContent = [commit ? `build ${commit}` : 'build ?', motion].join(' · ');
+}
+
 async function boot() {
+  loadBuild();
   try {
     await runGate();
 

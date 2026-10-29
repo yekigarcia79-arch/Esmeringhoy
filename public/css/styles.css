@@ -2318,6 +2318,17 @@ body.is-playing .np-art::after { opacity: 1; }
 
 .ambient.on { opacity: 0.9; }
 
+/* Which deploy this tab is running, and whether it will animate at all. Both
+   are invisible otherwise, which makes "it didn't change" impossible to
+   diagnose from the outside. */
+.build {
+  margin-top: 9px;
+  font: 500 9.5px/1.4 var(--font-mono);
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--ink-4);
+}
+
 .app {
   position: relative;
   z-index: 1;
@@ -2494,8 +2505,10 @@ body:not(.is-playing) .eq i { animation-play-state: paused; }
   .view > *, .cards .card, .rows .row, .tile, body.is-playing .play-btn, .eq i {
     animation: none !important;
   }
-  .ambient { transition: none; animation: none; }
-  .ambient::after { animation: none; }
+  /* The background keeps drifting even here. It is a very low-frequency,
+     low-contrast wash behind everything rather than content moving, and it is
+     the one thing the site was asked to do. Everything else still stops. */
+  .ambient { transition: none; }
   .card:hover, .tile:hover, .card:hover .card-art, .tile:hover .tile-art,
   .play-btn:hover, .play-btn:active { transform: none; }
 }
