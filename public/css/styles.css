@@ -2271,11 +2271,11 @@ body.is-playing .np-art::after { opacity: 1; }
    halfway through and the crossfade jumps. Transform only, so the work stays on
    the compositor and the 56px blur is painted once. */
 @keyframes ambient-drift {
-  0%   { transform: scale(1.50) translate3d(-5%, -3.5%, 0); }
-  25%  { transform: scale(1.62) translate3d(2.5%, -5%, 0); }
-  50%  { transform: scale(1.72) translate3d(5.5%, 3%, 0); }
-  75%  { transform: scale(1.60) translate3d(-2%, 5%, 0); }
-  100% { transform: scale(1.50) translate3d(-5%, -3.5%, 0); }
+  0%   { transform: scale(1.50) translate3d(-7%, -5%, 0); }
+  25%  { transform: scale(1.60) translate3d(3%, -7%, 0); }
+  50%  { transform: scale(1.70) translate3d(7%, 4%, 0); }
+  75%  { transform: scale(1.58) translate3d(-3%, 7%, 0); }
+  100% { transform: scale(1.50) translate3d(-7%, -5%, 0); }
 }
 
 /* Panning is invisible when the artwork is one flat colour: there is no texture
@@ -2284,10 +2284,10 @@ body.is-playing .np-art::after { opacity: 1; }
    whatever is playing. It sits inside .ambient, which means it inherits the
    blur and fades with the layer on a track change. */
 @keyframes ambient-sheen {
-  0%   { transform: translate3d(-20%, -12%, 0) scale(1); }
-  33%  { transform: translate3d(16%, 8%, 0) scale(1.14); }
-  66%  { transform: translate3d(-4%, 18%, 0) scale(0.94); }
-  100% { transform: translate3d(-20%, -12%, 0) scale(1); }
+  0%   { transform: translate3d(-24%, -15%, 0) scale(1); }
+  33%  { transform: translate3d(19%, 11%, 0) scale(1.2); }
+  66%  { transform: translate3d(-7%, 21%, 0) scale(0.9); }
+  100% { transform: translate3d(-24%, -15%, 0) scale(1); }
 }
 
 .ambient {
@@ -2302,7 +2302,7 @@ body.is-playing .np-art::after { opacity: 1; }
   filter: blur(56px) saturate(2.1) brightness(0.5);
   opacity: 0;
   transform: scale(1.5);
-  animation: ambient-drift 36s ease-in-out infinite;
+  animation: ambient-drift 20s ease-in-out infinite;
   transition: opacity 900ms var(--ease-out);
   will-change: opacity, transform;
 }
@@ -2311,8 +2311,8 @@ body.is-playing .np-art::after { opacity: 1; }
   content: "";
   position: absolute;
   inset: -25%;
-  background: radial-gradient(38% 42% at 50% 50%, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 72%);
-  animation: ambient-sheen 26s ease-in-out infinite;
+  background: radial-gradient(38% 42% at 50% 50%, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0) 72%);
+  animation: ambient-sheen 13s ease-in-out infinite;
   will-change: transform;
 }
 
