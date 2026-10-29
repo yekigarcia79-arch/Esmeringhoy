@@ -2509,8 +2509,22 @@ body:not(.is-playing) .eq i { animation-play-state: paused; }
   }
   /* The background keeps drifting even here. It is a very low-frequency,
      low-contrast wash behind everything rather than content moving, and it is
-     the one thing the site was asked to do. Everything else still stops. */
-  .ambient { transition: none; }
+     the one thing the site was asked to do. Everything else still stops.
+
+     The duration and iteration count have to be restated with !important: the
+     global `*` reset earlier in this file sets animation-duration to 0.01ms
+     with !important, which collapses any animation to a single instant. A
+     plain .ambient rule cannot win against that, which is why the drift looked
+     dead on a machine with animation effects switched off. */
+  .ambient {
+    transition: none;
+    animation-duration: 20s !important;
+    animation-iteration-count: infinite !important;
+  }
+  .ambient::after {
+    animation-duration: 13s !important;
+    animation-iteration-count: infinite !important;
+  }
   .card:hover, .tile:hover, .card:hover .card-art, .tile:hover .tile-art,
   .play-btn:hover, .play-btn:active { transform: none; }
 }
