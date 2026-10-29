@@ -370,6 +370,16 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     }
     const ended = S.hasCurrent ? { ...S.current } : null;
 
+    // A track queued by hand outranks a running playlist. The listener asked
+    // for it specifically, and playlist mode was silently eating those
+    // requests — Next walked the playlist and the queue never came up. Only
+    // entries they put there get this; the radio fill does not, or it would
+    // take over every playlist.
+    if (S.queue.length && !S.queue[0].radio) {
+      play(S.queue.shift(), { keepPlaylist: true });
+      return;
+    }
+
     const pl = peekPlaylistNext(true);
     if (pl) {
       play(pl.track, { keepPlaylist: true });

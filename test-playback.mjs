@@ -208,5 +208,39 @@ check('queueNext still jumps the whole line', y.S.queue[0]?.videoId === B.videoI
 
 globalThis.fetch = undefined;
 
+console.log('\n[7] a queued track outranks a running playlist');
+
+// Playlist mode was checked before the queue, so once a playlist was running
+// Next walked it and anything the listener had queued was never reached.
+const T = (n) => ({ videoId: `pl${n}aaaaaaa`, title: `P${n}`, artist: 'X', durationSec: 100 });
+
+const w = createPlayer({ initial: null, trending: [], regionName: 'X' });
+await w.dispatch({ cmd: 'playlistCreate', name: 'List' });
+const pid = w.S.playlists[0].id;
+for (const n of [1, 2, 3]) await w.dispatch({ cmd: 'playlistAdd', id: pid, track: T(n) });
+await w.dispatch({ cmd: 'playlistPlay', id: pid, index: 0 });
+check('the playlist started', w.S.current.videoId === T(1).videoId, w.S.current.title);
+
+await w.dispatch({ cmd: 'queueAppend', track: B });
+await w.dispatch({ cmd: 'next' });
+check('Next plays the queued track, not the playlist',
+  w.S.current.videoId === B.videoId, w.S.current.title);
+
+await w.dispatch({ cmd: 'next' });
+check('and the playlist resumes after it',
+  w.S.current.videoId === T(2).videoId, w.S.current.title);
+
+// The radio fill must not get the same privilege, or it would take over every
+// playlist the moment one starts after a song.
+const v = createPlayer({ initial: null, trending: [], regionName: 'X' });
+await v.dispatch({ cmd: 'playlistCreate', name: 'L2' });
+const pid2 = v.S.playlists[0].id;
+for (const n of [1, 2]) await v.dispatch({ cmd: 'playlistAdd', id: pid2, track: T(n) });
+await v.dispatch({ cmd: 'playlistPlay', id: pid2, index: 0 });
+v.S.queue.push({ ...T(9), radio: true });
+await v.dispatch({ cmd: 'next' });
+check('a radio entry does not hijack the playlist',
+  v.S.current.videoId === T(2).videoId, v.S.current.title);
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
