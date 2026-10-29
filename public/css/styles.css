@@ -385,6 +385,7 @@ html.booting .app { opacity: 0; }
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 10px;
 }
 
@@ -2322,6 +2323,7 @@ body.is-playing .np-art::after { opacity: 1; }
    are invisible otherwise, which makes "it didn't change" impossible to
    diagnose from the outside. */
 .build {
+  flex-basis: 100%;
   margin-top: 9px;
   font: 500 9.5px/1.4 var(--font-mono);
   letter-spacing: 0.13em;

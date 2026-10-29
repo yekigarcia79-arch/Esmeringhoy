@@ -48,6 +48,14 @@ command empty, output directory `public`. Pages picks up `functions/` on its own
 
 **3. Nothing else.** The Function creates its tables on the first request.
 
+**4. Bump the asset version.** `public/index.html` links `styles.css` and
+`app.js` with `?v=`. Change that string whenever either file changes. A page
+that is already open never re-fetches its own assets, so a deploy can be live
+for hours while the tab in front of you still runs the old bundle — every
+server-driven thing updates (status, queue, track) and nothing visual does,
+which reads as "my change didn't work". The sidebar footer prints the deployed
+commit and whether the browser allows animation, from `/api/health`.
+
 There is **no API token anywhere**. D1 is bound to the Function as `env.DB`, so
 there is no credential in the code, the config, or the browser. The only secret
 this app could leak is a user's password, and it never stores one in a readable

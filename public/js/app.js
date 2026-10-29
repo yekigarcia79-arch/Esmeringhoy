@@ -2529,7 +2529,7 @@ function stopPolling() {
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) return;
+  if (document.hidden) { checkBuild(); return; }
   if (pollTimer) pollOnce();
 
   // The picture does not reliably survive a hidden tab: the stream stalls while
@@ -3001,6 +3001,9 @@ function restoreAudio() {
   }
 }
 
+let bootCommit = '';
+let buildCheckedAt = 0;
+
 async function loadBuild() {
   // Which deploy is answering, and whether this browser is willing to animate.
   // /api/health already reports the commit; putting it on screen is the only
@@ -3013,7 +3016,26 @@ async function loadBuild() {
     const res = await fetch('/api/health', { cache: 'no-store' });
     if (res.ok) commit = (await res.json()).commit || '';
   } catch {}
+  if (commit) bootCommit = commit;
   el.textContent = [commit ? `build ${commit}` : 'build ?', motion].join(' · ');
+}
+
+// An open tab never re-fetches its CSS or JS, so a deploy can be live for hours
+// while the page in front of you still runs the old bundle — every server-driven
+// thing updates (status, queue) and nothing visual does, which looks exactly
+// like "my change didn't work". Reload while the tab is hidden, so it lands when
+// nobody is mid-song.
+async function checkBuild() {
+  if (Date.now() - buildCheckedAt < 15000) return;
+  buildCheckedAt = Date.now();
+  try {
+    const res = await fetch('/api/health', { cache: 'no-store' });
+    if (!res.ok) return;
+    const { commit } = await res.json();
+    if (!commit) return;
+    if (!bootCommit) { bootCommit = commit; return; }
+    if (commit !== bootCommit && document.hidden) location.reload();
+  } catch {}
 }
 
 async function boot() {
