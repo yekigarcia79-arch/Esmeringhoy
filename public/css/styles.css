@@ -1102,6 +1102,23 @@ html {
 .lyr-line.past { color: #8f8f8f; }
 .lyr-line.now { color: var(--ink); transform: scale(1.04); }
 
+/* Karaoke fill: the active line is painted by a gradient clipped to the glyphs,
+   and --p (set per frame from the line's own timing) decides how much of it has
+   turned white. Declared inside @supports so a browser without background-clip
+   keeps the plain white line above instead of transparent text. */
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .lyr-line.now {
+    color: transparent;
+    background-image: linear-gradient(90deg,
+      var(--ink) calc(var(--p, 0%) - 3%),
+      var(--ink) var(--p, 0%),
+      #5f5f5f var(--p, 0%),
+      #5f5f5f 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+  }
+}
+
 button.lyr-line {
   display: block;
   width: 100%;

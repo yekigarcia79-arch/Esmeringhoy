@@ -1671,22 +1671,35 @@ function updateLyricHighlight(force = false) {
     if (lyr.lines[i].t <= pos) idx = i;
     else break;
   }
-  if (idx === lastLyricIdx && !force) return;
-  lastLyricIdx = idx;
-
   const nodes = document.querySelectorAll('.lyr-line');
-  nodes.forEach((n, i) => {
-    n.classList.toggle('now', i === idx);
-    n.classList.toggle('past', i < idx);
-  });
 
-  const active = nodes[idx];
-  if (active && Date.now() - userScrolledAt > 4000) {
-    const box = $('#content');
-    const r = active.getBoundingClientRect();
-    const br = box.getBoundingClientRect();
-    const delta = r.top - br.top - box.clientHeight / 2 + r.height / 2;
-    box.scrollTo({ top: Math.max(0, box.scrollTop + delta), behavior: 'smooth' });
+  if (idx !== lastLyricIdx || force) {
+    lastLyricIdx = idx;
+    nodes.forEach((n, i) => {
+      n.classList.toggle('now', i === idx);
+      n.classList.toggle('past', i < idx);
+      if (i !== idx) n.style.removeProperty('--p');
+    });
+
+    const active = nodes[idx];
+    if (active && Date.now() - userScrolledAt > 4000) {
+      const box = $('#content');
+      const r = active.getBoundingClientRect();
+      const br = box.getBoundingClientRect();
+      const delta = r.top - br.top - box.clientHeight / 2 + r.height / 2;
+      box.scrollTo({ top: Math.max(0, box.scrollTop + delta), behavior: 'smooth' });
+    }
+  }
+
+  // How far through the active line the song is. This runs every frame, not only
+  // when the line changes, so the white edge sweeps with the vocal instead of
+  // the whole line snapping to white.
+  if (idx >= 0) {
+    const line = lyr.lines[idx];
+    const next = lyr.lines[idx + 1];
+    const span = next ? Math.max(0.5, next.t - line.t) : 4;
+    const p = Math.max(0, Math.min(1, (pos - line.t) / span));
+    nodes[idx]?.style.setProperty('--p', `${(p * 100).toFixed(1)}%`);
   }
 }
 
