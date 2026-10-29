@@ -499,15 +499,21 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
         clean.push(t);
       }
 
-      const merge = autoplay && autoplayArmed && S.queue.length > 0;
-      if (merge) {
-        for (const t of clean) {
-          if (S.queue.some((e) => core.sameSong(e, t))) continue;
-          S.queue.push(t);
-        }
-      } else {
-        S.queue = clean;
+      // A fill is additive. What the listener queued stays at the front, in the
+      // order they put it; only the previous fill is dropped, so playing a
+      // second song does not stack another fifty tracks behind the first.
+      //
+      // The queue view has always promised "radio continues after these" — this
+      // is the line that makes it true. Replacing the queue here is what wiped
+      // it whenever a track was played, and what made Next look like it
+      // refreshed the queue instead of walking down it.
+      const kept = S.queue.filter((t) => !t.radio);
+      const filled = kept.slice();
+      for (const t of clean) {
+        if (filled.some((e) => core.sameSong(e, t))) continue;
+        filled.push({ ...t, radio: true });
       }
+      S.queue = filled;
       S.status = S.queue.length ? `Queue: ${S.queue.length} tracks` : 'Queue empty';
 
       if (autoplay && autoplayArmed) {

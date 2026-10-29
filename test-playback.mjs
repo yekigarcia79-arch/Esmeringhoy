@@ -81,5 +81,66 @@ check('resuming does — it is a deliberate start', p.S.playSeq === 3, String(p.
 check('the sequence survives a round trip through the document',
   createPlayer({ initial: p.serialize(), trending: [], regionName: 'X' }).S.playSeq === 3);
 
+console.log('\n[4] the radio fill is additive, never a replacement');
+
+// The queue view promises "radio continues after these". The fill used to
+// assign S.queue outright, so playing a song threw away whatever was queued —
+// and pressing Next then walked a list the listener had not built.
+const panel = (ids) => ({
+  contents: {
+    musicQueueRenderer: {
+      content: {
+        playlistPanelRenderer: {
+          contents: ids.map((id) => ({
+            playlistPanelVideoRenderer: {
+              videoId: id,
+              playlistItemData: { videoId: id },
+              flexColumns: [
+                { musicText: { runs: [{ text: `Radio ${id}` }] } },
+                { musicText: { runs: [{ text: 'Someone \u2022 Album \u2022 3:20' }] } },
+              ],
+            },
+          })),
+        },
+      },
+    },
+  },
+});
+
+globalThis.fetch = async (url) => {
+  const u = String(url);
+  if (u.includes('/youtubei/v1/next')) {
+    return { ok: true, status: 200, json: async () => panel(['r1', 'r2', 'r3']) };
+  }
+  return { ok: true, status: 200, json: async () => ({}) };
+};
+
+const q = createPlayer({ initial: null, trending: [], regionName: 'X' });
+await q.dispatch({ cmd: 'queueAppend', track: B });
+await q.dispatch({ cmd: 'queueAppend', track: { videoId: 'ccccccccccc', title: 'C', artist: 'X', durationSec: 200 } });
+await q.dispatch({ cmd: 'play', track: A });
+await q.pending();
+
+const ids = q.S.queue.map((t) => t.videoId);
+check('the queued tracks are still there, in order',
+  ids[0] === B.videoId && ids[1] === 'ccccccccccc', ids.join(','));
+check('and the fill lands behind them',
+  ids.includes('r1') && ids.indexOf('r1') > 1, ids.join(','));
+check('the fill is marked, so it can be replaced later',
+  q.S.queue.filter((t) => t.radio).length === 3);
+
+await q.dispatch({ cmd: 'next' });
+check('Next plays the first queued track, not the radio',
+  q.S.current.videoId === B.videoId, q.S.current.videoId);
+check('and leaves the rest of the queue alone',
+  q.S.queue[0]?.videoId === 'ccccccccccc', q.S.queue[0]?.videoId);
+
+await q.dispatch({ cmd: 'play', track: A });
+await q.pending();
+check('playing another song does not stack a second fill',
+  q.S.queue.filter((t) => t.radio).length === 3, String(q.S.queue.length));
+
+globalThis.fetch = undefined;
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

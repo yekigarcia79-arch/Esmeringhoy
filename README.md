@@ -389,9 +389,11 @@ how much one account can take, not who may have one.
 
 Everything else follows `MusicPlayNext`, `MusicPlaylistPeekNext` and
 `MusicStartRadioAsync` line for line: playlist mode first, then the queue, then
-repeat-all, then radio seeded from the track that ended. Radio replaces the
-queue unless autoplay was armed and you queued something while it fetched, and
-the last playlist entry seeds radio so the fall-through lands on music.
+repeat-all, then radio seeded from the track that ended. A radio fill is
+additive — it lands behind whatever you queued, and replaces only the previous
+fill, so the queue view's "radio continues after these" is true and Next walks
+the list you built. The last playlist entry seeds radio so the fall-through
+lands on music.
 
 ---
 
@@ -615,7 +617,7 @@ test-e2e.mjs        48 assertions: the mechanics
 test-api.mjs        keys, bearer auth, /api/v1, CORS, signed stream URLs
 test-rules.mjs      46 assertions: counters, budget, stream rights, registration
 test-devices.mjs    25 assertions: the library/session split and its migration
-test-playback.mjs   28 assertions: replay after a track ends, and resume points
+test-playback.mjs   34 assertions: replay after a track ends, the queue, resume points
 test-region.mjs     18 assertions: the visitor's country, one catalogue each
 test-lyrics.mjs     27 assertions: the source cycle, its cache key, chain timing
 test-import.mjs     36 assertions: Exportify CSV, quoting, durations, the import command
