@@ -1310,6 +1310,14 @@ button.lyr-line:active { transform: scale(0.995); }
 
 .vol { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
 .vol input { width: 92px; }
+.bar-btn { flex: none; }
+.vol-div {
+  width: 1px;
+  height: 18px;
+  margin: 0 3px;
+  background: var(--line-2);
+  flex: none;
+}
 .vol-num {
   font: 400 10.5px/1 var(--font-mono);
   color: var(--ink-4);

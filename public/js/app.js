@@ -858,6 +858,9 @@ function renderChrome() {
     b.classList.toggle('on', on);
   });
 
+  $('#btnQueue').classList.toggle('on', S.view === 'queue');
+  $('#btnLyrics').classList.toggle('on', S.view === 'lyrics');
+
   $('#badgeQ').textContent = S.queueCount > 0 ? S.queueCount : '';
   $('#badgePl').textContent = S.playlists.length ? S.playlists.length : '';
   $('#badgeL').textContent = S.lyricsPending && !videoMode ? '…' : '';
@@ -2087,6 +2090,10 @@ $('#btnPrev').addEventListener('click', () => {
 });
 $('#btnShuffle').addEventListener('click', () => send('shuffle'));
 $('#btnRepeat').addEventListener('click', () => send('repeat'));
+
+// The two views worth reaching without leaving the bar.
+$('#btnQueue').addEventListener('click', () => go('queue'));
+$('#btnLyrics').addEventListener('click', () => go('lyrics'));
 
 $('#npArt').addEventListener('click', () => {
   if (S?.hasCurrent) go('now');

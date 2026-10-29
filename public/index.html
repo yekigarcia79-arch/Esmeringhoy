@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/css/styles.css?v=20261030e">
+<link rel="stylesheet" href="/css/styles.css?v=20261030f">
 <link rel="icon" type="image/png" sizes="64x64" href="/img/icon.png">
 <link rel="apple-touch-icon" href="/img/icon-180.png">
 </head>
@@ -158,6 +158,13 @@
     </div>
 
     <div class="vol">
+      <button class="icon-btn bar-btn" id="btnQueue" title="Queue" aria-label="Queue">
+        <svg class="ic"><use href="#i-queue"/></svg>
+      </button>
+      <button class="icon-btn bar-btn" id="btnLyrics" title="Lyrics" aria-label="Lyrics">
+        <svg class="ic"><use href="#i-lyrics"/></svg>
+      </button>
+      <span class="vol-div" aria-hidden="true"></span>
       <button class="icon-btn" id="btnMute" title="Mute" aria-label="Mute">
         <svg class="ic"><use href="#i-volume"/></svg>
       </button>
@@ -373,6 +380,6 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script type="module" src="/js/app.js?v=20261030e"></script>
+<script type="module" src="/js/app.js?v=20261030f"></script>
 </body>
 </html>
