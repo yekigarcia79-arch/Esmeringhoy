@@ -1659,6 +1659,34 @@ function renderNowView() {
 
 let lastLyricIdx = -2;
 let userScrolledAt = 0;
+let glideRaf = 0;
+
+// Scroll the lyric column ourselves instead of asking for behavior:'smooth'.
+// The native version is a fixed ~300ms no matter how far the line has to
+// travel, so a line that jumps half a page lurches; and with reduced motion
+// on, `scroll-behavior: auto !important` in the stylesheet can override it
+// into an instant snap. This eases over a distance-scaled duration and can be
+// cancelled the moment the reader takes over.
+function glideTo(box, top) {
+  cancelAnimationFrame(glideRaf);
+  const from = box.scrollTop;
+  const to = Math.max(0, top);
+  const dist = to - from;
+  if (Math.abs(dist) < 1) return;
+
+  const ms = Math.min(950, 420 + Math.abs(dist) * 0.6);
+  const t0 = performance.now();
+  // Ease in and out: a pure ease-out front-loads the movement, which reads as
+  // a lurch on the first frame.
+  const ease = (t) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
+
+  const step = (now) => {
+    const p = Math.min(1, (now - t0) / ms);
+    box.scrollTop = from + dist * ease(p);
+    if (p < 1) glideRaf = requestAnimationFrame(step);
+  };
+  glideRaf = requestAnimationFrame(step);
+}
 
 function updateLyricHighlight(force = false) {
   if (!S || S.view !== 'lyrics' || videoMode) return;
@@ -1687,7 +1715,7 @@ function updateLyricHighlight(force = false) {
       const r = active.getBoundingClientRect();
       const br = box.getBoundingClientRect();
       const delta = r.top - br.top - box.clientHeight / 2 + r.height / 2;
-      box.scrollTo({ top: Math.max(0, box.scrollTop + delta), behavior: 'smooth' });
+      glideTo(box, box.scrollTop + delta);
     }
   }
 
@@ -2366,7 +2394,9 @@ $('#view').addEventListener('submit', (e) => {
   toast('Playlist created');
 });
 
-$('#content').addEventListener('wheel', () => { userScrolledAt = Date.now(); }, { passive: true });$('#content').addEventListener('touchmove', () => { userScrolledAt = Date.now(); }, { passive: true });
+const tookOver = () => { userScrolledAt = Date.now(); cancelAnimationFrame(glideRaf); };
+$('#content').addEventListener('wheel', tookOver, { passive: true });
+$('#content').addEventListener('touchmove', tookOver, { passive: true });
 
 async function reloadDetail(id) {
   const res = await fetch(`/api/playlist/${encodeURIComponent(id)}`);
