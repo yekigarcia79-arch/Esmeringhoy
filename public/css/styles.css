@@ -1019,7 +1019,55 @@ html {
 .mini-bar { height: 2px; background: var(--line-2); margin-top: 14px; border-radius: 2px; overflow: hidden; }
 .mini-bar i { display: block; height: 100%; background: var(--ink); width: 0; transition: width 240ms linear; }
 
-.lyrics-wrap { max-width: 720px; margin: 0 auto; padding: 10px 0 40px; }
+/* Artwork on the left, lyrics on the right. The cover sticks while the words
+   scroll, so you can still see what is playing when you are reading. */
+.lyrics-wrap {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 10px 0 40px;
+  display: grid;
+  grid-template-columns: minmax(0, 320px) minmax(0, 1fr);
+  gap: 48px;
+  align-items: start;
+}
+
+/* The empty state and the video-off notice are one column of prose. */
+.lyrics-wrap.single { display: block; max-width: 720px; }
+
+.lyr-side { position: sticky; top: 6px; }
+
+.lyr-art {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  margin-bottom: 20px;
+}
+
+.lyr-art img { display: block; width: 100%; height: 100%; object-fit: cover; }
+
+.lyr-side h2 {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 22px;
+  line-height: 1.2;
+  margin-top: 6px;
+}
+
+.lyr-by { color: var(--ink-3); font-size: 12.5px; margin-top: 7px; }
+.lyr-by em { font-style: normal; color: var(--ink-4); margin: 0 4px; }
+
+.lyr-side .lyr-actions { justify-content: flex-start; margin-top: 18px; }
+
+.lyr-main { min-width: 0; }
+
+@media (max-width: 900px) {
+  .lyrics-wrap { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .lyr-side { position: static; }
+  .lyr-art { width: 120px; margin-bottom: 14px; }
+}
 
 .lyrics-head {
   display: flex;

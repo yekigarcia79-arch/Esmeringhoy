@@ -1563,14 +1563,14 @@ function renderLyricsView() {
   viewCtx = {};
 
   if (!cur) {
-    return `<div class="lyrics-wrap"><div class="lyrics-head"><div><p class="eyebrow">Lyrics</p><h2>Nothing playing</h2></div></div>
+    return `<div class="lyrics-wrap single"><div class="lyrics-head"><div><p class="eyebrow">Lyrics</p><h2>Nothing playing</h2></div></div>
       <div class="lyr-empty">Play something and the lyrics arrive on their own.</div></div>`;
   }
 
   // Watching the video means watching, not reading. Nothing here, and nothing
   // on the Now view either.
   if (videoMode) {
-    return `<div class="lyrics-wrap">
+    return `<div class="lyrics-wrap single">
       <div class="lyrics-head"><div><p class="eyebrow">Lyrics</p><h2>${esc(cur.title)}</h2></div></div>
       <div class="lyr-empty">Lyrics are off while the video is on. Switch back to Audio to read them.</div>
     </div>`;
@@ -1593,27 +1593,28 @@ function renderLyricsView() {
 
   return `
     <div class="lyrics-wrap">
-      <div class="lyrics-head">
-        <div>
-          <p class="eyebrow">${esc(lyr.sourceName || 'Lyrics')}</p>
-          <h2>${esc(cur.title)}</h2>
-          <p class="sub" style="color:var(--ink-3);font-size:12px;margin-top:6px">${esc(cur.artist || '')}</p>
-        </div>
+      <aside class="lyr-side">
+        <div class="lyr-art">${art(cur.thumb, cur.title, '', 640)}</div>
+        <p class="eyebrow">${esc(lyr.sourceName || 'Lyrics')}</p>
+        <h2>${esc(cur.title)}</h2>
+        <p class="lyr-by">${esc(cur.artist || '')}${cur.album ? ` <em>·</em> ${esc(cur.album)}` : ''}</p>
         <div class="lyr-actions">
           <button class="btn ghost" data-act="lyrcycle">Try another source</button>
           <button class="btn ghost" data-act="lyrSources">Sources</button>
         </div>
-      </div>
-      <div class="lyrics-body" id="lyrBody">${body}</div>
-      <div class="lyr-tools">
-        <span class="offset">
-          Offset
-          <button data-act="lyrminus" aria-label="Lyrics earlier">−0.5</button>
-          <span id="lyrOffset">${(S.lyOffset || 0).toFixed(1)}s</span>
-          <button data-act="lyrplus" aria-label="Lyrics later">+0.5</button>
-        </span>
-        <span style="margin-left:auto">${lyr.synced ? 'Synced' : lyr.plain ? 'Plain text' : '—'}</span>
-      </div>
+      </aside>
+      <section class="lyr-main">
+        <div class="lyrics-body" id="lyrBody">${body}</div>
+        <div class="lyr-tools">
+          <span class="offset">
+            Offset
+            <button data-act="lyrminus" aria-label="Lyrics earlier">−0.5</button>
+            <span id="lyrOffset">${(S.lyOffset || 0).toFixed(1)}s</span>
+            <button data-act="lyrplus" aria-label="Lyrics later">+0.5</button>
+          </span>
+          <span style="margin-left:auto">${lyr.synced ? 'Synced' : lyr.plain ? 'Plain text' : '—'}</span>
+        </div>
+      </section>
     </div>`;
 }
 
