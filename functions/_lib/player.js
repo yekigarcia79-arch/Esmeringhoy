@@ -370,12 +370,12 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     }
     const ended = S.hasCurrent ? { ...S.current } : null;
 
-    // A track queued by hand outranks a running playlist. The listener asked
-    // for it specifically, and playlist mode was silently eating those
-    // requests — Next walked the playlist and the queue never came up. Only
-    // entries they put there get this; the radio fill does not, or it would
-    // take over every playlist.
-    if (S.queue.length && !S.queue[0].radio) {
+    // The queue is an ordered list and it plays in order: whatever sits at the
+    // top is what comes next. Shuffle reorders the list itself when it is
+    // switched on, so the view and the playback can never disagree — the old
+    // code picked a random index here while the view kept showing the original
+    // order, so the row labelled "next" was not the track that played.
+    if (S.queue.length) {
       play(S.queue.shift(), { keepPlaylist: true });
       return;
     }
@@ -383,14 +383,6 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     const pl = peekPlaylistNext(true);
     if (pl) {
       play(pl.track, { keepPlaylist: true });
-      return;
-    }
-
-    if (S.queue.length) {
-      let idx = 0;
-      if (S.shuffle && S.queue.length > 1) idx = Math.floor(Math.random() * S.queue.length);
-      const [t] = S.queue.splice(idx, 1);
-      play(t);
       return;
     }
 
@@ -673,6 +665,10 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     if (!p || index < 0 || index >= p.tracks.length) return false;
     const t = p.tracks[index];
     if (!validTrack(t)) return false;
+    // Starting a playlist replaces what the radio was going to play next; the
+    // queue now outranks playlist mode, so a stale fill would otherwise play
+    // instead of the album. Tracks the listener queued by hand stay.
+    S.queue = S.queue.filter((x) => !x.radio);
     S.playlistCtx = { active: true, id, index, shuffleLeft: [], shufflePassLive: false };
     const seed = S.queue.length === 0 && index === p.tracks.length - 1;
     play(t, { keepPlaylist: true });
@@ -918,6 +914,15 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
 
       case 'shuffle':
         S.shuffle = !S.shuffle;
+        // Shuffle the list once, on the way in. Picking a random index at play
+        // time left the queue view showing an order that was not the order
+        // anything played in.
+        if (S.shuffle) {
+          for (let i = S.queue.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [S.queue[i], S.queue[j]] = [S.queue[j], S.queue[i]];
+          }
+        }
         S.status = S.shuffle ? 'Shuffle on' : 'Shuffle off';
         break;
       case 'repeat':

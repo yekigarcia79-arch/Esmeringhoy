@@ -230,17 +230,40 @@ await w.dispatch({ cmd: 'next' });
 check('and the playlist resumes after it',
   w.S.current.videoId === T(2).videoId, w.S.current.title);
 
-// The radio fill must not get the same privilege, or it would take over every
-// playlist the moment one starts after a song.
+// Starting a playlist drops whatever the radio was going to play next, or that
+// fill would now outrank the playlist and the album would never start.
 const v = createPlayer({ initial: null, trending: [], regionName: 'X' });
 await v.dispatch({ cmd: 'playlistCreate', name: 'L2' });
 const pid2 = v.S.playlists[0].id;
 for (const n of [1, 2]) await v.dispatch({ cmd: 'playlistAdd', id: pid2, track: T(n) });
-await v.dispatch({ cmd: 'playlistPlay', id: pid2, index: 0 });
+v.S.queue.push({ ...T(8), radio: true });
 v.S.queue.push({ ...T(9), radio: true });
+await v.dispatch({ cmd: 'playlistPlay', id: pid2, index: 0 });
+check('starting a playlist drops the stale radio fill',
+  v.S.queue.length === 0, String(v.S.queue.length));
 await v.dispatch({ cmd: 'next' });
-check('a radio entry does not hijack the playlist',
-  v.S.current.videoId === T(2).videoId, v.S.current.title);
+check('and the playlist plays on', v.S.current.videoId === T(2).videoId, v.S.current.title);
+
+console.log('\n[8] shuffle reorders the list instead of picking at random');
+
+// Next used to take a random index while the queue view kept showing the
+// original order, so the row labelled "next" was not the track that played.
+const sh = createPlayer({ initial: null, trending: [], regionName: 'X' });
+const pool = Array.from({ length: 8 }, (_, i) => ({
+  videoId: `sh${i}aaaaaaa`, title: `S${i}`, artist: 'X', durationSec: 100,
+}));
+for (const t of pool) await sh.dispatch({ cmd: 'queueAppend', track: t });
+const original = sh.S.queue.map((t) => t.videoId).join(',');
+
+await sh.dispatch({ cmd: 'shuffle' });
+check('shuffle is on', sh.S.shuffle === true);
+check('the list itself was reordered',
+  sh.S.queue.map((t) => t.videoId).join(',') !== original);
+check('and kept every track', sh.S.queue.length === pool.length, String(sh.S.queue.length));
+
+const head = sh.S.queue[0].videoId;
+await sh.dispatch({ cmd: 'next' });
+check('Next plays the top row of the list', sh.S.current.videoId === head, sh.S.current.title);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
