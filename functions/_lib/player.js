@@ -432,10 +432,22 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     S.status = 'No previous track';
   }
 
+  // play() leaves the status on "Loading <track>…" for the whole track, and
+  // nothing ever replaced it — so the bar read "loading" while the song played,
+  // which looks like the player had stalled. One place decides what the status
+  // says about the transport.
+  function setTransport(state) {
+    S.transport = state;
+    if (!S.hasCurrent || !S.current) return;
+    const name = S.current.title || 'track';
+    if (state === 'playing') S.status = `Playing ${name}`;
+    else if (state === 'paused') S.status = `Paused — ${name}`;
+  }
+
   function togglePlay() {
-    if (S.transport === 'playing' || S.transport === 'loading') S.transport = 'paused';
-    else if (S.transport === 'paused') { S.transport = 'playing'; S.playSeq++; }
-    else if (S.hasCurrent) { S.transport = 'loading'; S.playSeq++; }
+    if (S.transport === 'playing' || S.transport === 'loading') setTransport('paused');
+    else if (S.transport === 'paused') { setTransport('playing'); S.playSeq++; }
+    else if (S.hasCurrent) { setTransport('loading'); S.playSeq++; }
   }
 
   function queueAppend(t) {
@@ -875,7 +887,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       case 'prev': previous(); break;
       case 'togglePlay': togglePlay(); break;
       case 'transport':
-        if (['idle', 'loading', 'playing', 'paused'].includes(msg.state)) S.transport = msg.state;
+        if (['idle', 'loading', 'playing', 'paused'].includes(msg.state)) setTransport(msg.state);
         break;
       case 'volume':
         S.volume = Math.min(1, Math.max(0, (Number(msg.pct) || 0) / 100));

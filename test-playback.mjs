@@ -77,6 +77,10 @@ await p.dispatch({ cmd: 'togglePlay' });
 check('pausing does not', p.S.playSeq === 2, String(p.S.playSeq));
 await p.dispatch({ cmd: 'togglePlay' });
 check('resuming does — it is a deliberate start', p.S.playSeq === 3, String(p.S.playSeq));
+check('and the status stops saying "loading" once it plays',
+  /^Playing /.test(p.S.status), p.S.status);
+await p.dispatch({ cmd: 'transport', state: 'paused' });
+check('pausing says so', /^Paused/.test(p.S.status), p.S.status);
 
 check('the sequence survives a round trip through the document',
   createPlayer({ initial: p.serialize(), trending: [], regionName: 'X' }).S.playSeq === 3);
