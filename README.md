@@ -615,7 +615,7 @@ test-e2e.mjs        48 assertions: the mechanics
 test-api.mjs        keys, bearer auth, /api/v1, CORS, signed stream URLs
 test-rules.mjs      46 assertions: counters, budget, stream rights, registration
 test-devices.mjs    25 assertions: the library/session split and its migration
-test-playback.mjs   14 assertions: replay after a track ends, and resume points
+test-playback.mjs   28 assertions: replay after a track ends, and resume points
 test-region.mjs     18 assertions: the visitor's country, one catalogue each
 test-lyrics.mjs     27 assertions: the source cycle, its cache key, chain timing
 test-import.mjs     36 assertions: Exportify CSV, quoting, durations, the import command
@@ -865,10 +865,16 @@ that was already there and the row is rewritten without it, so the next device
 starts clean.
 
 `test-playback.mjs` — pure functions, no DOM. It pins the rule that a finished
-track is rewound only when the server has said something new since it ended
-(repeat-one), never by a poll carrying the same revision — that was restarting
-the song whenever you came back to a backgrounded tab — and the rule for where
-a reloaded tab resumes.
+track is rewound only when the server started it again (repeat-one), never by a
+poll — that was restarting the song whenever you came back to a backgrounded
+tab — and the rule for where a reloaded tab resumes.
+
+The signal is the play sequence, not the revision. `rev` moves for every
+command, including a view change or a volume nudge; `playSeq` moves only when
+`play()` runs. Gating the rewind on `rev` meant that a track sitting in its last
+quarter-second was sent back to zero by whatever snapshot landed there, so it
+never reached `ended` and never advanced — it played again instead of moving on.
+`[1b]` in the suite exists to keep that from coming back.
 
 `test-region.mjs` — serverless. Stubs `fetch` and the cache table, then warms
 two countries and checks they never see each other's catalogue. It also reads

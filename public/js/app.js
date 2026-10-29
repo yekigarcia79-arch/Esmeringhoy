@@ -240,14 +240,13 @@ let loadedId = null;
 let selfPause = false;
 let scrubbing = false;
 
-// The revision the current track finished at. Replaying a finished track is
-// only right when the server has said something new since then (repeat-one);
-// a poll returning the same revision must not rewind it.
-let endedRev = -1;
-
 // Which track finished, and at what play sequence. The cascade leaves
 // `current` on the finished track while radio loads, and adopting that
 // restarts the song — so a snapshot is only followed when playSeq moved.
+//
+// The same sequence decides whether a finished track may be rewound: only a
+// real play() moves it, which is what repeat-one does. It is kept in step with
+// whatever is loaded in the element, not just with the track that ended.
 let endedId = '';
 let endedSeq = -1;
 
@@ -329,13 +328,18 @@ function syncAudio(s) {
     return;
   }
 
-  if (cur.videoId !== loadedId) {
+  const fresh = cur.videoId !== loadedId;
+  if (fresh) {
     loadedId = cur.videoId;
     audio.src = audioUrl(cur.videoId);
     audio.load();
     resumePosition(cur.videoId);
     retriedId = '';
     failedId = '';
+    // The element now holds a new track, sitting at zero. This is the sequence
+    // a rewind has to beat, so nothing that only moved the revision can send
+    // the track back to the top.
+    endedSeq = Number(s.playSeq) || 0;
   }
 
   // Do not hammer a track that just failed; give it half a minute.
@@ -345,18 +349,24 @@ function syncAudio(s) {
   }
 
   if (s.transport === 'playing' || s.transport === 'loading') {
-    const finished = audio.ended || (audio.duration && audio.currentTime >= audio.duration - 0.25);
+    // Only a track already in the element can have finished. A freshly loaded
+    // one is at zero with a NaN duration, and its clock says nothing yet.
+    const finished = !fresh
+      && (audio.ended || (audio.duration && audio.currentTime >= audio.duration - 0.25));
 
-    // Rewinding a finished track is only right when the server has said
-    // something new since it ended (repeat-one). On a poll carrying the same
-    // revision it is the bug that restarted the song when you came back to
-    // the tab.
-    if (!shouldReplay(finished, Number(s.rev), endedRev)) {
+    // Rewinding is only right when the server started this track again —
+    // repeat-one. The test is the play sequence, not the revision: rev moves
+    // for every command, so gating on it rewound a track that was merely in
+    // its last quarter-second, and it never reached 'ended' to advance.
+    if (!shouldReplay(finished, Number(s.playSeq), endedSeq)) {
       applyVolume(s);
       return;
     }
 
-    if (finished) audio.currentTime = 0;
+    if (finished) {
+      audio.currentTime = 0;
+      endedSeq = Number(s.playSeq) || 0;
+    }
     if (audio.paused) {
       audio.play().catch(() => {
         if (S && S.transport === 'playing') send('transport', { state: 'paused' }, { silent: true });
@@ -399,7 +409,6 @@ audio.addEventListener('pause', () => {
 });
 
 audio.addEventListener('ended', () => {
-  endedRev = lastRev;
   endedId = loadedId || '';
   endedSeq = Number(S?.playSeq) || 0;
   try { sessionStorage.removeItem(POS_KEY); } catch {}
@@ -2557,6 +2566,8 @@ function resetClientState() {
   lastLyricIdx = -2;
   lastRev = -1;
   loadedId = null;
+  endedId = '';
+  endedSeq = -1;
   activeTab = 'country';
   gateSig = '';
   CAT = { country: [], global: [], trending: [], countryName: 'Worldwide', ready: false };
@@ -2979,6 +2990,9 @@ function restoreAudio() {
   if (IS_MOBILE) return;
   if (S?.hasCurrent && S.current) {
     loadedId = S.current.videoId;
+    // Loaded outside syncAudio, so the sequence has to be seeded here or the
+    // first snapshot would look like a rewind.
+    endedSeq = Number(S.playSeq) || 0;
     audio.src = audioUrl(loadedId);
     audio.load();
   }

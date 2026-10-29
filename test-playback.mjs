@@ -21,15 +21,29 @@ check('a snapshot with no sequence falls back to following',
 console.log('\n[1] when a finished track may be replayed');
 
 check('a track still playing is never rewound', shouldReplay(false, 10, 10) === true);
-check('a finished track on the same revision is not replayed',
-  shouldReplay(true, 10, 10) === false, 'this was the bug');
-check('a poll that arrives late with an older revision is not replayed',
+check('a finished track whose sequence has not moved is not replayed',
+  shouldReplay(true, 10, 10) === false, 'a poll is not a play');
+check('a late snapshot carrying an older sequence is not replayed',
   shouldReplay(true, 9, 10) === false);
-check('repeat-one is allowed: the server moved on', shouldReplay(true, 11, 10) === true);
-check('a snapshot with no revision falls back to playing',
+check('repeat-one is allowed: play() moved the sequence', shouldReplay(true, 11, 10) === true);
+check('a snapshot with no sequence falls back to playing',
   shouldReplay(true, NaN, 10) === true);
 check('the very first track of a session can end and repeat',
   shouldReplay(true, 0, -1) === true);
+
+console.log('\n[1b] the bug this replaced');
+
+// A track sitting in its last quarter-second while the server reported
+// something new — a view change, a volume nudge — but had not started the
+// track again. The old rule compared the revision, so any of those rewound it
+// to zero; it never reached 'ended' and never advanced, so it played again
+// instead of moving on.
+check('a newer revision alone cannot rewind a track',
+  shouldReplay(true, 5, 5) === false, 'rev moved, playSeq did not');
+check('but a real play() still can',
+  shouldReplay(true, 6, 5) === true);
+check('an unchanged snapshot mid-track is left alone',
+  shouldReplay(false, 5, 5) === true, 'not finished, so nothing to decide');
 
 console.log('\n[2] where a reloaded tab resumes');
 

@@ -14,14 +14,21 @@ export function shouldAdopt(sameTrack, playSeq, endedSeq) {
   return playSeq > endedSeq;
 }
 
-// A finished track should only be rewound and replayed when the server has
-// said something new since it ended — that is repeat-one. A snapshot carrying
-// the same revision is just a poll, and replaying on it is what restarted the
-// song you had already heard.
-export function shouldReplay(finished, rev, endedRev) {
+// A finished track should only be rewound and replayed when the server started
+// *this* track again — that is repeat-one. A snapshot that merely reports the
+// same state is a poll, and replaying on it is what restarted the song you had
+// already heard.
+//
+// The signal is the play sequence, not the revision. rev moves for every
+// command — a view change, a volume nudge, a lyrics lookup — while playSeq
+// moves only when play() runs. Gating on rev meant that a track sitting in its
+// last quarter-second was sent back to zero by whatever snapshot happened to
+// land there, so it never reached 'ended' and never advanced: it played again
+// instead of moving on.
+export function shouldReplay(finished, playSeq, endedSeq) {
   if (!finished) return true;
-  if (!Number.isFinite(rev)) return true;
-  return rev > endedRev;
+  if (!Number.isFinite(playSeq)) return true;
+  return playSeq > endedSeq;
 }
 
 // Where a reloaded or discarded tab should resume. Null means start from the
