@@ -272,8 +272,24 @@ function audioUrl(videoId) {
   return `/api/stream/${encodeURIComponent(videoId)}`;
 }
 
+// A mode switch loads a different upload of the same song, so it starts at
+// zero and the picture lands minutes away from where the lyrics were. The
+// position is carried across through the same slot a reload resumes from, so
+// the seek happens as the new track's metadata arrives.
+let carryTo = '';
+
+function carryPosition(videoId) {
+  const at = audio.currentTime || 0;
+  if (!videoId || !Number.isFinite(at) || at <= 1) return;
+  carryTo = videoId;
+  try { sessionStorage.setItem(POS_KEY, JSON.stringify({ id: videoId, t: at })); } catch {}
+}
+
 function rememberPosition() {
-  if (!loadedId || !Number.isFinite(audio.duration) || audio.duration <= 0) return;
+  // Mid-switch the element still holds the outgoing track; writing it here
+  // would overwrite the position being carried to the new one.
+  if (!loadedId || carryTo) return;
+  if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
   try {
     sessionStorage.setItem(POS_KEY, JSON.stringify({ id: loadedId, t: audio.currentTime }));
   } catch {}
@@ -334,6 +350,7 @@ function syncAudio(s) {
     audio.src = audioUrl(cur.videoId);
     audio.load();
     resumePosition(cur.videoId);
+    if (carryTo === cur.videoId) carryTo = '';
     retriedId = '';
     failedId = '';
     // The element now holds a new track, sitting at zero. This is the sequence
@@ -561,7 +578,9 @@ async function setVideoMode(on) {
 
       if (back && back.videoId !== cur.videoId) {
         rememberPair(cur.videoId, back);
+        carryPosition(back.videoId);
         await send('play', { track: back });
+        if (S?.current?.videoId !== back.videoId) carryTo = '';
       }
     }
 
@@ -592,7 +611,9 @@ async function setVideoMode(on) {
       }
 
       rememberPair(mv.videoId, cur);
+      carryPosition(mv.videoId);
       await send('play', { track: mv });
+      if (S?.current?.videoId !== mv.videoId) carryTo = '';
     } finally {
       videoBusy = false;
     }
