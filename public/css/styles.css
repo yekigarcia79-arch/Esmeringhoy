@@ -2278,11 +2278,24 @@ body.is-playing .np-art::after { opacity: 1; }
   100% { transform: scale(1.50) translate3d(-5%, -3.5%, 0); }
 }
 
+/* Panning is invisible when the artwork is one flat colour: there is no texture
+   to watch move, so a blurred red cover looks frozen however far it travels.
+   This highlight carries its own structure, so the background reads as alive
+   whatever is playing. It sits inside .ambient, which means it inherits the
+   blur and fades with the layer on a track change. */
+@keyframes ambient-sheen {
+  0%   { transform: translate3d(-20%, -12%, 0) scale(1); }
+  33%  { transform: translate3d(16%, 8%, 0) scale(1.14); }
+  66%  { transform: translate3d(-4%, 18%, 0) scale(0.94); }
+  100% { transform: translate3d(-20%, -12%, 0) scale(1); }
+}
+
 .ambient {
   position: fixed;
   inset: 0;
   z-index: 0;
   pointer-events: none;
+  overflow: hidden;
   background-image: var(--art, none);
   background-size: cover;
   background-position: center;
@@ -2292,6 +2305,15 @@ body.is-playing .np-art::after { opacity: 1; }
   animation: ambient-drift 36s ease-in-out infinite;
   transition: opacity 900ms var(--ease-out);
   will-change: opacity, transform;
+}
+
+.ambient::after {
+  content: "";
+  position: absolute;
+  inset: -25%;
+  background: radial-gradient(38% 42% at 50% 50%, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 72%);
+  animation: ambient-sheen 26s ease-in-out infinite;
+  will-change: transform;
 }
 
 .ambient.on { opacity: 0.9; }
@@ -2473,6 +2495,7 @@ body:not(.is-playing) .eq i { animation-play-state: paused; }
     animation: none !important;
   }
   .ambient { transition: none; animation: none; }
+  .ambient::after { animation: none; }
   .card:hover, .tile:hover, .card:hover .card-art, .tile:hover .tile-art,
   .play-btn:hover, .play-btn:active { transform: none; }
 }
