@@ -70,6 +70,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
 
   const inflight = new Set();
   let autoplayArmed = false;
+  let radioQueued = null;
 
   function background(promise) {
     const p = promise.catch(() => {}).finally(() => inflight.delete(p));
@@ -77,8 +78,11 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     return p;
   }
 
-  function pending() {
-    return Promise.allSettled([...inflight]);
+  // Work can queue more work: a fill deferred behind another one starts when
+  // the first settles. Awaiting a single snapshot would leave the second fill —
+  // and the track it starts — unwritten.
+  async function pending() {
+    while (inflight.size) await Promise.allSettled([...inflight]);
   }
 
   function hydrate(blob) {
@@ -467,7 +471,16 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
   }
 
   async function startRadio(seed, { autoplay = false } = {}) {
-    if (S.radioBusy || !seed?.videoId) return;
+    if (!seed?.videoId) return;
+
+    // A fill is already running. Dropping the request is what left the player
+    // sitting on the track that just ended: the queue arrived, but nothing ever
+    // started it, and the only way out was pressing Next. Remember it and run
+    // it when the first fill settles.
+    if (S.radioBusy) {
+      radioQueued = { seed, autoplay };
+      return;
+    }
     S.radioBusy = true;
 
     try {
@@ -528,6 +541,14 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       }
     } finally {
       S.radioBusy = false;
+
+      const queued = radioQueued;
+      radioQueued = null;
+      // Same seed is fine when the deferred request is the one that has to
+      // start playing: the first fill only filled the queue, it did not play.
+      if (queued && (queued.autoplay || queued.seed.videoId !== seed.videoId)) {
+        background(startRadio(queued.seed, { autoplay: queued.autoplay }));
+      }
     }
   }
 

@@ -140,6 +140,33 @@ await q.pending();
 check('playing another song does not stack a second fill',
   q.S.queue.filter((t) => t.radio).length === 3, String(q.S.queue.length));
 
+console.log('\n[5] a fill requested while another is running is deferred, not dropped');
+
+// A track can end while its own radio fill is still in flight — a slow fill, or
+// a skip right after pressing play. startRadio() used to return on radioBusy,
+// so the autoplay never happened: the queue arrived, nothing started it, and
+// the player sat on the finished track until Next was pressed by hand.
+globalThis.fetch = async (url) => {
+  const u = String(url);
+  if (u.includes('/youtubei/v1/next')) {
+    await new Promise((r) => setTimeout(r, 120));
+    return { ok: true, status: 200, json: async () => panel(['s1', 's2']) };
+  }
+  return { ok: true, status: 200, json: async () => ({}) };
+};
+
+const r = createPlayer({ initial: null, trending: [], regionName: 'X' });
+await r.dispatch({ cmd: 'play', track: A });
+await r.dispatch({ cmd: 'ended' });
+await r.pending();
+
+check('the finished track is not left as the current one',
+  r.S.current.videoId !== A.videoId, r.S.current.videoId);
+check('the deferred autoplay started a radio track',
+  ['s1', 's2'].includes(r.S.current.videoId), r.S.current.videoId);
+check('and the queue behind it was filled',
+  r.S.queue.length >= 1, String(r.S.queue.length));
+
 globalThis.fetch = undefined;
 
 console.log(`\n${pass} passed, ${fail} failed`);

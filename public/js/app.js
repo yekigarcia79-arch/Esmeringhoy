@@ -804,8 +804,11 @@ function apply(snap) {
   syncAudio(snap);
   renderChrome();
   renderGate();
-  renderView();
+  // The bar is always on screen and the only thing showing what is playing, so
+  // it is painted before the view. A view renderer that throws used to leave it
+  // on the previous track's artwork while the new track played.
   renderPlayer();
+  renderView();
 
   // renderView() only rebuilds when the view's own signature changes, so on
   // Home or Search the bar's video tile would keep the previous track's stream
