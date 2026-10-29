@@ -3004,22 +3004,6 @@ function restoreAudio() {
 let bootCommit = '';
 let buildCheckedAt = 0;
 
-async function loadBuild() {
-  // Which deploy is answering, and whether this browser is willing to animate.
-  // /api/health already reports the commit; putting it on screen is the only
-  // way to tell "my change is live" from "my tab is running a stale bundle".
-  const el = $('#build');
-  if (!el) return;
-  const motion = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'motion off' : 'motion on';
-  let commit = '';
-  try {
-    const res = await fetch('/api/health', { cache: 'no-store' });
-    if (res.ok) commit = (await res.json()).commit || '';
-  } catch {}
-  if (commit) bootCommit = commit;
-  el.textContent = [commit ? `build ${commit}` : 'build ?', motion].join(' · ');
-}
-
 // An open tab never re-fetches its CSS or JS, so a deploy can be live for hours
 // while the page in front of you still runs the old bundle — every server-driven
 // thing updates (status, queue) and nothing visual does, which looks exactly
@@ -3039,7 +3023,7 @@ async function checkBuild() {
 }
 
 async function boot() {
-  loadBuild();
+  checkBuild();
   try {
     await runGate();
 

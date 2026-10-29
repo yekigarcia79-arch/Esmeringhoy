@@ -53,8 +53,9 @@ command empty, output directory `public`. Pages picks up `functions/` on its own
 that is already open never re-fetches its own assets, so a deploy can be live
 for hours while the tab in front of you still runs the old bundle — every
 server-driven thing updates (status, queue, track) and nothing visual does,
-which reads as "my change didn't work". The sidebar footer prints the deployed
-commit and whether the browser allows animation, from `/api/health`.
+which reads as "my change didn't work". `checkBuild()` in `app.js` covers the
+other half: an open tab polls `/api/health` and reloads itself when the deployed
+commit moves, but only while the tab is hidden, so it never cuts a song.
 
 There is **no API token anywhere**. D1 is bound to the Function as `env.DB`, so
 there is no credential in the code, the config, or the browser. The only secret
