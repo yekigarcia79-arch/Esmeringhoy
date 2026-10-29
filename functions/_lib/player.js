@@ -450,15 +450,28 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     else if (S.hasCurrent) { setTransport('loading'); S.playSeq++; }
   }
 
+  // The queue is the listener's own tracks, then the radio fill. Anything they
+  // add has to land in front of that fill: pushed onto the end it sits fifty
+  // rows behind the radio, so Next plays a radio track and the song they queued
+  // never comes up.
+  function queueInsert(t, atFront) {
+    if (!validTrack(t)) return false;
+    const firstRadio = S.queue.findIndex((e) => e.radio);
+    let at;
+    if (atFront) at = 0;
+    else if (firstRadio < 0) at = S.queue.length;
+    else at = firstRadio;
+    S.queue.splice(at, 0, t);
+    return true;
+  }
+
   function queueAppend(t) {
-    if (!validTrack(t)) return;
-    S.queue.push(t);
+    if (!queueInsert(t, false)) return;
     S.status = 'Queued';
   }
 
   function queuePlayNext(t) {
-    if (!validTrack(t)) return;
-    S.queue.unshift(t);
+    if (!queueInsert(t, true)) return;
     S.status = 'Up next';
   }
 

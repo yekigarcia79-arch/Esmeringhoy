@@ -171,6 +171,41 @@ check('the deferred autoplay started a radio track',
 check('and the queue behind it was filled',
   r.S.queue.length >= 1, String(r.S.queue.length));
 
+console.log('\n[6] a track queued after a fill plays next, not last');
+
+// The fill puts ~50 radio tracks in the queue. Appending onto the end put the
+// listener's own track at position 51, so Next played radio and the song they
+// queued never came up.
+const z = createPlayer({ initial: null, trending: [], regionName: 'X' });
+await z.dispatch({ cmd: 'play', track: A });
+await z.pending();
+check('the fill populated the queue', z.S.queue.length > 0, String(z.S.queue.length));
+check('and it is marked as fill', z.S.queue.every((t) => t.radio));
+
+await z.dispatch({ cmd: 'queueAppend', track: B });
+check('the queued track sits ahead of the fill',
+  z.S.queue[0]?.videoId === B.videoId, z.S.queue[0]?.videoId);
+
+await z.dispatch({ cmd: 'queueAppend', track: { videoId: 'ccccccccccc', title: 'C', artist: 'X' } });
+check('a second one queues behind the first, still ahead of the fill',
+  z.S.queue[0]?.videoId === B.videoId && z.S.queue[1]?.videoId === 'ccccccccccc',
+  z.S.queue.slice(0, 3).map((t) => t.videoId).join(','));
+
+await z.dispatch({ cmd: 'next' });
+check('Next plays the queued track', z.S.current.videoId === B.videoId, z.S.current.videoId);
+
+await z.dispatch({ cmd: 'next' });
+check('then the one after it', z.S.current.videoId === 'ccccccccccc', z.S.current.videoId);
+
+await z.dispatch({ cmd: 'next' });
+check('only then does the radio take over', z.S.current.videoId === 's1', z.S.current.videoId);
+
+const y = createPlayer({ initial: null, trending: [], regionName: 'X' });
+await y.dispatch({ cmd: 'play', track: A });
+await y.pending();
+await y.dispatch({ cmd: 'queueNext', track: B });
+check('queueNext still jumps the whole line', y.S.queue[0]?.videoId === B.videoId, y.S.queue[0]?.videoId);
+
 globalThis.fetch = undefined;
 
 console.log(`\n${pass} passed, ${fail} failed`);
