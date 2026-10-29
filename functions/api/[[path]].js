@@ -110,6 +110,17 @@ async function persistBackground(env, userId, device, player, before, libraryJso
   if (fresh && Number(fresh.doc.rev) > Number(after.rev)) {
     const merged = { ...fresh.doc };
     for (const k of ASYNC_MERGE) merged[k] = after[k];
+
+    // A fill is async work and may claim the queue — but the listener can add
+    // tracks while it runs, and those arrived after the fill was computed. The
+    // fill's queue would drop them, so keep the fresh row's own tracks in front
+    // of the new fill instead of overwriting the whole list.
+    if (Array.isArray(fresh.doc.queue) && Array.isArray(after.queue)) {
+      const mine = fresh.doc.queue.filter((t) => !t.radio);
+      const fill = after.queue.filter((t) => t.radio);
+      merged.queue = mine.concat(fill);
+    }
+
     merged.rev = Number(merged.rev) + 1;
 
     const split = splitDoc(merged);

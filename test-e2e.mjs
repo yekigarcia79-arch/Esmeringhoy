@@ -140,9 +140,17 @@ const run = async () => {
   const extra = cat.trending[0];
   s = await cmd('queueAppend', { track: extra });
   check('append grows queue', s.queueCount === before + 1);
-  s = await cmd('queueMove', { index: s.queueCount - 1, delta: -1 });
-  check('move swaps entries', s.queue[s.queueCount - 2]?.videoId === extra.videoId);
-  s = await cmd('queueRemove', { index: s.queueCount - 2 });
+
+  // Appending lands ahead of the radio fill, not at the end of it.
+  const at = s.queue.findIndex((t) => t.videoId === extra.videoId);
+  check('the new entry sits ahead of the fill',
+    at >= 0 && (at === s.queueCount - 1 || s.queue[at + 1]?.radio === true), `index ${at}`);
+
+  const delta = at > 0 ? -1 : 1;
+  const to = at + delta;
+  s = await cmd('queueMove', { index: at, delta });
+  check('move swaps entries', s.queue[to]?.videoId === extra.videoId, `index ${to}`);
+  s = await cmd('queueRemove', { index: to });
   check('remove shrinks queue', s.queueCount === before);
 
   console.log('\n[6] next cascade');
@@ -215,6 +223,26 @@ const run = async () => {
   s = await cmd('playlistDelete', { id: pl.id });
   check('playlist deleted', !s.playlists.some((p) => p.id === pl.id));
   s = await cmd('volume', { pct: 70 });
+
+  // The fill is async work that lands after the request that started it. If it
+  // writes its own queue over one that gained a track in the meantime, the
+  // track is silently gone and Next plays radio instead.
+  console.log('\n[12] a track queued while the fill is still running survives');
+  const qtag = Date.now().toString(36).slice(-6);
+  await post('/api/auth/register', { username: `qf${qtag}`, password: 'test password 123' });
+  const found = await cmd('search', { q: 'Coldplay' });
+  const [qa, qb] = found.results || [];
+  if (qa && qb) {
+    await cmd('play', { track: qa });
+    await sleep(250);                       // still inside the fill window
+    await cmd('queueAppend', { track: qb });
+    await sleep(5000);                      // let the fill land
+    const after = await cmd('next');
+    check('the queued track is still next, not the fill',
+      after.current?.videoId === qb.videoId, `${after.current?.title} vs ${qb.title}`);
+  } else {
+    console.log('  SKIP  search returned nothing');
+  }
 
   console.log(`\n${pass} passed, ${fail} failed\n`);
   process.exit(fail ? 1 : 0);
