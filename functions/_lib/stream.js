@@ -15,22 +15,28 @@ function expiryOf(url) {
   return m ? Number(m[1]) : 0;
 }
 
-export async function resolve(videoId, { force = false, env = null } = {}) {
+export async function resolve(videoId, { force = false, env = null, preferOpus = true } = {}) {
   const now = Date.now() / 1000;
 
-  const hit = cache.get(videoId);
+  // The browser plays Opus (itag 251); the desktop engine decodes AAC
+  // (Symphonia has no Opus decoder). Same player response answers both — only
+  // the chosen itag differs — so each preference has its own cache identity.
+  const memKey = preferOpus ? videoId : `${videoId}:aac`;
+  const dbKey = preferOpus ? `stream:v2:${videoId}` : `stream:v2a:${videoId}`;
+
+  const hit = cache.get(memKey);
   if (!force && hit && hit.expiresAt - TTL_MARGIN_SEC > now) return hit;
 
   if (!force && env) {
-    const row = await readCache(env, `stream:v2:${videoId}`).catch(() => null);
+    const row = await readCache(env, dbKey).catch(() => null);
     const v = row?.value;
     if (v?.url && Number(row.expiresAt) - TTL_MARGIN_SEC > now) {
-      cache.set(videoId, v);
+      cache.set(memKey, v);
       return v;
     }
   }
 
-  const p = await it.player(videoId);
+  const p = await it.player(videoId, { preferOpus });
   if (p.error || !p.url) throw new Error(p.error || 'no playable format');
 
   const entry = {
@@ -45,12 +51,12 @@ export async function resolve(videoId, { force = false, env = null } = {}) {
     videoLowMime: p.videoLowMime || '',
     expiresAt: expiryOf(p.url) || now + 3600,
   };
-  cache.set(videoId, entry);
+  cache.set(memKey, entry);
 
   if (env && entry.expiresAt - TTL_MARGIN_SEC > now) {
     // v2: entries written before video resolution are stale — they carry the
     // old 720p/360p itag, and a cached URL would keep serving it for hours.
-    await writeCache(env, `stream:v2:${videoId}`, entry, entry.expiresAt - TTL_MARGIN_SEC).catch(() => {});
+    await writeCache(env, dbKey, entry, entry.expiresAt - TTL_MARGIN_SEC).catch(() => {});
   }
 
   if (p.durationSec > 0) noteDuration(videoId, p.durationSec);
@@ -69,8 +75,8 @@ function upstreamFetch(url, range, method) {
   });
 }
 
-export async function proxyAudio(request, videoId, env) {
-  return relay(request, videoId, env, 'audio');
+export async function proxyAudio(request, videoId, env, { preferOpus = true } = {}) {
+  return relay(request, videoId, env, 'audio', preferOpus);
 }
 
 // Video is a separate adaptive stream with no audio track of its own; the
@@ -84,7 +90,7 @@ export async function proxyVideoLow(request, videoId, env) {
   return relay(request, videoId, env, 'videoLow');
 }
 
-async function relay(request, videoId, env, kind) {
+async function relay(request, videoId, env, kind, preferOpus = true) {
   if (!/^[A-Za-z0-9_-]{5,20}$/.test(videoId || '')) {
     return new Response('bad id', { status: 400 });
   }
@@ -113,7 +119,7 @@ async function relay(request, videoId, env, kind) {
 
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     try {
-      entry = await resolve(videoId, { force: attempt > 0, env });
+      entry = await resolve(videoId, { force: attempt > 0, env, preferOpus });
     } catch (e) {
       lastError = e.message;
       continue;
@@ -122,7 +128,7 @@ async function relay(request, videoId, env, kind) {
     // A cached entry written before video was resolved has no videoUrl.
     if (!urlOf(entry)) {
       try {
-        entry = await resolve(videoId, { force: true, env });
+        entry = await resolve(videoId, { force: true, env, preferOpus });
       } catch (e) {
         lastError = e.message;
         continue;

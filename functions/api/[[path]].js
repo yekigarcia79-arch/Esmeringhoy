@@ -341,16 +341,19 @@ async function handleV1(ctx, env, request, url, path, method) {
     if (!VIDEO_ID_RE.test(videoId)) return json({ error: 'bad id' }, 400, CORS_H);
 
     // ?v=1 asks for the picture instead of the sound; ?q=low is the 360p
-    // preview. Same signed token, same budget — a byte is a byte.
+    // preview. Same signed token, same budget — a byte is a byte. ?codec=aac
+    // selects the AAC variant the desktop engine decodes (Opus is the
+    // default and is what browsers want).
     const wantVideo = url.searchParams.get('v') === '1';
     const low = url.searchParams.get('q') === 'low';
-    const relay = wantVideo ? (low ? proxyVideoLow : proxyVideo) : proxyAudio;
+    let wantAac = url.searchParams.get('codec') === 'aac';
 
     let userId = 0;
     if (st) {
       const tok = await keys.validStreamToken(env, st, videoId);
       if (!tok) return json({ error: 'Missing key or signed URL.' }, 401, CORS_H);
       userId = Number(tok.userId) || 0;
+      if (tok.aac) wantAac = true; // the signed URL remembers what it was minted for
     } else {
       const who = await keys.resolveBearer(env, request);
       if (!who) return json({ error: 'Missing key or signed URL.' }, 401, CORS_H);
@@ -363,7 +366,9 @@ async function handleV1(ctx, env, request, url, path, method) {
       if (!budget.ok) return streamRefusal(budget.reason, CORS_H);
     }
 
-    const res = await relay(request, videoId, env);
+    const res = wantVideo
+      ? await (low ? proxyVideoLow : proxyVideo)(request, videoId, env)
+      : await proxyAudio(request, videoId, env, { preferOpus: !wantAac });
     if (userId && budget.state) {
       ctx.waitUntil(streamCharge(env, userId, budget.state, res, method).catch(() => {}));
     }
@@ -430,15 +435,22 @@ async function handleV1(ctx, env, request, url, path, method) {
     const videoId = path.slice('/v1/stream-url/'.length).split('/')[0];
     if (!VIDEO_ID_RE.test(videoId)) return json({ error: 'bad id' }, 400, CORS_H);
 
+    // The desktop engine decodes AAC (no Opus decoder); it asks for it here,
+    // and the signed token remembers, so the relay resolves the right itag
+    // every time the token is spent.
+    const body = await readJson(request);
+    const aac = String(body?.codec || '') === 'aac' || url.searchParams.get('codec') === 'aac';
+
     const { doc } = await loadDoc(env, who.user.id, deviceOf(who)).catch(() => ({ doc: null }));
     if (!mayStream(doc, videoId)) {
       return json({ error: 'That track is not in this account’s player. Play it first.' }, 403, CORS_H);
     }
 
-    const st = await keys.issueStreamToken(env, videoId, who.keyId || 0, who.user.id);
+    const st = await keys.issueStreamToken(env, videoId, who.keyId || 0, who.user.id, aac ? { aac: true } : {});
+    const suffix = aac ? '&codec=aac' : '';
     return json(
       {
-        url: `/api/v1/stream/${videoId}?st=${st}`,
+        url: `/api/v1/stream/${videoId}?st=${st}${suffix}`,
         // The picture, when the caller wants to show the video rather than
         // play the song. Same token, same five minutes.
         videoUrl: `/api/v1/stream/${videoId}?st=${st}&v=1`,
@@ -606,8 +618,12 @@ export async function onRequest(ctx) {
     const bearer = cookieSession ? null : await keys.resolveBearer(env, request);
     const keyManagement = path === '/keys' || path.startsWith('/keys/');
 
+    // A session presented as a bearer token proves the same thing a cookie
+    // does — it is the token the login endpoints returned. Desktop (first
+    // party) uses it; accepting it here costs nothing the cookie does not
+    // already grant, and keeps the desktop from needing the API-key system.
     const session = cookieSession
-      || (bearer && (bearer.via === 'key' || keyManagement) ? bearer : null);
+      || (bearer && (bearer.via === 'key' || bearer.via === 'session' || keyManagement) ? bearer : null);
     if (!session) return json({ error: 'Not signed in.' }, 401);
     const userId = session.user.id;
 
@@ -687,6 +703,8 @@ export async function onRequest(ctx) {
 
     if (path.startsWith('/stream/') && (method === 'GET' || method === 'HEAD')) {
       const videoId = path.slice('/stream/'.length).split('/')[0];
+      // ?codec=aac is what the desktop engine decodes; browsers take Opus.
+      const preferOpus = url.searchParams.get('codec') !== 'aac';
 
       if (!(await streamAllowed(env, userId, device, videoId))) {
         return json({ error: 'That track is not in this device’s player.' }, 403);
@@ -696,7 +714,7 @@ export async function onRequest(ctx) {
         const budget = await streamBudget(env, userId);
         if (!budget.ok) return streamRefusal(budget.reason);
 
-        const res = await proxyAudio(request, videoId, env);
+        const res = await proxyAudio(request, videoId, env, { preferOpus });
         ctx.waitUntil(streamCharge(env, userId, budget.state, res, method).catch(() => {}));
         return res;
       }
@@ -705,7 +723,7 @@ export async function onRequest(ctx) {
         return streamRefusal('requests');
       }
 
-      return proxyAudio(request, videoId, env);
+      return proxyAudio(request, videoId, env, { preferOpus });
     }
 
     // The other direction: the song behind a music video, for when Audio is

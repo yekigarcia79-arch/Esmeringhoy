@@ -134,6 +134,29 @@ const run = async () => {
   const full = await (await d(`/api/playlist/${adaList.id}`)).json();
   check('playlist detail is intact', full.name === 'Ada only' && Array.isArray(full.tracks));
 
+  console.log('\n[9] session token as first-party bearer (desktop)');
+  // The desktop is a first-party client: it logs in with { token: true } and
+  // uses the token in Authorization instead of cookies (no CORS/headers for
+  // media, no cookie jar in a webview). It must pass the same routes the
+  // cookie session passes.
+  const e = makeClient();
+  let bearerRes = await e('/api/auth/login', jsonPost({
+    username: userA, password: 'correct horse battery', token: true,
+  }));
+  const bearerData = await bearerRes.json();
+  check('login returns a token when asked', typeof bearerData.token === 'string' && bearerData.token.length > 20);
+  const bearer = bearerData.token;
+  const raw = async (path, opts = {}) =>
+    fetch(BASE + path, { ...opts, headers: { ...(opts.headers || {}), authorization: `Bearer ${bearer}` } });
+
+  check('GET /api/state with Bearer is 200', (await raw('/api/state')).status === 200);
+  check('GET /api/auth/me with Bearer is 200', (await raw('/api/auth/me')).status === 200);
+  const cmdRes = await raw('/api/cmd', jsonPost({ cmd: 'volume', pct: 42 }));
+  check('POST /api/cmd with Bearer is 200', cmdRes.status === 200);
+  check('volume persisted via Bearer', (await (await raw('/api/state')).json()).volume === 42);
+  const badRes = await fetch(BASE + '/api/state', { headers: { authorization: 'Bearer nonsense-token' } });
+  check('garbage Bearer is 401', badRes.status === 401);
+
   console.log(`\n${pass} passed, ${fail} failed\n`);
   process.exit(fail ? 1 : 0);
 };

@@ -118,11 +118,11 @@ export async function keyOverLimit(env, keyId) {
 
 export const STREAM_TOKEN_TTL = 300;
 
-export async function issueStreamToken(env, videoId, keyId, userId = 0) {
+export async function issueStreamToken(env, videoId, keyId, userId = 0, extra = {}) {
   const t = [...crypto.getRandomValues(new Uint8Array(16))]
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
-  await writeCache(env, `st:${t}`, { videoId, keyId, userId }, now() + STREAM_TOKEN_TTL);
+  await writeCache(env, `st:${t}`, { videoId, keyId, userId, ...extra }, now() + STREAM_TOKEN_TTL);
   return t;
 }
 
