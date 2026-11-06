@@ -855,7 +855,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
         S.view = 'home';
         break;
       case 'setView':
-        if (['home', 'mix', 'playlists', 'queue', 'lyrics', 'now', 'search', 'artist'].includes(msg.view)) {
+        if (['home', 'mix', 'playlists', 'queue', 'lyrics', 'now', 'search', 'artist', 'download'].includes(msg.view)) {
           S.view = msg.view;
         }
         break;

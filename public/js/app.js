@@ -18,8 +18,9 @@ let regMode = 'open';
 let CAT = { country: [], global: [], trending: [], countryName: 'Worldwide', ready: false };
 let activeTab = 'country';
 
-const VIEW_PATH = {
+  const VIEW_PATH = {
   home: '/home',
+  download: '/download',
   mix: '/mix',
   playlists: '/playlists',
   queue: '/queue',
@@ -953,6 +954,7 @@ function viewSignature() {
     case 'queue': return `q:${S.queueCount}:${S.current?.videoId || ''}:${S.transport}`;
     case 'lyrics': return `ly:${S.current?.videoId || ''}:${S.lyrics?.source || ''}:${S.lyrics?.lines?.length || 0}:${videoMode ? 1 : 0}`;
     case 'now': return `now:${S.current?.videoId || ''}:${videoMode ? 1 : 0}`;
+    case 'download': return `dl:${dlState}:${dlInfo?.version || ''}:${dlPct}`;
     default: return `home:${S.picks.length}:${S.jump.length}:${CAT.trending.length}:${S.mixCount}`;
   }
 }
@@ -976,6 +978,7 @@ function renderView() {
     case 'queue': view.innerHTML = renderQueueView(); break;
     case 'lyrics': view.innerHTML = renderLyricsView(); break;
     case 'now': view.innerHTML = renderNowView(); break;
+    case 'download': view.innerHTML = renderDownloadView(); break;
     default: view.innerHTML = renderHomeView(); break;
   }
 
@@ -1052,6 +1055,171 @@ function greeting() {
   if (h < 12) return 'Good morning';
   if (h < 18) return 'Good afternoon';
   return 'Good evening';
+}
+
+let dlState = 'idle'; // idle | preparing | downloading | complete | error
+let dlInfo = null;
+let dlPct = 0;
+let dlLoaded = 0;
+let dlTotal = 0;
+let dlError = '';
+let dlBusy = false;
+let dlObjectUrl = '';
+
+function fmtMb(n) {
+  const bytes = Math.max(0, Number(n) || 0);
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  const mb = bytes / (1024 * 1024);
+  if (mb >= 1024) {
+    const gb = mb / 1024;
+    return gb >= 1 ? `${gb.toFixed(gb >= 10 ? 0 : 1)} GB` : `${Math.round(mb)} MB`;
+  }
+  return `${mb.toFixed(1)} MB`;
+}
+
+async function loadDownloadInfo() {
+  if (dlInfo) return dlInfo;
+  try {
+    const res = await fetch('/api/download-info');
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.url) dlInfo = data;
+    }
+  } catch {}
+  if (!dlInfo) {
+    dlInfo = {
+      version: '1.0.0',
+      name: 'Esmeringhoy_1.0.0_x64-setup.exe',
+      size: null,
+      url: 'https://github.com/yekigarcia79-arch/Esmeringhoy-Exe/releases/download/v1.0.0/Esmeringhoy_1.0.0_x64-setup.exe',
+    };
+  }
+  return dlInfo;
+}
+
+function renderDownloadView() {
+  viewList = [];
+  viewCtx = {};
+  if (!dlInfo) loadDownloadInfo().then(() => { if (S.view === 'download') { lastViewSig = ''; renderView(); } });
+
+  const info = dlInfo || {};
+  const sizeLine = info.size ? `${fmtMb(info.size)} · ` : '';
+  let body = '';
+  if (dlState === 'idle') {
+    body = `
+      <button class="btn primary dl-cta" data-act="dlstart">${icon('download')} Download for Windows</button>
+      <p class="dl-meta">${info.name ? `<span class="dl-file">${esc(info.name)}</span>` : ''}<span>${sizeLine}version ${esc(info.version || '1.0.0')} · Windows 10/11 · 64-bit</span></p>`;
+  } else if (dlState === 'preparing') {
+    body = `
+      <div class="dl-status">Preparing your download…</div>
+      <div class="meter" role="progressbar" aria-label="Preparing download"><span class="is-indeterminate"></span></div>
+      <p class="strip-meta">Identifying the installer…</p>`;
+  } else if (dlState === 'downloading') {
+    body = `
+      <div class="dl-status">Your installer is being prepared</div>
+      <div class="dl-file">${esc(info.name || 'setup.exe')}</div>
+      <div class="meter dl-meter" role="progressbar" aria-label="Download progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${dlPct}"><span id="dlBar" style="width:${dlPct}%"></span></div>
+      <div class="dl-pct" id="dlPct">${dlTotal > 0 ? `${dlPct}% · ${fmtMb(dlLoaded)} of ${fmtMb(dlTotal)}` : `${fmtMb(dlLoaded)} downloaded`}</div>
+      <p class="strip-meta">Please don't close this page</p>`;
+  } else if (dlState === 'complete') {
+    body = `
+      <div class="dl-done">${icon('check')}</div>
+      <div class="dl-status">Download complete</div>
+      <p class="strip-meta">${esc(info.name || 'setup.exe')} has been downloaded. Run it to install Esmeringhoy.</p>
+      <div class="pl-actions dl-actions">
+        <button class="btn" data-act="dlstart">Download again</button>
+      </div>`;
+  } else {
+    body = `
+      <div class="dl-status dl-error">Download failed</div>
+      <p class="strip-meta">${esc(dlError || 'Something went wrong. Check your connection and try again.')}</p>
+      <div class="pl-actions dl-actions">
+        <button class="btn primary" data-act="dlstart">Retry download</button>
+      </div>`;
+  }
+
+  return `
+    <div class="dl-wrap">
+      <img class="dl-logo" src="/img/mark.jpg" alt="" width="64" height="64">
+      <p class="eyebrow">Esmeringhoy for Windows</p>
+      <h1>Esmeringhoy</h1>
+      <p class="dl-sub">The standalone desktop player — same catalogue, same
+        account, same queue as the web player, in its own window.</p>
+      <div class="dl-card">${body}</div>
+      <p class="dl-foot">The official installer, hosted on GitHub Releases.
+        Your account, playlists and cache stay untouched by updating.</p>
+    </div>`;
+}
+
+async function startDownload() {
+  if (dlBusy) return;
+  dlBusy = true;
+  dlError = '';
+  dlPct = 0;
+  dlLoaded = 0;
+  dlTotal = Number(dlInfo?.size) || 0;
+  dlState = 'preparing';
+  lastViewSig = '';
+  renderView();
+
+  try {
+    const info = await loadDownloadInfo();
+    dlTotal = Number(info.size) || 0;
+    dlState = 'downloading';
+    lastViewSig = '';
+    renderView();
+
+    const res = await fetch(info.url);
+    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+    const totalHeader = Number(res.headers.get('content-length')) || 0;
+    if (totalHeader > 0) dlTotal = totalHeader;
+
+    const reader = res.body.getReader();
+    const chunks = [];
+    let received = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      received += value.length;
+      dlLoaded = received;
+      if (dlTotal > 0) {
+        const pct = Math.min(100, Math.floor((received / dlTotal) * 100));
+        if (pct !== dlPct) {
+          dlPct = pct;
+          const bar = $('#dlBar');
+          if (bar) bar.style.width = `${pct}%`;
+          const pctEl = $('#dlPct');
+          if (pctEl) pctEl.textContent = `${pct}% · ${fmtMb(received)} of ${fmtMb(dlTotal)}`;
+        }
+      } else {
+        const pctEl = $('#dlPct');
+        if (pctEl) pctEl.textContent = `${fmtMb(received)} downloaded`;
+      }
+    }
+
+    if (dlTotal > 0 && received === 0) throw new Error('empty response');
+    const blob = new Blob(chunks, { type: 'application/octet-stream' });
+    if (dlObjectUrl) URL.revokeObjectURL(dlObjectUrl);
+    dlObjectUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = dlObjectUrl;
+    a.download = info.name || 'setup.exe';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    dlPct = 100;
+    dlState = 'complete';
+  } catch (e) {
+    dlState = 'error';
+    dlError = e?.name === 'AbortError' ? 'The download was interrupted.' : 'The download could not be completed.';
+  } finally {
+    dlBusy = false;
+    if (S?.view === 'download') {
+      lastViewSig = '';
+      renderView();
+    }
+  }
 }
 
 function renderHomeView() {
@@ -2401,6 +2569,9 @@ $('#view').addEventListener('click', async (e) => {
       break;
     case 'view':
       go(node.dataset.v);
+      break;
+    case 'dlstart':
+      startDownload();
       break;
     case 'togglePlay':
       send('togglePlay');

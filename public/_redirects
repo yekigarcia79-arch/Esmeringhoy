@@ -9,6 +9,7 @@
 # would come back as HTML. Add new views here.
 
 /home       /   200
+/download   /   200
 /mix        /   200
 /playlists  /   200
 /queue      /   200

@@ -586,6 +586,42 @@ export async function onRequest(ctx) {
       );
     }
 
+    // Public: where the Windows installer lives. The download page asks for
+    // this so future releases light up everywhere without a code change; a
+    // pinned fallback keeps the button working if GitHub is unreachable.
+    if (path === '/download-info' && method === 'GET') {
+      const fallback = {
+        version: '1.0.0',
+        name: 'Esmeringhoy_1.0.0_x64-setup.exe',
+        size: null,
+        url: 'https://github.com/yekigarcia79-arch/Esmeringhoy-Exe/releases/download/v1.0.0/Esmeringhoy_1.0.0_x64-setup.exe',
+      };
+      const cached = await readCache(env, 'download-info').catch(() => null);
+      if (cached?.value?.url && Number(cached.expiresAt || 0) > Date.now() / 1000) {
+        return json(cached.value, 200, CORS_H);
+      }
+      let info = fallback;
+      try {
+        const res = await fetch('https://api.github.com/repos/yekigarcia79-arch/Esmeringhoy-Exe/releases/latest', {
+          headers: { 'user-agent': 'esmeringhoy-pages', accept: 'application/vnd.github+json' },
+        });
+        if (res.ok) {
+          const rel = await res.json();
+          const asset = (rel.assets || []).find((a) => /-setup\.exe$/i.test(a?.name || ''));
+          if (asset?.browser_download_url) {
+            info = {
+              version: String(rel.tag_name || '').replace(/^v/, '') || fallback.version,
+              name: String(asset.name),
+              size: Number(asset.size) || null,
+              url: String(asset.browser_download_url),
+            };
+          }
+        }
+      } catch {}
+      await writeCache(env, 'download-info', info, Math.floor(Date.now() / 1000) + 3600).catch(() => {});
+      return json(info, 200, CORS_H);
+    }
+
     if (path === '/captcha' && method === 'GET') {
       const ip = auth.clientIp(request);
       if ((await limits.hit(env, `cap:${ip}`, 60, 600)).over) {
