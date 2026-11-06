@@ -928,7 +928,7 @@ function renderPlayer() {
   rep.title = ['Repeat off', 'Repeat all', 'Repeat one'][S.repeat];
   rep.setAttribute('aria-pressed', S.repeat !== 0 ? 'true' : 'false');
 
-  $('#btnNext').disabled = !(S.queueCount > 0);
+  $('#btnNext').disabled = !(S.queueCount > 0 || S.playlistActive);
 
   $('#volume').value = S.volume;
   setFill($('#volume'), S.volume);

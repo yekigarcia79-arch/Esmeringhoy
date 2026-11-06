@@ -219,6 +219,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       artistHit: S.view === 'search' ? S.artistHit : null,
       queue: S.view === 'queue' ? S.queue : [],
       queueCount: S.queue.length,
+      playlistActive: S.playlistCtx.active,
       nextId: !S.playlistCtx.active && !S.shuffle && S.queue.length ? S.queue[0].videoId : null,
       mix: S.view === 'mix' ? S.mix : [],
       playlists: S.playlists.map(lightPlaylist),
