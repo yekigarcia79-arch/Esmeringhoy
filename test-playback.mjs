@@ -208,10 +208,8 @@ check('queueNext still jumps the whole line', y.S.queue[0]?.videoId === B.videoI
 
 globalThis.fetch = undefined;
 
-console.log('\n[7] a queued track outranks a running playlist');
+console.log('\n[7] a running playlist stays inside the playlist');
 
-// Playlist mode was checked before the queue, so once a playlist was running
-// Next walked it and anything the listener had queued was never reached.
 const T = (n) => ({ videoId: `pl${n}aaaaaaa`, title: `P${n}`, artist: 'X', durationSec: 100 });
 
 const w = createPlayer({ initial: null, trending: [], regionName: 'X' });
@@ -223,12 +221,16 @@ check('the playlist started', w.S.current.videoId === T(1).videoId, w.S.current.
 
 await w.dispatch({ cmd: 'queueAppend', track: B });
 await w.dispatch({ cmd: 'next' });
-check('Next plays the queued track, not the playlist',
-  w.S.current.videoId === B.videoId, w.S.current.title);
+check('Next stays inside the playlist, not the queued track',
+  w.S.current.videoId === T(2).videoId, w.S.current.title);
 
 await w.dispatch({ cmd: 'next' });
-check('and the playlist resumes after it',
-  w.S.current.videoId === T(2).videoId, w.S.current.title);
+check('and the playlist plays on',
+  w.S.current.videoId === T(3).videoId, w.S.current.title);
+
+await w.dispatch({ cmd: 'next' });
+check('a finished playlist stops instead of spilling to radio',
+  w.S.transport === 'idle', w.S.transport);
 
 // Starting a playlist drops whatever the radio was going to play next, or that
 // fill would now outrank the playlist and the album would never start.
