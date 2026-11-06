@@ -75,68 +75,6 @@ function upstreamFetch(url, range, method) {
   });
 }
 
-// Genuine lossless audio, served from the FLAC bucket (R2 binding `FLAC`,
-// keys `{videoId}.flac`). YouTube offers no FLAC, and a lossy stream is never
-// transcoded or relabelled here: without a stored FLAC object for the track
-// this returns 404 so the desktop falls back to M4A.
-export async function proxyFlac(request, videoId, env) {
-  if (!/^[A-Za-z0-9_-]{5,20}$/.test(videoId || '')) {
-    return new Response(JSON.stringify({ error: 'bad id' }), { status: 400, headers: { 'content-type': 'application/json' } });
-  }
-  const bucket = env?.FLAC;
-  if (!bucket) {
-    return new Response(JSON.stringify({ error: 'flac unavailable' }), { status: 404, headers: { 'content-type': 'application/json' } });
-  }
-
-  const key = `${videoId}.flac`;
-  const headers = new Headers({
-    'content-type': 'audio/flac',
-    'accept-ranges': 'bytes',
-    'cache-control': 'public, max-age=31536000, immutable',
-  });
-
-  if (request.method === 'HEAD') {
-    const head = await bucket.head(key).catch(() => null);
-    if (!head) {
-      return new Response(JSON.stringify({ error: 'no flac for that track' }), { status: 404, headers: { 'content-type': 'application/json' } });
-    }
-    headers.set('content-length', String(head.size));
-    return new Response(null, { status: 200, headers });
-  }
-
-  const range = request.headers.get('range');
-  if (range) {
-    const m = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
-    if (!m) return new Response('bad range', { status: 416, headers: { 'content-range': 'bytes */0' } });
-    // R2 object size comes from HEAD so ranges past the end can be answered.
-    const head = await bucket.head(key).catch(() => null);
-    if (!head) {
-      return new Response(JSON.stringify({ error: 'no flac for that track' }), { status: 404, headers: { 'content-type': 'application/json' } });
-    }
-    const size = head.size;
-    let start = m[1] === '' ? 0 : Number(m[1]);
-    let end = m[2] === '' ? size - 1 : Number(m[2]);
-    if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= size) {
-      return new Response('range not satisfiable', { status: 416, headers: { 'content-range': `bytes */${size}` } });
-    }
-    end = Math.min(end, size - 1);
-    const obj = await bucket.get(key, { range: { offset: start, length: end - start + 1 } }).catch(() => null);
-    if (!obj) {
-      return new Response(JSON.stringify({ error: 'no flac for that track' }), { status: 404, headers: { 'content-type': 'application/json' } });
-    }
-    headers.set('content-length', String(end - start + 1));
-    headers.set('content-range', `bytes ${start}-${end}/${size}`);
-    return new Response(obj.body, { status: 206, headers });
-  }
-
-  const obj = await bucket.get(key).catch(() => null);
-  if (!obj) {
-    return new Response(JSON.stringify({ error: 'no flac for that track' }), { status: 404, headers: { 'content-type': 'application/json' } });
-  }
-  headers.set('content-length', String(obj.size));
-  return new Response(obj.body, { status: 200, headers });
-}
-
 export async function proxyAudio(request, videoId, env, { preferOpus = true } = {}) {
   return relay(request, videoId, env, 'audio', preferOpus);
 }

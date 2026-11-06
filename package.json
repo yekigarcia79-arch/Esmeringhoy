@@ -10,7 +10,7 @@
     "deploy": "npx wrangler@4 pages deploy public",
     "deploy:portal": "node scripts/deploy-portal.mjs",
     "db:init": "node scripts/init-cloud-d1.mjs",
-    "test": "node test-rules.mjs && node test-devices.mjs && node test-playback.mjs && node test-region.mjs && node test-lyrics.mjs && node test-import.mjs && node test-video.mjs && node test-follow.mjs && node test-auth.mjs && node test-otp.mjs && node test-captcha.mjs && node test-e2e.mjs && node test-api.mjs && node test-access.mjs && node test-flac.mjs"
+    "test": "node test-rules.mjs && node test-devices.mjs && node test-playback.mjs && node test-region.mjs && node test-lyrics.mjs && node test-import.mjs && node test-video.mjs && node test-follow.mjs && node test-auth.mjs && node test-otp.mjs && node test-captcha.mjs && node test-e2e.mjs && node test-api.mjs && node test-access.mjs"
   },
   "engines": {
     "node": ">=20"
