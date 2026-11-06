@@ -11,6 +11,7 @@ import { search as itSearch, setRegion, artistPage, albumPage, findMusicVideo, f
 import { getCatalog, warmCatalog, resolveArtistThumb } from '../_lib/catalog.js';
 import { getLyrics, peekLyrics, forgetLyrics } from '../_lib/lyrics.js';
 import { proxyAudio, proxyVideo, proxyVideoLow } from '../_lib/stream.js';
+import { fetchSpotifyPlaylist } from '../_lib/spotify-embed.js';
 import * as keys from '../_lib/keys.js';
 import * as limits from '../_lib/limits.js';
 import { mayStream, registrationRefusal, registrationMode } from '../_lib/access.js';
@@ -783,6 +784,24 @@ export async function onRequest(ctx) {
       });
 
       return json({ tracks, misses });
+    }
+
+    // Paste-a-link Spotify import: read the public playlist through Spotify's
+    // login-free embed page, then hand plain {title, artist, dur} rows to the
+    // same /import/match flow the CSV loader uses.
+    if (path === '/import/spotify' && method === 'POST') {
+      const body = await readJson(request);
+      const link = String(body?.url || '').trim();
+      if (link.length > 2048) return json({ error: 'That link is too long.' }, 400);
+      if ((await limits.hit(env, `im:${userId}`, SITE_IMPORT_MAX, SITE_IMPORT_WINDOW_SEC)).over) {
+        return json({ error: 'Too many lookups in a row — wait a minute, then continue.' }, 429);
+      }
+      try {
+        const fetched = await fetchSpotifyPlaylist(link);
+        return json({ name: fetched.name, rows: fetched.rows });
+      } catch (e) {
+        return json({ error: e.message || 'could not read that playlist' }, 400);
+      }
     }
 
     // A song's own id is usually an art track — the cover encoded as a still.
