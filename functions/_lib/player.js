@@ -329,8 +329,8 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     }
     if (advance) {
       cx.index = idx;
-      const passDone = S.shuffle && n > 1 ? cx.shuffleLeft.length === 0 : idx === n - 1;
-      if (!S.queue.length && passDone) background(startRadio(track));
+      // No radio seeding here: while a playlist plays, nothing outside it
+      // may join the stream (see next()).
     }
     return { track };
   }
@@ -369,6 +369,20 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       }
     }
     const ended = S.hasCurrent ? { ...S.current } : null;
+
+    // While a playlist is playing, playback stays inside it: no queue, no
+    // radio, no history spill-over. The playlist decides what comes next,
+    // and when it is over the player stops.
+    if (S.playlistCtx.active) {
+      const pl = peekPlaylistNext(true);
+      if (pl) {
+        play(pl.track, { keepPlaylist: true });
+        return;
+      }
+      S.transport = 'idle';
+      S.status = 'Playlist finished';
+      return;
+    }
 
     // The queue is an ordered list and it plays in order: whatever sits at the
     // top is what comes next. Shuffle reorders the list itself when it is
@@ -665,14 +679,11 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     if (!p || index < 0 || index >= p.tracks.length) return false;
     const t = p.tracks[index];
     if (!validTrack(t)) return false;
-    // Starting a playlist replaces what the radio was going to play next; the
-    // queue now outranks playlist mode, so a stale fill would otherwise play
-    // instead of the album. Tracks the listener queued by hand stay.
-    S.queue = S.queue.filter((x) => !x.radio);
+    // Starting a playlist replaces everything that was queued: while it
+    // plays, nothing outside the playlist may play.
+    S.queue = [];
     S.playlistCtx = { active: true, id, index, shuffleLeft: [], shufflePassLive: false };
-    const seed = S.queue.length === 0 && index === p.tracks.length - 1;
     play(t, { keepPlaylist: true });
-    if (seed) background(startRadio(t));
     return true;
   }
 
