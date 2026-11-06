@@ -10,7 +10,7 @@ import { createPlayer } from '../_lib/player.js';
 import { search as itSearch, setRegion, artistPage, albumPage, findMusicVideo, findSongVersion } from '../_lib/innertube.js';
 import { getCatalog, warmCatalog, resolveArtistThumb } from '../_lib/catalog.js';
 import { getLyrics, peekLyrics, forgetLyrics } from '../_lib/lyrics.js';
-import { proxyAudio, proxyVideo, proxyVideoLow } from '../_lib/stream.js';
+import { proxyAudio, proxyFlac, proxyVideo, proxyVideoLow } from '../_lib/stream.js';
 import * as keys from '../_lib/keys.js';
 import * as limits from '../_lib/limits.js';
 import { mayStream, registrationRefusal, registrationMode } from '../_lib/access.js';
@@ -704,7 +704,12 @@ export async function onRequest(ctx) {
     if (path.startsWith('/stream/') && (method === 'GET' || method === 'HEAD')) {
       const videoId = path.slice('/stream/'.length).split('/')[0];
       // ?codec=aac is what the desktop engine decodes; browsers take Opus.
-      const preferOpus = url.searchParams.get('codec') !== 'aac';
+      // ?codec=flac serves a stored lossless asset when one exists.
+      const codec = url.searchParams.get('codec') || '';
+      const preferOpus = codec !== 'aac' && codec !== 'flac';
+      const serve = codec === 'flac'
+        ? () => proxyFlac(request, videoId, env)
+        : () => proxyAudio(request, videoId, env, { preferOpus });
 
       if (!(await streamAllowed(env, userId, device, videoId))) {
         return json({ error: 'That track is not in this device’s player.' }, 403);
@@ -714,7 +719,7 @@ export async function onRequest(ctx) {
         const budget = await streamBudget(env, userId);
         if (!budget.ok) return streamRefusal(budget.reason);
 
-        const res = await proxyAudio(request, videoId, env, { preferOpus });
+        const res = await serve();
         ctx.waitUntil(streamCharge(env, userId, budget.state, res, method).catch(() => {}));
         return res;
       }
@@ -723,7 +728,7 @@ export async function onRequest(ctx) {
         return streamRefusal('requests');
       }
 
-      return proxyAudio(request, videoId, env, { preferOpus });
+      return serve();
     }
 
     // The other direction: the song behind a music video, for when Audio is
