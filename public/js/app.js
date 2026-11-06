@@ -981,6 +981,7 @@ function renderView() {
 
 
   $('#content').scrollTop = scroll;
+  lyrLineNodes = S.view === 'lyrics' ? [...document.querySelectorAll('.lyr-line')] : [];
   mountVideo();
   refreshLiveBits();
 }
@@ -996,7 +997,7 @@ function refreshLiveBits() {
 function trackRow(t, i, opts = {}) {
   const isCurrent = S.current && S.current.videoId === t.videoId;
   const actions = [];
-  const playAct = opts.queueMode ? 'queueplay' : 'play';
+  const playAct = opts.playlistId ? 'plplayat' : opts.queueMode ? 'queueplay' : 'play';
 
   if (opts.playlistId) {
     actions.push(
@@ -1326,16 +1327,7 @@ function importProgress(done, total, label) {
 
 // A playlist file is matched ten rows at a time: every request stays short
 // enough to finish, and the page can show how far along it is.
-async function importPlaylistFile(file) {
-  if (!file || importBusy) return;
-
-  const text = await file.text().catch(() => '');
-  const { rows, skipped } = parsePlaylistExport(text);
-  if (!rows.length) {
-    toast('No tracks found in that file');
-    return;
-  }
-
+async function matchAndSave(rows, name, skipped = 0) {
   importBusy = true;
   importAbort = false;
   importProgress(0, rows.length, `Matching 0 of ${rows.length}…`);
@@ -1371,15 +1363,12 @@ async function importPlaylistFile(file) {
       return;
     }
     if (!tracks.length) {
-      toast('Nothing in that file could be matched');
+      toast('Nothing could be matched');
       return;
     }
 
     importProgress(rows.length, rows.length, 'Saving…');
 
-    // A CSV carries no playlist name of its own; Exportify saves the file under
-    // the playlist's name, so the file name is the best guess.
-    const name = file.name.replace(/\.[^.]+$/, '').trim().slice(0, 60) || 'From Spotify';
     const snap = await send('playlistImport', { name, tracks });
     const id = snap?.lastPlaylistId;
 
@@ -1405,10 +1394,70 @@ async function importPlaylistFile(file) {
   }
 }
 
+async function importPlaylistFile(file) {
+  if (!file || importBusy) return;
+
+  const text = await file.text().catch(() => '');
+  const { rows, skipped } = parsePlaylistExport(text);
+  if (!rows.length) {
+    toast('No tracks found in that file');
+    return;
+  }
+
+  // A CSV carries no playlist name of its own; Exportify saves the file under
+  // the playlist's name, so the file name is the best guess.
+  const name = file.name.replace(/\.[^.]+$/, '').trim().slice(0, 60) || 'From Spotify';
+  await matchAndSave(rows, name, skipped);
+}
+
+async function importPlaylistUrl(url) {
+  if (importBusy) return;
+  const link = String(url || '').trim();
+  if (!link) {
+    toast('Paste a Spotify playlist link first');
+    return;
+  }
+
+  importBusy = true;
+  try {
+    importProgress(0, 1, 'Reading playlist…');
+    const res = await fetch('/api/import/spotify', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url: link }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      toast(data.error || `Could not read that playlist (${res.status})`);
+      return;
+    }
+    const rows = Array.isArray(data.rows) ? data.rows : [];
+    if (!rows.length) {
+      toast('No tracks found in that playlist');
+      return;
+    }
+    importBusy = false;
+    await matchAndSave(rows, data.name || 'From Spotify');
+  } catch {
+    toast('Could not read that playlist');
+  } finally {
+    importBusy = false;
+    const run = $('#plLoadRun');
+    if (run) run.hidden = true;
+  }
+}
+
 // The drop zone is rebuilt with the view, so the picker and the drag target are
 // handled at the document rather than bound per render.
 document.addEventListener('change', (e) => {
   if (e.target?.id === 'plFile') importPlaylistFile(e.target.files?.[0]);
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.target?.id === 'plUrl' && e.key === 'Enter') {
+    e.preventDefault();
+    importPlaylistUrl(e.target.value || '');
+  }
 });
 
 document.addEventListener('dragover', (e) => {
@@ -1483,10 +1532,15 @@ function renderPlaylistsView() {
 
     <div class="sec" style="margin-top:34px"><div>
       <h2>Load from Spotify</h2>
-      <p class="sub">Export any playlist with <a class="link" href="https://exportify.net" target="_blank" rel="noopener">Exportify</a>, then drop the CSV here. Each track is matched to something this player can stream.</p>
+      <p class="sub">Paste a public playlist link, or export any playlist with <a class="link" href="https://exportify.net" target="_blank" rel="noopener">Exportify</a> and drop the CSV here. Each track is matched to something this player can stream.</p>
     </div></div>
     <div class="pl-load" id="plLoad">
       <input type="file" id="plFile" accept=".csv,text/csv,.json,application/json,.txt" hidden>
+      <div class="pl-url-row">
+        <input id="plUrl" type="url" placeholder="Paste a Spotify playlist link…" autocomplete="off" spellcheck="false" aria-label="Spotify playlist link">
+        <button type="button" class="btn sm" data-act="plurl">Load link</button>
+      </div>
+      <div class="pl-drop-sep">or</div>
       <button type="button" class="pl-drop" data-act="plpick">
         <span class="pl-drop-big">Choose a CSV</span>
         <span class="pl-drop-sub">or drop the file on this box</span>
@@ -1658,8 +1712,15 @@ function renderNowView() {
 }
 
 let lastLyricIdx = -2;
+let lyrLineNodes = [];
 let userScrolledAt = 0;
 let glideRaf = 0;
+
+window.addEventListener('resize', () => {
+  resetSplitLyricLines();
+  lastLyricIdx = -2;
+  if (S?.view === 'lyrics') updateLyricHighlight(true);
+});
 
 // Scroll the lyric column ourselves instead of asking for behavior:'smooth'.
 // The native version is a fixed ~300ms no matter how far the line has to
@@ -1688,6 +1749,85 @@ function glideTo(box, top) {
   glideRaf = requestAnimationFrame(step);
 }
 
+function resetSplitLyricLine(el) {
+  if (!el || !el.dataset.layout) return;
+  el.textContent = el.dataset.raw || el.textContent;
+  el.classList.remove('split');
+  delete el.dataset.layout;
+  delete el.dataset.raw;
+}
+
+function resetSplitLyricLines() {
+  document.querySelectorAll('.lyr-line[data-layout]').forEach(resetSplitLyricLine);
+}
+
+function splitLyricLine(el) {
+  if (!el) return null;
+  if (el.dataset.layout === 'single') return null;
+  if (el.dataset.layout === 'split') {
+    return [...el.querySelectorAll('.lyr-vline')];
+  }
+
+  const raw = el.textContent || '';
+  el.dataset.raw = raw;
+  const tokens = raw.split(/(\s+)/).filter(Boolean);
+  if (!tokens.length) {
+    el.dataset.layout = 'single';
+    delete el.dataset.raw;
+    return null;
+  }
+
+  el.innerHTML = tokens.map((token) => `<span class="lyr-word">${esc(token)}</span>`).join('');
+  const words = [...el.querySelectorAll('.lyr-word')];
+  const groups = [];
+  let line = [];
+  let currentTop = null;
+
+  for (const word of words) {
+    const top = word.offsetTop;
+    if (currentTop === null || Math.abs(top - currentTop) < 4) {
+      line.push(word.textContent || '');
+      currentTop = currentTop ?? top;
+    } else {
+      groups.push(line.join(''));
+      line = [word.textContent || ''];
+      currentTop = top;
+    }
+  }
+  if (line.length) groups.push(line.join(''));
+
+  if (groups.length <= 1) {
+    el.textContent = raw;
+    el.dataset.layout = 'single';
+    delete el.dataset.raw;
+    return null;
+  }
+
+  el.innerHTML = groups
+    .map((group) => `<span class="lyr-vline">${esc(group)}</span>`)
+    .join('');
+  el.dataset.layout = 'split';
+  el.classList.add('split');
+  return [...el.querySelectorAll('.lyr-vline')];
+}
+
+function setLyricLineProgress(el, p) {
+  if (!el) return;
+  const vlines = splitLyricLine(el);
+  if (!vlines) {
+    el.style.setProperty('--p', `${(Math.max(0, Math.min(1, p)) * 100).toFixed(1)}%`);
+    return;
+  }
+
+  const weights = vlines.map((vline) => Math.max(1, (vline.textContent || '').trim().length));
+  let remaining = Math.max(0, Math.min(1, p)) * weights.reduce((total, weight) => total + weight, 0);
+  vlines.forEach((vline, i) => {
+    const local = Math.max(0, Math.min(1, remaining / weights[i]));
+    vline.style.setProperty('--p', `${(local * 100).toFixed(1)}%`);
+    remaining -= weights[i];
+  });
+}
+
 function updateLyricHighlight(force = false) {
   if (!S || S.view !== 'lyrics' || videoMode) return;
   const lyr = S.lyrics;
@@ -1699,14 +1839,18 @@ function updateLyricHighlight(force = false) {
     if (lyr.lines[i].t <= pos) idx = i;
     else break;
   }
-  const nodes = document.querySelectorAll('.lyr-line');
+  const nodes = lyrLineNodes;
+  if (!nodes.length) return;
 
   if (idx !== lastLyricIdx || force) {
     lastLyricIdx = idx;
     nodes.forEach((n, i) => {
       n.classList.toggle('now', i === idx);
       n.classList.toggle('past', i < idx);
-      if (i !== idx) n.style.removeProperty('--p');
+      if (i !== idx) {
+        n.style.removeProperty('--p');
+        n.querySelectorAll('.lyr-vline').forEach((vline) => vline.style.removeProperty('--p'));
+      }
     });
 
     const active = nodes[idx];
@@ -1727,7 +1871,7 @@ function updateLyricHighlight(force = false) {
     const next = lyr.lines[idx + 1];
     const span = next ? Math.max(0.5, next.t - line.t) : 4;
     const p = Math.max(0, Math.min(1, (pos - line.t) / span));
-    nodes[idx]?.style.setProperty('--p', `${(p * 100).toFixed(1)}%`);
+    setLyricLineProgress(nodes[idx], p);
   }
 }
 
@@ -2309,11 +2453,17 @@ $('#view').addEventListener('click', async (e) => {
     case 'plpick':
       $('#plFile')?.click();
       break;
+    case 'plurl':
+      importPlaylistUrl($('#plUrl')?.value || '');
+      break;
     case 'plcancel':
       if (importBusy) {
         importAbort = true;
         toast('Stopping…');
       }
+      break;
+    case 'plplayat':
+      if (plDetail?.tracks?.length) send('playlistPlay', { id: plDetail.id, index: i });
       break;
     case 'plback':
       plDetail = null;

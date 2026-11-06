@@ -750,6 +750,39 @@ html {
   padding: 14px;
 }
 
+.pl-url-row {
+  display: flex;
+  gap: 8px;
+}
+
+.pl-url-row input {
+  flex: 1;
+  min-width: 0;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 9px 16px;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.pl-url-row input:focus {
+  border-color: var(--line-3);
+  outline: none;
+}
+
+.pl-url-row .btn.sm {
+  width: auto;
+  flex: 0 0 auto;
+}
+
+.pl-drop-sep {
+  margin: 10px 0 8px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--ink-4);
+}
+
 .pl-drop {
   display: flex;
   flex-direction: column;
@@ -1108,6 +1141,33 @@ html {
    keeps the plain white line above instead of transparent text. */
 @supports ((-webkit-background-clip: text) or (background-clip: text)) {
   .lyr-line.now {
+    color: transparent;
+    background-image: linear-gradient(90deg,
+      var(--ink) calc(var(--p, 0%) - 3%),
+      var(--ink) var(--p, 0%),
+      #5f5f5f var(--p, 0%),
+      #5f5f5f 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+  }
+}
+
+.lyr-vline { display: block; }
+
+.lyr-line.now.split {
+  color: #5f5f5f;
+  background: none;
+}
+
+.lyr-line.now.split .lyr-vline { color: var(--ink); }
+
+.lyr-line:not(.now) .lyr-vline {
+  color: inherit;
+  background: none;
+}
+
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .lyr-line.now.split .lyr-vline {
     color: transparent;
     background-image: linear-gradient(90deg,
       var(--ink) calc(var(--p, 0%) - 3%),
