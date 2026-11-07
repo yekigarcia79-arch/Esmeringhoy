@@ -1179,7 +1179,10 @@ async function startDownload() {
     lastViewSig = '';
     renderView();
 
-    const res = await fetch(info.url);
+    // Same-origin proxy: a cross-origin fetch() to github.com dies on
+    // CORS (no Access-Control-Allow-Origin on the asset redirect), so the
+    // binary always comes through /api/download on this domain.
+    const res = await fetch('/api/download');
     if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
     const totalHeader = Number(res.headers.get('content-length')) || 0;
     if (totalHeader > 0) dlTotal = totalHeader;
@@ -1221,6 +1224,7 @@ async function startDownload() {
     dlPct = 100;
     dlState = 'complete';
   } catch (e) {
+    console.error('[download]', e?.message || e);
     dlState = 'error';
     dlError = e?.name === 'AbortError' ? 'The download was interrupted.' : 'The download could not be completed.';
   } finally {

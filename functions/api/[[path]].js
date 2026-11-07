@@ -465,6 +465,46 @@ async function handleV1(ctx, env, request, url, path, method) {
   return json({ error: 'no such endpoint' }, 404, CORS_H);
 }
 
+const INSTALLER_FALLBACK = {
+  version: '1.0.0',
+  name: 'Esmeringhoy_1.0.0_x64-setup.exe',
+  size: null,
+  url: 'https://github.com/yekigarcia79-arch/Esmeringhoy-Exe/releases/download/v1.0.0/Esmeringhoy_1.0.0_x64-setup.exe',
+};
+
+// The Windows installer lives in the Esmeringhoy-Exe repo. The browser can
+// never fetch() it directly: github.com answers the asset download with a
+// 302 and no Access-Control-Allow-Origin header, so every cross-origin
+// fetch() dies with a TypeError before one byte arrives. /api/download
+// therefore proxies the same asset through this Worker, same-origin,
+// so progress + blob save works.
+async function installerInfo(env) {
+  const cached = await readCache(env, 'download-info').catch(() => null);
+  if (cached?.value?.url && Number(cached.expiresAt || 0) > Date.now() / 1000) {
+    return cached.value;
+  }
+  let info = INSTALLER_FALLBACK;
+  try {
+    const res = await fetch('https://api.github.com/repos/yekigarcia79-arch/Esmeringhoy-Exe/releases/latest', {
+      headers: { 'user-agent': 'esmeringhoy-pages', accept: 'application/vnd.github+json' },
+    });
+    if (res.ok) {
+      const rel = await res.json();
+      const asset = (rel.assets || []).find((a) => /-setup\.exe$/i.test(a?.name || ''));
+      if (asset?.browser_download_url && String(asset.browser_download_url).startsWith('https://github.com/yekigarcia79-arch/Esmeringhoy-Exe/')) {
+        info = {
+          version: String(rel.tag_name || '').replace(/^v/, '') || INSTALLER_FALLBACK.version,
+          name: String(asset.name),
+          size: Number(asset.size) || null,
+          url: String(asset.browser_download_url),
+        };
+      }
+    }
+  } catch {}
+  await writeCache(env, 'download-info', info, Math.floor(Date.now() / 1000) + 3600).catch(() => {});
+  return info;
+}
+
 export async function onRequest(ctx) {
   const { request, env } = ctx;
   const url = new URL(request.url);
@@ -590,36 +630,53 @@ export async function onRequest(ctx) {
     // this so future releases light up everywhere without a code change; a
     // pinned fallback keeps the button working if GitHub is unreachable.
     if (path === '/download-info' && method === 'GET') {
-      const fallback = {
-        version: '1.0.0',
-        name: 'Esmeringhoy_1.0.0_x64-setup.exe',
-        size: null,
-        url: 'https://github.com/yekigarcia79-arch/Esmeringhoy-Exe/releases/download/v1.0.0/Esmeringhoy_1.0.0_x64-setup.exe',
-      };
-      const cached = await readCache(env, 'download-info').catch(() => null);
-      if (cached?.value?.url && Number(cached.expiresAt || 0) > Date.now() / 1000) {
-        return json(cached.value, 200, CORS_H);
+      return json(await installerInfo(env), 200, CORS_H);
+    }
+
+    // Same-origin proxy for the installer binary (see installerInfo above).
+    // Streams GitHub's asset through this Worker so the page can fetch()
+    // with progress and save a blob. Only the *-setup.exe asset for this
+    // one repo is served — no user-supplied URL, so this is not an open
+    // proxy.
+    if (path === '/download' && (method === 'GET' || method === 'HEAD')) {
+      const ip = auth.clientIp(request);
+      if ((await limits.hit(env, `dl:${ip}`, 20, 3600)).over) {
+        return json({ error: 'Too many downloads in a row — wait a while, then continue.' }, 429, CORS_H);
       }
-      let info = fallback;
+      const info = await installerInfo(env).catch(() => INSTALLER_FALLBACK);
+      const url = String(info?.url || '');
+      if (!url.startsWith('https://github.com/yekigarcia79-arch/Esmeringhoy-Exe/')) {
+        return json({ error: 'Installer is temporarily unavailable.' }, 502, CORS_H);
+      }
+      const headers = {};
+      const ua = request.headers.get('user-agent');
+      if (ua) headers['user-agent'] = ua.slice(0, 300);
+      const range = request.headers.get('range');
+      if (range) headers.range = range.slice(0, 100);
+      const ifRange = request.headers.get('if-range');
+      if (ifRange) headers['if-range'] = ifRange.slice(0, 300);
+      let upstream;
       try {
-        const res = await fetch('https://api.github.com/repos/yekigarcia79-arch/Esmeringhoy-Exe/releases/latest', {
-          headers: { 'user-agent': 'esmeringhoy-pages', accept: 'application/vnd.github+json' },
-        });
-        if (res.ok) {
-          const rel = await res.json();
-          const asset = (rel.assets || []).find((a) => /-setup\.exe$/i.test(a?.name || ''));
-          if (asset?.browser_download_url) {
-            info = {
-              version: String(rel.tag_name || '').replace(/^v/, '') || fallback.version,
-              name: String(asset.name),
-              size: Number(asset.size) || null,
-              url: String(asset.browser_download_url),
-            };
-          }
-        }
-      } catch {}
-      await writeCache(env, 'download-info', info, Math.floor(Date.now() / 1000) + 3600).catch(() => {});
-      return json(info, 200, CORS_H);
+        upstream = await fetch(url, { method, headers, redirect: 'follow' });
+      } catch (e) {
+        console.error('[download]', e?.message || e);
+        return json({ error: 'Installer is temporarily unavailable.' }, 502, CORS_H);
+      }
+      if (!upstream.ok) {
+        return json({ error: 'Installer is temporarily unavailable.' }, upstream.status || 502, CORS_H);
+      }
+      const out = new Headers({
+        'content-type': upstream.headers.get('content-type') || 'application/octet-stream',
+        'content-disposition': `attachment; filename="${String(info.name || 'Esmeringhoy-setup.exe').replace(/["\r\n]/g, '')}"`,
+        'cache-control': 'no-store',
+        'accept-ranges': 'bytes',
+        ...CORS_H,
+      });
+      const len = upstream.headers.get('content-length');
+      if (len) out.set('content-length', len);
+      const cr = upstream.headers.get('content-range');
+      if (cr) out.set('content-range', cr);
+      return new Response(upstream.body, { status: upstream.status, headers: out });
     }
 
     if (path === '/captcha' && method === 'GET') {
