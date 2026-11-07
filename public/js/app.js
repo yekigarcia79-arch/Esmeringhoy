@@ -1103,12 +1103,14 @@ function renderDownloadView() {
   if (!dlInfo) loadDownloadInfo().then(() => { if (S.view === 'download') { lastViewSig = ''; renderView(); } });
 
   const info = dlInfo || {};
-  const sizeLine = info.size ? `${fmtMb(info.size)} · ` : '';
+  const versionLabel = info.version ? `v${esc(info.version)}` : '—';
+  const nameLabel = info.name ? esc(info.name) : 'setup.exe';
+  const sizeLabel = info.size ? fmtMb(info.size) : '—';
   let body = '';
   if (dlState === 'idle') {
     body = `
       <button class="btn primary dl-cta" data-act="dlstart">${icon('download')} Download for Windows</button>
-      <p class="dl-meta">${info.name ? `<span class="dl-file">${esc(info.name)}</span>` : ''}<span>${sizeLine}version ${esc(info.version || '1.0.0')} · Windows 10/11 · 64-bit</span></p>`;
+      <p class="dl-file">${nameLabel}</p>`;
   } else if (dlState === 'preparing') {
     body = `
       <div class="dl-status">Preparing your download…</div>
@@ -1139,16 +1141,24 @@ function renderDownloadView() {
   }
 
   return `
-    <div class="dl-wrap">
-      <img class="dl-logo" src="/img/mark.jpg" alt="" width="64" height="64">
-      <p class="eyebrow">Esmeringhoy for Windows</p>
-      <h1>Esmeringhoy</h1>
-      <p class="dl-sub">The standalone desktop player — same catalogue, same
-        account, same queue as the web player, in its own window.</p>
-      <div class="dl-card">${body}</div>
-      <p class="dl-foot">The official installer, hosted on GitHub Releases.
-        Your account, playlists and cache stay untouched by updating.</p>
-    </div>`;
+    <div class="dl-portal" role="region" aria-label="Download Esmeringhoy for Windows">
+      <div class="dl-portal-main">
+        <img class="dl-mark" src="/img/mark.jpg" alt="" width="56" height="56">
+        <p class="eyebrow">Esmeringhoy for Windows</p>
+        <h1>Download Esmeringhoy</h1>
+        <p class="dl-sub">The standalone desktop player — same catalogue, same
+          account, same queue as the web player, in its own window.</p>
+        <ul class="dl-specs" aria-label="Installer details">
+          <li><span>Version</span><strong>${versionLabel}</strong></li>
+          <li><span>File</span><strong class="dl-spec-file" title="${nameLabel}">${nameLabel}</strong></li>
+          <li><span>Size</span><strong>${sizeLabel}</strong></li>
+          <li><span>System</span><strong>Windows 10/11 · 64-bit</strong></li>
+        </ul>
+      </div>
+      <div class="dl-portal-action">${body}</div>
+    </div>
+    <p class="dl-foot">The official installer, hosted on GitHub Releases.
+      Your account, playlists and cache stay untouched by updating.</p>`;
 }
 
 async function startDownload() {
