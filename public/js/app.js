@@ -2854,7 +2854,23 @@ function setUser(user) {
 function showAuth(mode = 'login') {
   disconnectStream();
   authOpen = true;
+  const linkCode = new URLSearchParams(location.search).get('code');
+  if (linkCode && String(linkCode).replace(/\D/g, '').length === 6) mode = 'code';
   setAuthMode(mode);
+  if (mode === 'code' && linkCode && String(linkCode).replace(/\D/g, '').length === 6) {
+    codeSent = true;
+    const urlEmail = new URLSearchParams(location.search).get('email');
+    if (urlEmail) codeEmail = urlEmail;
+    renderAuthFields();
+    setTimeout(() => {
+      const el = $('#authCode');
+      if (el) {
+        el.value = String(linkCode).replace(/\D/g, '');
+        el.focus();
+        try { navigator.clipboard?.writeText(el.value); } catch {}
+      }
+    }, 60);
+  }
   $('#authPass').type = 'password';
   $('#peekPass').setAttribute('aria-pressed', 'false');
   $('#peekPass').setAttribute('aria-label', 'Show password');
