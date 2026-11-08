@@ -231,6 +231,9 @@
           </div>
           <em class="field-hint" id="hintPass">At least 8 characters</em>
           <em class="field-hint caps" id="capsHint" hidden><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg> Caps Lock is on</em>
+          <div class="hint-row" id="forgotRow" hidden>
+            <button type="button" class="link-btn" id="forgotLink">Forgot password?</button>
+          </div>
         </div>
 
         <div class="field" id="fieldEmail" hidden>
@@ -267,12 +270,21 @@
           <em class="field-hint">Only needed when this server is invite-only.</em>
         </div>
 
+        <p class="auth-error good" id="authNotice" role="status" hidden></p>
+        <div class="hint-row" id="activationRow" hidden>
+          <em class="field-hint" id="activationHint">Waiting for activation.</em>
+          <button type="button" class="link-btn" id="resendActivation">Resend link</button>
+        </div>
         <p class="auth-error" id="authError" role="alert"></p>
+
+        <div class="cf-turnstile" id="turnstileSlot" hidden></div>
 
         <button class="btn primary wide" id="authSubmit" type="submit">
           <span class="btn-label">Sign in</span>
           <span class="spinner" aria-hidden="true"></span>
         </button>
+
+        <button class="btn ghost wide" id="otpInstead" type="button" hidden>Use a one-time code instead</button>
       </form>
 
       <p class="auth-note" id="authNote">Accounts are stored in your own database. Nothing else leaves the machine.</p>

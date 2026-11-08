@@ -1,10 +1,16 @@
 import {
   ensureSchema, loadDoc, saveDevice, saveLibrary, splitDoc,
-  createUser, findUserByUsername, findUserByEmail, updateUserPass,
-  setUserEmail, readCache, writeCache,
+  createUser, findUserByUsername, findUserByEmail, findUserByEmailNorm, findUserById,
+  updateUserPass, setUserEmail, activateUser, deleteSessionsForUser, readCache, writeCache,
 } from '../_lib/db.js';
 import * as auth from '../_lib/auth.js';
 import { startOtp, verifyOtp, normEmail, validEmail } from '../_lib/otp.js';
+import { checkEmail, canonicalEmail, ALLOWED_PROVIDER_LABELS } from '../_lib/emailpolicy.js';
+import { issueToken, consumeToken, tokenStatus } from '../_lib/tokens.js';
+import {
+  sendActivation, sendPasswordReset, sendPasswordChanged, sendActivated, mailProvider, baseUrl,
+} from '../_lib/mail.js';
+import { verifyTurnstile, turnstileEnabled, turnstileSiteKey, turnstileError } from '../_lib/turnstile.js';
 import { newChallenge, verifyChallenge } from '../_lib/captcha.js';
 import { createPlayer } from '../_lib/player.js';
 import { search as itSearch, setRegion, artistPage, albumPage, findMusicVideo, findSongVersion } from '../_lib/innertube.js';
@@ -209,20 +215,27 @@ async function gateDecision(env, ip) {
   return decision;
 }
 
-async function uniqueName(env, rawSeed) {
-  let base = String(rawSeed || '').replace(/[^a-zA-Z0-9_.-]/g, '').slice(0, 20);
-  if (base.length < 3) base = `${base}user`.slice(0, 24);
-  if (!auth.USERNAME_RE.test(base)) base = `user${Math.floor(Math.random() * 9000) + 1000}`;
+const publicBase = (env) => baseUrl(env);
 
-  for (let n = 1; n <= 50; n++) {
-    const candidate = (n === 1 ? base : `${base}${n}`).slice(0, 24);
-    if (!(await findUserByUsername(env, candidate.toLowerCase()))) return candidate;
+const activationLink = (env, token) => `${publicBase(env)}/api/auth/activate?token=${encodeURIComponent(token)}`;
+const resetLink = (env, token) => `${publicBase(env)}/reset?token=${encodeURIComponent(token)}`;
+
+// Issues a fresh activation token and mails it. Returns { ok } so callers can
+// decide whether a delivery failure is worth telling the user about.
+async function issueActivation(env, user) {
+  const { token, ttl } = await issueToken(env, Number(user.id), 'activation');
+  const link = activationLink(env, token);
+  try {
+    await sendActivation(env, user.email_lc, {
+      username: user.username,
+      link,
+      hours: Math.round(ttl / 3600),
+    });
+    return { ok: true, link };
+  } catch (e) {
+    console.error('[activation] send failed:', e?.message || e);
+    return { ok: false, link };
   }
-  return `user${Date.now().toString(36).slice(-6)}`;
-}
-
-async function uniqueUsername(env, email) {
-  return uniqueName(env, String(email).split('@')[0] || '');
 }
 
 async function handleRegister(ctx, env, request) {
@@ -238,16 +251,17 @@ async function handleRegister(ctx, env, request) {
   const refused = registrationRefusal(env, body);
   if (refused) return jsonAuth({ error: refused }, 403);
 
+  // Server-side bot check. The widget on the page is a hint; this is the gate.
+  const human = await verifyTurnstile(env, body.turnstileToken, ip);
+  if (!human.ok) {
+    await auth.noteAttempt(env, ip, false);
+    return jsonAuth({ error: turnstileError(human.reason) }, 403);
+  }
+
   if (!auth.USERNAME_RE.test(username)) {
-    console.log('[register] reject=username', JSON.stringify({
-      len: username.length,
-      hasSpace: /\s/.test(username),
-      hasAt: username.includes('@'),
-    }), 'passLen=' + password.length);
     return jsonAuth({ error: 'Username must be 3–24 characters: letters, numbers, dot, dash or underscore.' }, 400);
   }
   if (password.length < auth.MIN_PASSWORD) {
-    console.log('[register] reject=password', 'passLen=' + password.length);
     return jsonAuth({ error: `Password must be at least ${auth.MIN_PASSWORD} characters.` }, 400);
   }
   if (password.length > 200) return jsonAuth({ error: 'Password is too long.' }, 400);
@@ -258,31 +272,54 @@ async function handleRegister(ctx, env, request) {
     return jsonAuth({ error: 'That username is taken.' }, 409);
   }
 
-  const email = normEmail(String(body.email || ''));
-  if (email) {
-    if (!validEmail(email)) {
-      return jsonAuth({ error: 'That does not look like an email address.' }, 400);
-    }
-    if (await findUserByEmail(env, email)) {
-      return jsonAuth({ error: 'That email is already on another account.' }, 409);
-    }
+  // Registration now requires a supported mailbox, because the account cannot
+  // be activated without one.
+  const checked = await checkEmail(env, body.email);
+  if (!checked.ok) {
+    await auth.noteAttempt(env, ip, false);
+    return jsonAuth({ error: checked.error, code: checked.code }, 400);
+  }
+
+  // The duplicate check runs on the canonical form, so john.smith@gmail.com
+  // cannot become a second account next to johnsmith@gmail.com.
+  if (await findUserByEmailNorm(env, checked.emailNorm)) {
+    await auth.noteAttempt(env, ip, false);
+    return jsonAuth(
+      { error: 'An account already uses that email address. Sign in, or reset the password.', code: 'duplicate' },
+      409,
+    );
   }
 
   const hash = await auth.hashPassword(password, auth.iterationsFor(env));
-  const id = await createUser(env, username, lc, hash, email || null);
+  const id = await createUser(env, username, lc, hash, checked.email, {
+    status: 'pending',
+    emailNorm: checked.emailNorm,
+  });
   if (!id) return jsonAuth({ error: 'Could not create the account.' }, 500);
 
-  const { token, tokenHash } = await auth.startSession(env, id);
   await auth.noteAttempt(env, ip, true);
 
-  const { player } = await loadPlayer(ctx, env, id, tokenHash);
-  const snap = await decorate(ctx, env, player.snapshot());
+  const user = { id, username, email_lc: checked.email };
+  const sent = await issueActivation(env, user);
 
-  return jsonAuth(
-    { user: { id, username, email: email || null }, state: snap, ...(body.token === true ? { token } : {}) },
-    200,
-    { 'set-cookie': auth.sessionCookie(token, auth.isSecure(request)) },
-  );
+  const payload = {
+    pending: true,
+    email: checked.email,
+    message: 'Check your inbox for the activation link.',
+  };
+
+  // Local development and the test suite have no mailbox. This flag is read
+  // from the Worker environment only — production never sets it — and it puts
+  // the link in the response so the flow can be exercised end to end.
+  if (String(env.AUTH_TEST_MODE || '') === '1') payload.activationUrl = sent.link;
+
+  if (!sent.ok) {
+    payload.warning = 'The account was created, but the activation email could not be sent. Use “Resend activation” on the sign-in page.';
+    payload.mailFailed = true;
+  }
+
+  // Deliberately no session cookie: an unactivated account is not signed in.
+  return jsonAuth(payload, 200);
 }
 
 async function handleLogin(ctx, env, request) {
@@ -315,6 +352,21 @@ async function handleLogin(ctx, env, request) {
     await updateUserPass(env, row.id, await auth.hashPassword(password, target));
   }
 
+  // The password was right, so this is the account owner — it is fair to tell
+  // them why they cannot come in yet. Anyone without the password already got
+  // the generic failure above.
+  if (String(row.status || 'active') !== 'active') {
+    await auth.noteAttempt(env, ip, false);
+    return jsonAuth(
+      {
+        error: 'This account is not activated yet. Open the link we emailed you, or send a new one.',
+        code: 'pending',
+        email: row.email_lc || null,
+      },
+      403,
+    );
+  }
+
   await auth.noteAttempt(env, ip, true);
   await auth.purgeExpiredSessions(env);
 
@@ -331,6 +383,168 @@ async function handleLogin(ctx, env, request) {
     200,
     { 'set-cookie': auth.sessionCookie(token, auth.isSecure(request)) },
   );
+}
+
+// GET /api/auth/activate?token=…
+//
+// A link in an email is a browser navigation, so this answers with a redirect
+// rather than JSON: land on the sign-in page with the outcome in the query
+// string, where the client already knows how to show a notice.
+async function handleActivate(env, request) {
+  const token = new URL(request.url).searchParams.get('token') || '';
+  const base = publicBase(env);
+
+  const res = await consumeToken(env, token, 'activation');
+  if (!res.ok) {
+    const reason = res.reason === 'expired' ? 'expired' : res.reason === 'used' ? 'used' : 'invalid';
+    return Response.redirect(`${base}/login?activation=${reason}`, 302);
+  }
+
+  const user = await findUserById(env, res.userId);
+  if (!user) return Response.redirect(`${base}/login?activation=invalid`, 302);
+
+  const already = String(user.status || 'active') === 'active';
+  if (!already) await activateUser(env, Number(user.id));
+
+  // Confirmation mail is a courtesy, not part of the flow. If it fails the
+  // account is still activated.
+  if (!already && user.email_lc) {
+    sendActivated(env, user.email_lc, { username: user.username }).catch((e) =>
+      console.error('[activation] confirmation mail failed:', e?.message || e),
+    );
+  }
+
+  const email = encodeURIComponent(user.email_lc || '');
+  return Response.redirect(`${base}/login?activated=1${email ? `&email=${email}` : ''}`, 302);
+}
+
+// POST /api/auth/activation/resend — always answers the same way.
+async function handleResendActivation(env, request) {
+  const ip = auth.clientIp(request);
+  const body = await readJson(request);
+  const email = normEmail(String(body.email || ''));
+
+  if (!validEmail(email)) {
+    return jsonAuth({ error: 'That does not look like an email address.' }, 400);
+  }
+
+  const perIp = await limits.hit(env, `actresend:${ip}`, 10, 3600);
+  if (perIp.over) return jsonAuth({ error: 'Too many requests. Try again later.' }, 429);
+
+  const perEmail = await limits.hit(env, `actresend:${canonicalEmail(email)}`, 5, 3600);
+  if (perEmail.over) {
+    return jsonAuth({ error: 'Too many requests for that address. Try again in an hour.' }, 429);
+  }
+
+  const user = await findUserByEmailNorm(env, canonicalEmail(email));
+  if (user && String(user.status || 'active') !== 'active') {
+    await issueActivation(env, user);
+  }
+
+  return jsonAuth({ ok: true, message: 'If that address still needs activating, a new link is on its way.' });
+}
+
+// POST /api/auth/forgot
+//
+// The response is identical whether or not the address exists. Rate limits are
+// keyed on both the IP and the address so neither can be used to enumerate.
+async function handleForgot(env, request) {
+  const ip = auth.clientIp(request);
+  const body = await readJson(request);
+  const email = normEmail(String(body.email || ''));
+
+  if (!validEmail(email)) {
+    return jsonAuth({ error: 'That does not look like an email address.' }, 400);
+  }
+
+  const generic = { ok: true, message: 'If that address has an account, a reset link is on its way.' };
+
+  const human = await verifyTurnstile(env, body.turnstileToken, ip);
+  if (!human.ok) return jsonAuth({ error: turnstileError(human.reason) }, 403);
+
+  const perIp = await limits.hit(env, `forgot:${ip}`, 10, 3600);
+  if (perIp.over) return jsonAuth({ error: 'Too many requests. Try again later.' }, 429);
+
+  const perEmail = await limits.hit(env, `forgot:${canonicalEmail(email)}`, 5, 3600);
+  if (perEmail.over) return jsonAuth(generic, 200);
+
+  const user = await findUserByEmailNorm(env, canonicalEmail(email));
+  if (!user) return jsonAuth(generic, 200);
+
+  if (String(user.status || 'active') !== 'active') {
+    // Pending accounts cannot reset a password they have never used; send the
+    // activation link instead so the mailbox owner is not stuck.
+    await issueActivation(env, user);
+    return jsonAuth(generic, 200);
+  }
+
+  const { token, ttl } = await issueToken(env, Number(user.id), 'reset');
+  const link = resetLink(env, token);
+
+  try {
+    await sendPasswordReset(env, user.email_lc, {
+      username: user.username,
+      link,
+      minutes: Math.round(ttl / 60),
+    });
+  } catch (e) {
+    console.error('[forgot] send failed:', e?.message || e);
+  }
+
+  return jsonAuth(generic, 200);
+}
+
+// GET /api/auth/reset/check?token=… — lets the reset page say "expired"
+// before the user types a new password into a dead form.
+async function handleResetCheck(env, request) {
+  const token = new URL(request.url).searchParams.get('token') || '';
+  const status = await tokenStatus(env, token, 'reset');
+  return jsonAuth(status, 200);
+}
+
+// POST /api/auth/reset
+async function handleReset(env, request) {
+  const ip = auth.clientIp(request);
+  if (await auth.tooManyAttempts(env, ip)) {
+    return jsonAuth({ error: 'Too many attempts. Try again in a few minutes.' }, 429);
+  }
+
+  const body = await readJson(request);
+  const password = String(body.password || '');
+  const confirm = String(body.confirm ?? body.password2 ?? '');
+
+  if (password.length < auth.MIN_PASSWORD) {
+    return jsonAuth({ error: `Password must be at least ${auth.MIN_PASSWORD} characters.` }, 400);
+  }
+  if (password.length > 200) return jsonAuth({ error: 'Password is too long.' }, 400);
+  if (confirm && confirm !== password) {
+    return jsonAuth({ error: 'The two passwords do not match.' }, 400);
+  }
+
+  const res = await consumeToken(env, body.token, 'reset');
+  if (!res.ok) {
+    const error =
+      res.reason === 'expired' ? 'That reset link has expired. Ask for a new one.'
+        : res.reason === 'used' ? 'That reset link has already been used. Ask for a new one.'
+          : 'That reset link is not valid. Ask for a new one.';
+    return jsonAuth({ error, code: res.reason }, 400);
+  }
+
+  const user = await findUserById(env, res.userId);
+  if (!user) return jsonAuth({ error: 'That reset link is not valid.' }, 400);
+
+  await updateUserPass(env, Number(user.id), await auth.hashPassword(password, auth.iterationsFor(env)));
+  // A session minted under the old password must not survive the change.
+  await deleteSessionsForUser(env, Number(user.id));
+  await auth.noteAttempt(env, ip, true);
+
+  if (user.email_lc) {
+    sendPasswordChanged(env, user.email_lc, { username: user.username }).catch((e) =>
+      console.error('[reset] notice failed:', e?.message || e),
+    );
+  }
+
+  return jsonAuth({ ok: true, message: 'Password changed. Sign in with the new one.' });
 }
 
 async function handleV1(ctx, env, request, url, path, method) {
@@ -542,7 +756,10 @@ export async function onRequest(ctx) {
 
     await ensureSchema(env);
 
-    const openCrossOrigin = ['/auth/login', '/auth/register', '/auth/email/start', '/auth/email/verify'].includes(path);
+    const openCrossOrigin = [
+      '/auth/login', '/auth/register', '/auth/email/start', '/auth/email/verify',
+      '/auth/forgot', '/auth/reset', '/auth/activation/resend',
+    ].includes(path);
     if (method === 'POST' && !keys.bearerToken(request) && !openCrossOrigin && !auth.sameOrigin(request)) {
       return json({ error: 'Cross-origin request refused.' }, 403);
     }
@@ -550,10 +767,58 @@ export async function onRequest(ctx) {
     if (path === '/auth/register' && method === 'POST') return handleRegister(ctx, env, request);
     if (path === '/auth/login' && method === 'POST') return handleLogin(ctx, env, request);
 
+    if (path === '/auth/activate' && (method === 'GET' || method === 'HEAD')) {
+      return handleActivate(env, request);
+    }
+
+    if (path === '/auth/activation/resend' && method === 'POST') {
+      return handleResendActivation(env, request);
+    }
+
+    if (path === '/auth/forgot' && method === 'POST') return handleForgot(env, request);
+    if (path === '/auth/reset/check' && method === 'GET') return handleResetCheck(env, request);
+    if (path === '/auth/reset' && method === 'POST') return handleReset(env, request);
+
+    // What the sign-in page needs before it can render: whether to mount the
+    // Turnstile widget, and which mailbox providers are accepted.
+    if (path === '/auth/config' && method === 'GET') {
+      return jsonAuth(
+        {
+          turnstileSiteKey: turnstileSiteKey(env),
+          turnstileRequired: turnstileEnabled(env),
+          registration: registrationMode(env),
+          providers: ALLOWED_PROVIDER_LABELS,
+          mail: mailProvider(env),
+        },
+        200,
+      );
+    }
+
+    // Test-only. Reads the last message that would have been emailed to an
+    // address, so the suite can follow activation and reset links without a
+    // mailbox. Does not exist unless AUTH_TEST_MODE=1.
+    if (path === '/auth/dev/last-mail' && method === 'GET' && String(env.AUTH_TEST_MODE || '') === '1') {
+      const email = normEmail(new URL(request.url).searchParams.get('email') || '');
+      if (!email) return jsonAuth({ error: 'email required' }, 400);
+      const row = await readCache(env, `devmail:${email}`).catch(() => null);
+      if (!row) return jsonAuth({ error: 'no mail for that address' }, 404);
+      return jsonAuth({ subject: row.value?.subject || '', text: row.value?.text || '' }, 200);
+    }
+
     if (path === '/auth/email/start' && method === 'POST') {
       const body = await readJson(request);
+      const human = await verifyTurnstile(env, body.turnstileToken, auth.clientIp(request));
+      if (!human.ok) return jsonAuth({ error: turnstileError(human.reason) }, 403);
+
       const r = await startOtp(env, String(body.email || ''), auth.clientIp(request));
       if (!r.ok) return jsonAuth({ error: r.error }, r.status || 400);
+
+      // A pending account gets an activation link instead of a login code.
+      if (r.pending && r.userId) {
+        const pendingUser = await findUserById(env, r.userId);
+        if (pendingUser) await issueActivation(env, pendingUser);
+      }
+
       return jsonAuth({ ok: true, expiresIn: r.ttl });
     }
 
@@ -568,31 +833,25 @@ export async function onRequest(ctx) {
       const r = await verifyOtp(env, email, String(body.code || ''), ip);
       if (!r.ok) {
         await auth.noteAttempt(env, ip, false);
-        return jsonAuth({ error: r.error }, 401);
+        return jsonAuth({ error: r.error, code: r.pending ? 'pending' : undefined }, 401);
       }
       await auth.noteAttempt(env, ip, true);
 
-      let row = await findUserByEmail(env, email);
-      let created = false;
-      if (!row) {
-        const refused = registrationRefusal(env, body);
-        if (refused) return jsonAuth({ error: refused }, 403);
+      // verifyOtp has already established that this address belongs to an
+      // active account. OTP signs you in; it no longer creates accounts —
+      // that would be a way around activation entirely.
+      const row = await findUserById(env, r.userId);
+      if (!row) return jsonAuth({ error: 'That code is not right.' }, 401);
 
-        const username = await uniqueUsername(env, email);
-        const id = await createUser(env, username, username.toLowerCase(), '', email);
-        if (!id) return jsonAuth({ error: 'Could not create the account.' }, 500);
-        row = await findUserByEmail(env, email);
-        created = true;
-      }
-
-      const { token, tokenHash } = await auth.startSession(env, row.id);
-      const { player } = await loadPlayer(ctx, env, row.id, tokenHash);
+      const { token, tokenHash } = await auth.startSession(env, Number(row.id));
+      const { player } = await loadPlayer(ctx, env, Number(row.id), tokenHash);
       const snap = await decorate(ctx, env, player.snapshot());
 
       return jsonAuth(
         {
           user: { id: Number(row.id), username: row.username, email: row.email_lc || null },
-          created, state: snap,
+          created: false,
+          state: snap,
           ...(body.token === true ? { token } : {}),
         },
         200,
@@ -746,16 +1005,19 @@ export async function onRequest(ctx) {
 
     if (path === '/account/email' && method === 'POST') {
       const body = await readJson(request);
-      const email = normEmail(String(body.email || ''));
-      if (!validEmail(email)) {
-        return json({ error: 'That does not look like an email address.' }, 400);
-      }
-      const owner = await findUserByEmail(env, email);
+      const checked = await checkEmail(env, String(body.email || ''));
+      if (!checked.ok) return json({ error: checked.error, code: checked.code }, 400);
+
+      // Same canonical duplicate rule as registration, otherwise this is a
+      // side door around it.
+      const owner = await findUserByEmailNorm(env, checked.emailNorm);
       if (owner && Number(owner.id) !== Number(userId)) {
         return json({ error: 'That email is already on another account.' }, 409);
       }
-      await setUserEmail(env, userId, email);
-      return json({ user: { ...session.user, email } });
+
+      await setUserEmail(env, userId, checked.email);
+      await setUserEmailNorm(env, userId, checked.emailNorm);
+      return json({ user: { ...session.user, email: checked.email } });
     }
 
     if (path === '/state' && method === 'GET') {

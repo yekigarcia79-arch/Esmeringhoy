@@ -1819,6 +1819,21 @@ input[type="range"]:hover::-moz-range-thumb { opacity: 1; }
   animation: errIn 260ms var(--ease-out) both;
 }
 
+/* A confirmation, not a failure — same shape, quieter rule, no shake. */
+.auth-error.good {
+  border-left-color: var(--line-3);
+  padding-left: 10px;
+}
+
+.auth-error[hidden] { display: none; }
+
+#otpInstead { margin-top: 10px; }
+
+/* Turnstile renders its own iframe; reserve the height so the form does not
+   jump when the widget arrives. */
+.cf-turnstile { margin: 0 0 16px; min-height: 65px; }
+.cf-turnstile[hidden] { display: none; }
+
 .btn.wide {
   position: relative;
   width: 100%;

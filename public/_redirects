@@ -21,3 +21,5 @@
 /login      /   200
 /register   /   200
 /code       /   200
+/forgot     /   200
+/reset      /   200

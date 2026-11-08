@@ -1,3 +1,5 @@
+import { canonicalEmail } from './emailcanon.js';
+
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS users (
      id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -49,14 +51,76 @@ const SCHEMA = [
      value TEXT NOT NULL,
      expires_at INTEGER NOT NULL DEFAULT 0
    )`,
+  // Single-use tokens for account activation and password reset. Only the
+  // SHA-256 of the token is stored: a dump of this table cannot be replayed
+  // against the site. `used_at` is set the first time a token is redeemed, so
+  // a second attempt loses the race instead of working twice.
+  `CREATE TABLE IF NOT EXISTS email_tokens (
+     id         INTEGER PRIMARY KEY AUTOINCREMENT,
+     user_id    INTEGER NOT NULL,
+     kind       TEXT    NOT NULL,
+     token_hash TEXT    NOT NULL UNIQUE,
+     created_at INTEGER NOT NULL,
+     expires_at INTEGER NOT NULL,
+     used_at    INTEGER NOT NULL DEFAULT 0
+   )`,
+  `CREATE INDEX IF NOT EXISTS idx_tokens_user ON email_tokens (user_id, kind)`,
+  `CREATE INDEX IF NOT EXISTS idx_tokens_expiry ON email_tokens (expires_at)`,
 ];
 
 let schemaPromise = null;
 
+// Everything here has to be safe to run against a live database that already
+// holds accounts. `ALTER TABLE ... ADD COLUMN ... DEFAULT 'active'` backfills
+// every existing row as active, which is exactly what we want: people who
+// signed up before activation existed must not be locked out.
 const MIGRATIONS = [
   `ALTER TABLE users ADD COLUMN email_lc TEXT`,
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users (email_lc) WHERE email_lc IS NOT NULL`,
+  `ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'active'`,
+  `ALTER TABLE users ADD COLUMN email_norm TEXT`,
+  `ALTER TABLE users ADD COLUMN activated_at INTEGER NOT NULL DEFAULT 0`,
 ];
+
+// The unique index on email_norm is what actually stops john.smith@ and
+// johnsmith@gmail.com becoming two accounts. It can fail to build on a legacy
+// database that already holds such a pair — in that case we fall back to a
+// plain index and let the application-level check do the work, rather than
+// leaving the whole migration half-applied.
+const UNIQUE_NORM_INDEX = `CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_norm ON users (email_norm) WHERE email_norm IS NOT NULL`;
+const PLAIN_NORM_INDEX = `CREATE INDEX IF NOT EXISTS idx_users_email_norm_plain ON users (email_norm) WHERE email_norm IS NOT NULL`;
+
+// Accounts that predate `email_norm` have NULL there, which would let a legacy
+// Gmail user register a dot-variant of their own address. Backfill once, then
+// leave a marker so cold starts do not re-scan the table.
+const BACKFILL_FLAG = 'schema:email_norm_backfill';
+
+async function backfillEmailNorm(env) {
+  const done = await env.DB.prepare('SELECT value FROM cache WHERE key = ?').bind(BACKFILL_FLAG).first();
+  if (done) return;
+
+  const { results } = await env.DB
+    .prepare('SELECT id, email_lc FROM users WHERE email_norm IS NULL AND email_lc IS NOT NULL')
+    .all();
+
+  for (const row of results || []) {
+    try {
+      await env.DB
+        .prepare('UPDATE users SET email_norm = ? WHERE id = ?')
+        .bind(canonicalEmail(row.email_lc), Number(row.id))
+        .run();
+    } catch {
+      // A duplicate already exists for this address. Leave it NULL rather than
+      // deleting somebody's account; the application check still catches new
+      // registrations that match it.
+    }
+  }
+
+  await env.DB
+    .prepare('INSERT OR REPLACE INTO cache (key, value, expires_at) VALUES (?, ?, 0)')
+    .bind(BACKFILL_FLAG, '1')
+    .run();
+}
 
 export function ensureSchema(env) {
   if (!schemaPromise) {
@@ -66,7 +130,25 @@ export function ensureSchema(env) {
         try {
           await env.DB.prepare(sql).run();
         } catch {
+          // Column already exists. Expected on every boot after the first.
         }
+      }
+      // Fill email_norm before the unique index is attempted, so legacy rows
+      // are covered by the same constraint as new ones.
+      try {
+        await backfillEmailNorm(env);
+      } catch (e) {
+        console.warn('[schema] email_norm backfill skipped:', e?.message || e);
+      }
+
+      try {
+        await env.DB.prepare(UNIQUE_NORM_INDEX).run();
+      } catch {
+        // Pre-existing duplicate normalised addresses. Keep enforcing in code.
+        console.warn('[schema] unique email_norm index not built; falling back to plain index');
+        try {
+          await env.DB.prepare(PLAIN_NORM_INDEX).run();
+        } catch {}
       }
     })().catch((e) => {
       schemaPromise = null;
@@ -78,10 +160,15 @@ export function ensureSchema(env) {
 
 export const now = () => Math.floor(Date.now() / 1000);
 
-export async function createUser(env, username, usernameLc, pass, emailLc = null) {
+export async function createUser(env, username, usernameLc, pass, emailLc = null, opts = {}) {
+  const status = opts.status === 'pending' ? 'pending' : 'active';
+  const emailNorm = opts.emailNorm || null;
   const row = await env.DB
-    .prepare('INSERT INTO users (username, username_lc, pass, email_lc, created_at) VALUES (?, ?, ?, ?, ?) RETURNING id')
-    .bind(username, usernameLc, pass, emailLc, now())
+    .prepare(
+      `INSERT INTO users (username, username_lc, pass, email_lc, email_norm, status, activated_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+    )
+    .bind(username, usernameLc, pass, emailLc, emailNorm, status, status === 'active' ? now() : 0, now())
     .first();
   return row ? Number(row.id) : 0;
 }
@@ -89,6 +176,41 @@ export async function createUser(env, username, usernameLc, pass, emailLc = null
 export async function findUserByEmail(env, emailLc) {
   if (!emailLc) return null;
   return env.DB.prepare('SELECT * FROM users WHERE email_lc = ?').bind(emailLc).first();
+}
+
+// The canonical lookup. `email_norm` folds the Gmail dot/plus variants
+// together, so one address can only ever own one account.
+export async function findUserByEmailNorm(env, emailNorm) {
+  if (!emailNorm) return null;
+  const row = await env.DB.prepare('SELECT * FROM users WHERE email_norm = ?').bind(emailNorm).first();
+  if (row) return row;
+  // Accounts created before the normalised column existed still have to be
+  // findable, otherwise an old Gmail user could register a second account.
+  return env.DB
+    .prepare('SELECT * FROM users WHERE email_norm IS NULL AND email_lc = ?')
+    .bind(emailNorm)
+    .first();
+}
+
+export async function findUserById(env, id) {
+  return env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(id).first();
+}
+
+export async function activateUser(env, userId) {
+  await env.DB
+    .prepare("UPDATE users SET status = 'active', activated_at = ? WHERE id = ?")
+    .bind(now(), userId)
+    .run();
+}
+
+export async function setUserEmailNorm(env, userId, emailNorm) {
+  await env.DB.prepare('UPDATE users SET email_norm = ? WHERE id = ?').bind(emailNorm, userId).run();
+}
+
+// Used after a password reset: a stolen session must not outlive the password
+// it was minted under.
+export async function deleteSessionsForUser(env, userId) {
+  await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(userId).run();
 }
 
 export async function findUserByUsername(env, usernameLc) {
@@ -106,7 +228,7 @@ export async function setUserEmail(env, userId, emailLc) {
 export async function findSession(env, tokenHash) {
   return env.DB
     .prepare(
-      `SELECT s.token_hash, s.expires_at, u.id AS user_id, u.username, u.email_lc
+      `SELECT s.token_hash, s.expires_at, u.id AS user_id, u.username, u.email_lc, u.status
          FROM sessions s JOIN users u ON u.id = s.user_id
         WHERE s.token_hash = ?`,
     )
@@ -127,6 +249,13 @@ export async function deleteSession(env, tokenHash) {
 
 export async function purgeExpiredSessions(env) {
   await env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(now()).run();
+  // Tokens are deleted a day after they die, so a "this link expired" message
+  // can still be told apart from "this link never existed".
+  await env.DB
+    .prepare('DELETE FROM email_tokens WHERE expires_at < ?')
+    .bind(now() - 86400)
+    .run()
+    .catch(() => {});
   // One device row per login, so they outlive the session that created them.
   await env.DB
     .prepare('DELETE FROM device_state WHERE updated_at < ?')

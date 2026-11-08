@@ -29,7 +29,7 @@ let activeTab = 'country';
   search: '/search',
   artist: '/artist',
 };
-const AUTH_PATH = { login: '/login', register: '/register', code: '/code' };
+const AUTH_PATH = { login: '/login', register: '/register', code: '/code', forgot: '/forgot', reset: '/reset' };
 
 const PATH_VIEW = Object.fromEntries(Object.entries(VIEW_PATH).map(([v, p]) => [p, v]));
 const PATH_AUTH = Object.fromEntries(Object.entries(AUTH_PATH).map(([m, p]) => [p, m]));
@@ -102,7 +102,9 @@ window.addEventListener('popstate', () => {
 
   const mode = authModeForPath(location.pathname);
   if (mode) {
-    if (me) {
+    // Someone who is already signed in can still open a reset link — the whole
+    // point is that they may not be able to sign in any more.
+    if (me && mode !== 'reset' && mode !== 'forgot') {
       setPath(pathForView(S?.view || 'home'), { replace: true });
       return;
     }
@@ -2797,17 +2799,101 @@ function authError(msg) {
 let codeSent = false;
 let codeEmail = '';
 
+// Server-driven auth config: which bot check to mount, which mailbox providers
+// are accepted. Fetched once, before the first auth render.
+let authConfig = { turnstileSiteKey: '', turnstileRequired: false, providers: [] };
+let authConfigPromise = null;
+let turnstileToken = '';
+let turnstileWidgetId = null;
+let resetToken = '';
+
+function loadAuthConfig() {
+  if (!authConfigPromise) {
+    authConfigPromise = fetch('/api/auth/config')
+      .then((r) => (r.ok ? r.json() : {}))
+      .then((cfg) => {
+        authConfig = {
+          turnstileSiteKey: String(cfg.turnstileSiteKey || ''),
+          turnstileRequired: Boolean(cfg.turnstileRequired),
+          providers: Array.isArray(cfg.providers) ? cfg.providers : [],
+        };
+        return authConfig;
+      })
+      .catch(() => authConfig);
+  }
+  return authConfigPromise;
+}
+
+// Turnstile is loaded on demand and only when the server says it is
+// configured. Without a site key the widget never appears and the form works
+// exactly as it did before.
+async function mountTurnstile() {
+  const slot = $('#turnstileSlot');
+  if (!slot) return;
+  await loadAuthConfig();
+
+  if (!authConfig.turnstileSiteKey) {
+    slot.hidden = true;
+    return;
+  }
+  slot.hidden = false;
+  if (turnstileWidgetId !== null) return;
+
+  const render = () => {
+    if (!window.turnstile || turnstileWidgetId !== null) return;
+    try {
+      turnstileWidgetId = window.turnstile.render(slot, {
+        sitekey: authConfig.turnstileSiteKey,
+        theme: 'dark',
+        callback: (token) => { turnstileToken = token; },
+        'expired-callback': () => { turnstileToken = ''; },
+        'error-callback': () => { turnstileToken = ''; },
+      });
+    } catch {}
+  };
+
+  if (window.turnstile) return render();
+
+  if (!document.getElementById('cf-turnstile-script')) {
+    const s = document.createElement('script');
+    s.id = 'cf-turnstile-script';
+    s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+    s.async = true;
+    s.defer = true;
+    s.onload = render;
+    document.head.appendChild(s);
+  } else {
+    document.getElementById('cf-turnstile-script').addEventListener('load', render);
+  }
+}
+
+function resetTurnstile() {
+  turnstileToken = '';
+  if (turnstileWidgetId !== null && window.turnstile) {
+    try { window.turnstile.reset(turnstileWidgetId); } catch {}
+  }
+}
+
+function authNotice(msg) {
+  const el = $('#authNotice');
+  if (!el) return;
+  el.textContent = msg || '';
+  el.hidden = !msg;
+}
+
 function renderAuthFields() {
   const isCode = authMode === 'code';
   const isRegister = authMode === 'register';
+  const isForgot = authMode === 'forgot';
+  const isReset = authMode === 'reset';
   const sent = isCode && codeSent;
 
-  $('#fieldUser').hidden = isCode;
-  $('#fieldPass').hidden = isCode;
-  $('#authConfirmField').hidden = !isRegister;
+  $('#fieldUser').hidden = isCode || isForgot || isReset;
+  $('#fieldPass').hidden = isCode || isForgot;
+  $('#authConfirmField').hidden = !(isRegister || isReset);
   $('#fieldInvite').hidden = !isRegister || regMode !== 'invite';
 
-  $('#fieldEmail').hidden = !(isRegister || (isCode && !sent));
+  $('#fieldEmail').hidden = !(isRegister || isForgot || (isCode && !sent));
   $('#fieldCode').hidden = !sent;
   $('#resendCode').hidden = !sent;
   $('#hintCode').textContent = sent && codeEmail
@@ -2815,15 +2901,43 @@ function renderAuthFields() {
     : 'It expires in 10 minutes.';
 
   $('#hintUser').hidden = !isRegister;
-  $('#hintPass').hidden = !isRegister;
-  $('#authNote').hidden = !isRegister;
+  $('#hintPass').hidden = !(isRegister || isReset);
+  $('#authNote').hidden = !(isRegister || isForgot);
   $('#hintEmail').hidden = isCode;
+  $('#forgotRow').hidden = authMode !== 'login';
+  $('#otpInstead').hidden = authMode !== 'login';
+
+  // Password field doubles as "new password" on the reset screen. Same input,
+  // different label — no second copy of the markup.
+  const passLabel = $('#fieldPass > label');
+  if (isReset) {
+    passLabel.textContent = 'New password';
+    $('#hintPass').textContent = 'At least 8 characters';
+    $('#authPass').setAttribute('autocomplete', 'new-password');
+  } else {
+    passLabel.textContent = 'Password';
+    $('#hintPass').textContent = 'At least 8 characters';
+    $('#authPass').setAttribute('autocomplete', isRegister ? 'new-password' : 'current-password');
+  }
+
+  if (isForgot) {
+    $('#hintEmail').textContent = 'Use the address on your account.';
+    $('#authNote').textContent = 'We email a link that expires in 1 hour and works once.';
+  } else if (isRegister) {
+    const names = (authConfig.providers || []).join(', ');
+    $('#hintEmail').textContent = names
+      ? `${names}. We email a link to activate the account.`
+      : 'We email a link to activate the account.';
+    $('#authNote').textContent = 'Hashed with PBKDF2 — the plain password is never stored.';
+  } else if (isCode) {
+    $('#hintEmail').textContent = 'The address on your account.';
+  }
 
   $('#authSubmit .btn-label').textContent = isCode
     ? (sent ? 'Sign in' : 'Email me a code')
-    : (isRegister ? 'Create account' : 'Sign in');
-
-  $('#authPass').setAttribute('autocomplete', isRegister ? 'new-password' : 'current-password');
+    : isForgot ? 'Send reset link'
+      : isReset ? 'Set new password'
+        : (isRegister ? 'Create account' : 'Sign in');
 }
 
 function setAuthMode(mode) {
@@ -2831,6 +2945,8 @@ function setAuthMode(mode) {
     codeSent = false;
     codeEmail = '';
     stopResendCountdown();
+    authNotice('');
+    hideActivationPending();
   }
   authMode = mode;
   if (authOpen) setPath(AUTH_PATH[mode] || '/login', { replace: true });
@@ -2840,7 +2956,7 @@ function setAuthMode(mode) {
     t.setAttribute('aria-selected', on ? 'true' : 'false');
   });
 
-  $('#authNote').textContent = 'Hashed with PBKDF2 — the plain password is never stored.';
+  // renderAuthFields owns the note copy, including the PBKDF2 line.
   renderAuthFields();
   authError('');
 }
@@ -2854,12 +2970,40 @@ function setUser(user) {
 function showAuth(mode = 'login') {
   disconnectStream();
   authOpen = true;
-  const linkCode = new URLSearchParams(location.search).get('code');
+
+  const params = new URLSearchParams(location.search);
+  const linkCode = params.get('code');
   if (linkCode && String(linkCode).replace(/\D/g, '').length === 6) mode = 'code';
+
+  // Arriving from an email link. The redirect carries the outcome, so the
+  // notice can be specific instead of "something went wrong".
+  const activated = params.get('activated');
+  const activation = params.get('activation');
+  if (activated === '1') {
+    const who = params.get('email');
+    authNotice(who ? `Account activated. Sign in as ${who}.` : 'Account activated. You can sign in now.');
+    const emailEl = $('#authEmail');
+    if (who && emailEl) emailEl.value = who;
+  } else if (activation === 'expired') {
+    authNotice('That activation link has expired. Sign in to request a new one.');
+  } else if (activation === 'used') {
+    authNotice('That activation link has already been used. Sign in below.');
+  } else if (activation === 'invalid') {
+    authNotice('That activation link is not valid. Sign in to request a new one.');
+  }
+
+  if (mode === 'reset') {
+    resetToken = params.get('token') || '';
+    if (!resetToken) {
+      authNotice('That reset link is missing its token. Ask for a new one.');
+    }
+  }
+
   setAuthMode(mode);
+
   if (mode === 'code' && linkCode && String(linkCode).replace(/\D/g, '').length === 6) {
     codeSent = true;
-    const urlEmail = new URLSearchParams(location.search).get('email');
+    const urlEmail = params.get('email');
     if (urlEmail) codeEmail = urlEmail;
     renderAuthFields();
     setTimeout(() => {
@@ -2871,6 +3015,9 @@ function showAuth(mode = 'login') {
       }
     }, 60);
   }
+
+  if (mode === 'forgot' || mode === 'register') mountTurnstile();
+
   $('#authPass').type = 'password';
   $('#peekPass').setAttribute('aria-pressed', 'false');
   $('#peekPass').setAttribute('aria-label', 'Show password');
@@ -2878,7 +3025,12 @@ function showAuth(mode = 'login') {
   $('#auth').hidden = false;
   $('#auth').classList.remove('leaving');
   authError('');
-  setTimeout(() => $('#authUser').focus(), 60);
+
+  const focus = mode === 'code' ? '#authCode'
+    : mode === 'reset' ? '#authPass'
+      : mode === 'forgot' ? '#authEmail'
+        : '#authUser';
+  setTimeout(() => $(focus)?.focus(), 60);
 }
 
 function signOutLocally(mode = 'login') {
@@ -3009,7 +3161,10 @@ function resetClientState() {
 }
 
 document.querySelectorAll('[data-auth]').forEach((t) => {
-  t.addEventListener('click', () => setAuthMode(t.dataset.auth));
+  t.addEventListener('click', () => {
+    setAuthMode(t.dataset.auth);
+    if (t.dataset.auth === 'register' || t.dataset.auth === 'code') mountTurnstile();
+  });
 });
 
 ['#authUser', '#authPass'].forEach((sel) => {
@@ -3170,9 +3325,161 @@ async function submitCode() {
   }
 }
 
+// ---------------------------------------------------------- activation state
+
+let pendingActivationEmail = '';
+
+function showActivationPending(email) {
+  pendingActivationEmail = String(email || '').trim();
+  const row = $('#activationRow');
+  if (!row) return;
+  row.hidden = !pendingActivationEmail;
+  if (pendingActivationEmail) {
+    $('#activationHint').textContent = `Not activated: ${pendingActivationEmail}`;
+  }
+}
+
+function hideActivationPending() {
+  pendingActivationEmail = '';
+  const row = $('#activationRow');
+  if (row) row.hidden = true;
+}
+
+$('#resendActivation').addEventListener('click', async (e) => {
+  e.preventDefault();
+  const email = pendingActivationEmail || $('#authEmail').value.trim();
+  if (!email) {
+    $('#authEmail').focus();
+    return authError('Enter your email address.');
+  }
+
+  const btn = $('#resendActivation');
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Sending…';
+  try {
+    const res = await fetch('/api/auth/activation/resend', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) authError(data.error || 'Could not resend the link.');
+    else {
+      authError('');
+      authNotice(data.message || 'A new activation link is on its way.');
+    }
+  } catch {
+    authError('Cannot reach the server.');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
+  }
+});
+
+$('#forgotLink').addEventListener('click', (e) => {
+  e.preventDefault();
+  setAuthMode('forgot');
+  mountTurnstile();
+});
+
+$('#otpInstead').addEventListener('click', (e) => {
+  e.preventDefault();
+  setAuthMode('code');
+  mountTurnstile();
+});
+
+// ------------------------------------------------------------- forgot/reset
+
+async function submitForgot() {
+  const email = $('#authEmail').value.trim();
+  if (!email) {
+    $('#authEmail').focus();
+    return authError('Enter your email address.');
+  }
+
+  const btn = $('#authSubmit');
+  btn.disabled = true;
+  btn.classList.add('is-loading');
+  $('#authSubmit .btn-label').textContent = 'Sending…';
+  try {
+    const res = await fetch('/api/auth/forgot', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email, turnstileToken }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      authError(data.error || 'Could not send the link.');
+      resetTurnstile();
+      return;
+    }
+    authError('');
+    authNotice(data.message || 'If that address has an account, a reset link is on its way.');
+  } catch {
+    authError('Cannot reach the server.');
+  } finally {
+    btn.disabled = false;
+    btn.classList.remove('is-loading');
+    renderAuthFields();
+  }
+}
+
+async function submitReset() {
+  const password = $('#authPass').value;
+  const confirm = $('#authPass2').value;
+
+  if (!resetToken) {
+    return authError('That reset link is missing its token. Ask for a new one.');
+  }
+  if (password.length < MIN_PASSWORD) {
+    $('#hintPass').classList.add('bad');
+    $('#authPass').focus();
+    return authError(`Password must be at least ${MIN_PASSWORD} characters.`);
+  }
+  if (password !== confirm) {
+    $('#authPass2').focus();
+    return authError('The two passwords do not match.');
+  }
+
+  const btn = $('#authSubmit');
+  btn.disabled = true;
+  btn.classList.add('is-loading');
+  $('#authSubmit .btn-label').textContent = 'Saving…';
+  try {
+    const res = await fetch('/api/auth/reset', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token: resetToken, password, confirm }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      authError(data.error || 'Could not change the password.');
+      return;
+    }
+
+    resetToken = '';
+    $('#authPass').value = '';
+    $('#authPass2').value = '';
+    // Every session was revoked server-side, so this tab is signed out too.
+    setUser(null);
+    resetClientState();
+    setAuthMode('login');
+    authNotice(data.message || 'Password changed. Sign in with the new one.');
+  } catch {
+    authError('Cannot reach the server.');
+  } finally {
+    btn.disabled = false;
+    btn.classList.remove('is-loading');
+    renderAuthFields();
+  }
+}
+
 $('#authForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   if (authMode === 'code') return submitCode();
+  if (authMode === 'forgot') return submitForgot();
+  if (authMode === 'reset') return submitReset();
 
   const username = $('#authUser').value.trim();
   const password = $('#authPass').value;
@@ -3218,6 +3525,7 @@ $('#authForm').addEventListener('submit', async (e) => {
         ...(authMode === 'register' && $('#authEmail').value.trim()
           ? { email: $('#authEmail').value.trim() }
           : {}),
+        ...(authMode === 'register' && turnstileToken ? { turnstileToken } : {}),
         ...(authMode === 'register' && $('#authInvite').value.trim()
           ? { invite: $('#authInvite').value.trim() }
           : {}),
@@ -3231,7 +3539,26 @@ $('#authForm').addEventListener('submit', async (e) => {
         renderAuthFields();
         setTimeout(() => $('#authInvite').focus(), 40);
       }
+      // Signing in to an account that has not been activated yet: offer the
+      // resend right where the error is, instead of making them hunt for it.
+      if (data.code === 'pending') {
+        showActivationPending(data.email || $('#authEmail').value.trim());
+      }
       authError(data.error || 'Something went wrong.');
+      resetTurnstile();
+      return;
+    }
+
+    // Registration no longer signs anyone in. The account exists but is inert
+    // until the emailed link is opened.
+    if (data.pending) {
+      const msg = data.warning
+        || `Account created. Check ${data.email} for the activation link — it expires in 24 hours.`;
+      setAuthMode('login');
+      authNotice(msg);
+      showActivationPending(data.email);
+      $('#authPass').value = '';
+      $('#authPass2').value = '';
       return;
     }
 
@@ -3244,6 +3571,7 @@ $('#authForm').addEventListener('submit', async (e) => {
     $('#authPass').value = '';
     $('#authPass2').value = '';
     $('#authEmail').value = '';
+    hideActivationPending();
   } catch {
     authError('Cannot reach the server.');
   } finally {
@@ -3473,6 +3801,11 @@ async function boot() {
     const q = new URLSearchParams(location.search).get('q');
 
     if (authModeForPath(location.pathname)) {
+      const mode = authModeForPath(location.pathname);
+      if (mode === 'reset' || mode === 'forgot') {
+        showAuth(mode);
+        return;
+      }
       setPath(pathForView(S.view), { replace: true });
     } else if (artistId) {
       await openArtist(artistId);

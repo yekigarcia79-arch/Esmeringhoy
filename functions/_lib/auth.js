@@ -86,7 +86,19 @@ export async function readSession(env, request) {
     await deleteSession(env, tokenHash);
     return null;
   }
-  return { user: { id: Number(row.user_id), username: row.username, email: row.email_lc || null }, tokenHash };
+
+  // A session must never outlive the right to use it. If an account was
+  // flipped back to pending (or otherwise disabled), the cookie stops working
+  // on the next request instead of waiting for it to expire.
+  if (String(row.status || 'active') !== 'active') {
+    await deleteSession(env, tokenHash);
+    return null;
+  }
+
+  return {
+    user: { id: Number(row.user_id), username: row.username, email: row.email_lc || null, status: row.status || 'active' },
+    tokenHash,
+  };
 }
 
 export async function endSession(env, tokenHash) {

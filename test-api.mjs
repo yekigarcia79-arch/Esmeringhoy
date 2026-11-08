@@ -1,3 +1,5 @@
+import { registerActivated } from './test-helpers.mjs';
+
 const BASE = process.env.BASE || 'http://127.0.0.1:8788';
 
 async function post(path, body, opts = {}) {
@@ -18,9 +20,12 @@ function check(label, ok, detail = '') {
 const run = async () => {
   console.log('\n[1] login token (the portal path)');
   const username = `dev_${Date.now().toString(36).slice(-6)}`;
-  let r = await post('/api/auth/register', { username, password: 'test password 123', token: true });
-  check('register with token:true', r.status === 200, username);
-  const reg = await r.json();
+  // Register, activate, then sign in asking for a bearer token — the path the
+  // developer portal uses.
+  const act = await registerActivated((p, b) => post(p, b), username, 'test password 123', { token: true });
+  let r = act.res;
+  check('register + activate with token:true', r.status === 200, username);
+  const reg = act.data;
   check('token returned in body', typeof reg.token === 'string' && reg.token.length > 20);
 
   const auth = { authorization: `Bearer ${reg.token}` };

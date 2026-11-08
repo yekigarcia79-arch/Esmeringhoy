@@ -6,7 +6,7 @@ import path from 'node:path';
 
 const BASE = process.env.BASE || 'http://127.0.0.1:8788';
 const PROJ = path.resolve('.');
-const EMAIL = `otp-${Date.now().toString(36)}@example.com`;
+const EMAIL = `otp-${Date.now().toString(36)}@gmail.com`;
 const CODE = '123456';
 
 let pass = 0;
@@ -51,6 +51,23 @@ function plant(email, code) {
 }
 
 const run = async () => {
+  // OTP is a way into an existing account, not a way to make one. Create and
+  // activate the account up front, exactly as a person would.
+  console.log('\n[0] create and activate the account');
+  const username = `otp_${Date.now().toString(36).slice(-6)}`;
+  const regRes = await fetch(`${BASE}/api/auth/register`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username, email: EMAIL, password: 'test password 123' }),
+  });
+  const reg = await regRes.json().catch(() => ({}));
+  check('registered as pending', regRes.status === 200 && reg.pending === true, reg.error || '');
+
+  const mail = await fetch(`${BASE}/api/auth/dev/last-mail?email=${encodeURIComponent(EMAIL)}`).then((r) => (r.ok ? r.json() : null));
+  const token = /\/api\/auth\/activate\?token=([A-Za-z0-9_-]+)/.exec(mail?.text || '')?.[1] || '';
+  await fetch(`${BASE}/api/auth/activate?token=${token}`, { redirect: 'manual' });
+  check('account activated', token.length > 20);
+
   console.log('\n[1] input validation');
   let r = await post('/api/auth/email/start', { email: 'not-an-email' });
   check('malformed address rejected', r.status === 400, r.json.error);
@@ -62,12 +79,12 @@ const run = async () => {
   r = await post('/api/auth/email/verify', { email: EMAIL, code: '000000' });
   check('rejected', r.status === 401, r.json.error);
 
-  console.log('\n[3] correct code creates the account');
+  console.log('\n[3] correct code signs in');
   plant(EMAIL, CODE);
   r = await post('/api/auth/email/verify', { email: EMAIL, code: CODE });
   check('accepted', r.status === 200);
-  check('account created', r.json.created === true);
-  check('username derived from the address', /^otp-/.test(r.json.user?.username || ''), r.json.user?.username);
+  check('OTP does not create an account', r.json.created === false);
+  check('signs in as the registered account', r.json.user?.username === username, r.json.user?.username);
   const firstId = r.json.user?.id;
 
   const st = await (await fetch(`${BASE}/api/state`, { headers: { cookie: r.cookie.split(';')[0] } })).json();

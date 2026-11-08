@@ -4,11 +4,33 @@ CREATE TABLE IF NOT EXISTS users (
   username_lc TEXT    NOT NULL UNIQUE,
   pass        TEXT    NOT NULL,
   email_lc    TEXT,
-  created_at  INTEGER NOT NULL
+  created_at  INTEGER NOT NULL,
+  -- 'active' is the default so accounts that predate activation stay usable.
+  status      TEXT    NOT NULL DEFAULT 'active',
+  -- Canonical form of the address: lowercased, with Gmail dots removed.
+  email_norm  TEXT,
+  activated_at INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email
   ON users (email_lc) WHERE email_lc IS NOT NULL;
+
+-- One address, one account — including john.smith@ vs johnsmith@gmail.com.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_norm
+  ON users (email_norm) WHERE email_norm IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS email_tokens (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id    INTEGER NOT NULL,
+  kind       TEXT    NOT NULL,
+  token_hash TEXT    NOT NULL UNIQUE,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  used_at    INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_tokens_user   ON email_tokens (user_id, kind);
+CREATE INDEX IF NOT EXISTS idx_tokens_expiry ON email_tokens (expires_at);
 
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT    PRIMARY KEY,

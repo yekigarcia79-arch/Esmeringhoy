@@ -1,3 +1,5 @@
+import { registerActivated } from './test-helpers.mjs';
+
 const BASE = process.env.BASE || 'http://127.0.0.1:8788';
 
 let pass = 0;
@@ -31,10 +33,12 @@ const jsonPost = (body) => ({
 
 const tag = Date.now().toString(36).slice(-6);
 
-async function register(call, username, password) {
-  const res = await call('/api/auth/register', jsonPost({ username, password }));
-  const data = await res.json().catch(() => ({}));
-  return { res, data };
+// Registration now ends in a pending account. For tests that just need a
+// working session, this registers, opens the emailed activation link, then
+// signs in — returning the login response so the assertions below read the
+// same fields they always did.
+async function register(call, username, password, extra = {}) {
+  return registerActivated((p, body) => call(p, jsonPost(body)), username, password, extra);
 }
 
 const run = async () => {
@@ -61,8 +65,8 @@ const run = async () => {
   check('short password rejected', r.res.status === 400, r.data.error);
 
   r = await register(a, userA, 'correct horse battery');
-  check('account created', r.res.status === 200 && r.data.user?.username === userA);
-  check('state returned on register', !!r.data.state && r.data.state.artistGate === true);
+  check('account created and activated', r.res.status === 200 && r.data.user?.username === userA);
+  check('session state returned after activation', !!r.data.state && r.data.state.artistGate === true);
 
   const dup = makeClient();
   r = await register(dup, userA.toUpperCase(), 'another password');

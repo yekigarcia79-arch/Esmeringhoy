@@ -75,24 +75,59 @@ form.
 | User enumeration | wrong password and unknown user return the same 401 and do the same work |
 | Brute force | 12 failed attempts per IP per 10 min, counted in D1 (isolates are not shared) |
 | CSRF | `SameSite=Lax` plus an `Origin` check on every POST |
+| Email verification | pending accounts cannot sign in or use OTP until the link is opened |
+| Bot protection | Cloudflare Turnstile, verified server-side; off when no secret is set |
 
 Each account gets its own playlists, selected artists, taste profile and lyric
 settings — **shared by every device you sign in on**. What is playing, the
 queue, the history, the volume and the current view are **per device**: two
 logins are two players. The chart, home feed and lyric cache are shared.
 
+### Registration, activation and password reset
+
+Signing up no longer signs you in. `POST /auth/register` creates the row with
+`status = 'pending'`, mails a single-use link, and returns **without** a session
+cookie. Until that link is opened the account cannot sign in and cannot use
+OTP — `POST /auth/login` answers `403` with `code: 'pending'` once the password
+is verified, so the owner knows why.
+
+| | |
+|---|---|
+| Activation token | 32 random bytes, base64url, stored **only as SHA-256** |
+| Lifetime | 24 hours, single use |
+| Resend | 5 per address/hour, 10 per IP/hour |
+| Reset token | same shape, 1 hour |
+| Reset side effect | password replaced **and every session for that user deleted** |
+
+`POST /auth/forgot` always answers 200 with the same sentence, whether or not
+the address exists. `POST /auth/reset` is the only place a new password is
+accepted; the token is claimed with a conditional `UPDATE … RETURNING`, so two
+clicks on the same link cannot both succeed.
+
+Accepted mailboxes are an **allowlist**, not a blocklist: Gmail, Proton,
+Outlook, Tuta. Anything else is refused with a message naming the four. On top
+of that a disposable-domain list (bundled, refreshed daily from
+`disposable-email-domains`) is checked as defence in depth — the allowlist is
+what actually holds, because throwaway domains change faster than any list.
+
+Gmail normalisation applies to Gmail only: lowercased, dots removed from the
+local part, `googlemail.com` folded to `gmail.com`. So `john.smith@`,
+`j.ohnsmith@` and `johnsmith@` are one account. Proton, Outlook and Tuta treat
+dots as significant and are left alone. The canonical form lives in
+`users.email_norm`, which carries a unique index.
+
 ### Signing in with an email code
 
-The **Email code** tab sends a 6-digit code instead of asking for a password.
-The first code for an address creates the account; after that it is a login, so
-one address never ends up with two accounts. The username is derived from the
-local part (`ada@example.com` → `ada`, or `ada2` if taken).
+The **Email code** tab — or **Use a one-time code instead** under the password
+field — sends a 6-digit code instead of asking for a password. OTP signs in to
+an existing **active** account; it never creates one, which would be a way
+around activation. Asking for a code for an unknown address answers the same as
+for a known one and sends nothing.
 
 **An account only matches on an email it already has.** Password accounts start
-with none, so sign in with a code would create a *second* account rather than
-finding the first. Attach one first: the user menu → **Account** → enter the
-address. `/api/account/email` is the endpoint. Do that before expecting a code to
-reach an existing account.
+with none, so sign in with a code would not find them. Attach one first: the
+user menu → **Account** → enter the address. `/api/account/email` is the
+endpoint.
 
 | | |
 |---|---|

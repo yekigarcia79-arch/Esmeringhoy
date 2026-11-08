@@ -1,3 +1,5 @@
+import { registerActivated } from './test-helpers.mjs';
+
 const BASE = process.env.BASE || 'http://127.0.0.1:8788';
 const EXPECT = process.env.EXPECT_REGISTRATION || 'open';
 const INVITE = process.env.INVITE_CODE || '';
@@ -46,10 +48,14 @@ const run = async () => {
   const user = `acc_${Date.now().toString(36).slice(-6)}`;
   const body = { username: user, password: 'test password 123' };
 
-  let res = await me('/api/auth/register', jsonPost(
-    EXPECT === 'invite' && INVITE ? { ...body, invite: INVITE } : body,
-  ));
-  const reg = await res.json().catch(() => ({}));
+  let act = await registerActivated(
+    (p, b) => me(p, jsonPost(b)),
+    user,
+    'test password 123',
+    EXPECT === 'invite' && INVITE ? { invite: INVITE } : {},
+  );
+  let res = act.res;
+  const reg = act.data;
 
   if (EXPECT === 'open') {
     check('register is open by default', res.status === 200, reg.error || user);
@@ -57,10 +63,13 @@ const run = async () => {
     check('register without an invite is refused', res.status === 403, reg.error || `status ${res.status}`);
     if (INVITE) {
       const ok = makeClient();
-      const r2 = await ok('/api/auth/register', jsonPost({
-        username: `${user}b`, password: 'test password 123', invite: INVITE,
-      }));
-      check('register with the right invite succeeds', r2.status === 200, `status ${r2.status}`);
+      const r2 = await registerActivated(
+        (p, b) => ok(p, jsonPost(b)),
+        `${user}b`,
+        'test password 123',
+        { invite: INVITE },
+      );
+      check('register with the right invite succeeds', r2.res.status === 200, `status ${r2.res.status}`);
     } else {
       console.log('  SKIP  no INVITE_CODE given — cannot test the success path');
     }
@@ -123,11 +132,13 @@ const run = async () => {
   console.log('\n[7] the id has to belong to THIS account');
   const other = makeClient();
   const otherName = `oth_${Date.now().toString(36).slice(-6)}`;
-  const otherReg = await other('/api/auth/register', jsonPost(
-    EXPECT === 'invite' && INVITE
-      ? { username: otherName, password: 'test password 123', invite: INVITE }
-      : { username: otherName, password: 'test password 123' },
-  ));
+  const otherAct = await registerActivated(
+    (p, b) => other(p, jsonPost(b)),
+    otherName,
+    'test password 123',
+    EXPECT === 'invite' && INVITE ? { invite: INVITE } : {},
+  );
+  const otherReg = otherAct.res;
 
   if (otherReg.status === 200) {
     res = await other(`/api/stream/${first.videoId}`, range);
@@ -139,12 +150,13 @@ const run = async () => {
   console.log('\n[8] a session token cannot drive the player');
   const tokClient = makeClient();
   const tokUser = `tok_${Date.now().toString(36).slice(-6)}`;
-  const tokRes = await tokClient('/api/auth/register', jsonPost(
-    EXPECT === 'invite' && INVITE
-      ? { username: tokUser, password: 'test password 123', token: true, invite: INVITE }
-      : { username: tokUser, password: 'test password 123', token: true },
-  ));
-  const tokBody = await tokRes.json().catch(() => ({}));
+  const tokAct = await registerActivated(
+    (p, b) => tokClient(p, jsonPost(b)),
+    tokUser,
+    'test password 123',
+    { token: true, ...(EXPECT === 'invite' && INVITE ? { invite: INVITE } : {}) },
+  );
+  const tokBody = tokAct.data;
 
   if (tokBody.token) {
     const bearer = { authorization: `Bearer ${tokBody.token}` };

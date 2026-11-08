@@ -77,13 +77,14 @@ export async function resolveBearer(env, request) {
   if (token.startsWith(KEY_PREFIX)) {
     const row = await env.DB
       .prepare(
-        `SELECT k.id AS key_id, k.last_used_at, u.id AS user_id, u.username, u.email_lc
+        `SELECT k.id AS key_id, k.last_used_at, u.id AS user_id, u.username, u.email_lc, u.status
            FROM api_keys k JOIN users u ON u.id = k.user_id
           WHERE k.key_hash = ? AND k.revoked_at = 0`,
       )
       .bind(await sha256Hex(token))
       .first();
     if (!row) return null;
+    if (String(row.status || 'active') !== 'active') return null;
 
     if (now() - Number(row.last_used_at || 0) > 60) {
       await env.DB

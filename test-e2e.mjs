@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { registerActivated } from './test-helpers.mjs';
 
 const BASE = process.env.BASE || 'http://127.0.0.1:8788';
 
@@ -45,8 +46,9 @@ const run = async () => {
   const tag = Date.now().toString(36).slice(-6);
   const username = `e2e_${tag}`;
   const password = 'test password 123';
-  let r = await post('/api/auth/register', { username, password });
-  check('test account created', r.status === 200, username);
+  const act = await registerActivated((p, b) => post(p, b), username, password);
+  let r = act.res;
+  check('test account created and activated', r.status === 200, username);
   const me = await (await api('/api/auth/me')).json();
   const userId = me.user.id;
 
@@ -229,7 +231,7 @@ const run = async () => {
   // track is silently gone and Next plays radio instead.
   console.log('\n[12] a track queued while the fill is still running survives');
   const qtag = Date.now().toString(36).slice(-6);
-  await post('/api/auth/register', { username: `qf${qtag}`, password: 'test password 123' });
+  await registerActivated((p, b) => post(p, b), `qf${qtag}`, 'test password 123');
   const found = await cmd('search', { q: 'Coldplay' });
   const [qa, qb] = found.results || [];
   if (qa && qb) {

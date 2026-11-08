@@ -1,8 +1,25 @@
 # Copy to .dev.vars (gitignored). `wrangler pages dev` reads it.
 # In production use: npx wrangler pages secret put <NAME>
 #
-# Pick ONE provider. Resend is checked first, then Bavimail, then Brevo,
-# so leave the others unset if you are using Resend/Bavimail.
+# ---------------------------------------------------------------------------
+# Account activation, password reset and OTP all need a working mail provider.
+# Pick ONE: Resend is checked first, then Bavimail, then Brevo.
+# ---------------------------------------------------------------------------
+
+# Absolute URL used to build the links inside emails. Must match the deployed
+# origin, otherwise activation and reset links point at the wrong host.
+PUBLIC_BASE_URL=https://esmeringhoy.pages.dev
+
+# Cloudflare Turnstile — set BOTH to enforce bot protection on register,
+# forgot-password and OTP requests. With no secret set the check is skipped.
+# https://dash.cloudflare.com -> Turnstile -> Add site
+# TURNSTILE_SITE_KEY=
+# TURNSTILE_SECRET_KEY=
+
+# Test-only. Parks outbound mail in the D1 cache instead of sending it and
+# exposes GET /api/auth/dev/last-mail. NEVER set this in production.
+# AUTH_TEST_MODE=1
+
 
 # ---------------------------------------------------------------------------
 # Bavimail — https://bavimail.com/docs
