@@ -38,10 +38,14 @@ export async function startOtp(env, rawEmail, ip) {
 
   const provider = mailProvider(env);
   if (provider === 'none') {
-    console.error('[otp] no mail provider configured: set BREVO_API_KEY (or RESEND_API_KEY)');
+    console.error('[otp] no mail provider configured: set BAVIMAIL_API_KEY + BAVIMAIL_INBOX_ID (or RESEND_API_KEY / BREVO_API_KEY)');
     return { ok: false, status: 503, error: 'Email is not set up on this server yet.' };
   }
-  if (!String(env.MAIL_FROM || '').includes('@')) {
+  if (provider === 'bavimail' && !String(env.BAVIMAIL_INBOX_ID || env.BAVIMAIL_ALIAS_ID || '').trim()) {
+    console.error('[otp] BAVIMAIL_INBOX_ID is missing');
+    return { ok: false, status: 503, error: 'Email is not set up on this server yet.' };
+  }
+  if (provider !== 'bavimail' && !String(env.MAIL_FROM || '').includes('@')) {
     console.error('[otp] MAIL_FROM is missing or has no address in it');
     return { ok: false, status: 503, error: 'Email is not set up on this server yet.' };
   }
@@ -79,6 +83,9 @@ export async function startOtp(env, rawEmail, ip) {
     }
     if (e.status === 401) {
       return { ok: false, status: 502, error: 'The mail API key was rejected. Check the key in your Worker secrets.' };
+    }
+    if (e.status === 400 && provider === 'bavimail') {
+      return { ok: false, status: 502, error: 'That BaviMail inbox or recipient is not ready yet. Check the inbox id and verified domain.' };
     }
     if (e.status === 400 && provider === 'brevo') {
       return { ok: false, status: 502, error: 'That sender address is not verified with Brevo yet.' };

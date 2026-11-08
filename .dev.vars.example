@@ -1,8 +1,25 @@
 # Copy to .dev.vars (gitignored). `wrangler pages dev` reads it.
 # In production use: npx wrangler pages secret put <NAME>
 #
-# Pick ONE provider. Resend is checked first, so leave BREVO_API_KEY unset if
-# you are using Resend.
+# Pick ONE provider. Resend is checked first, then Bavimail, then Brevo,
+# so leave the others unset if you are using Resend/Bavimail.
+
+# ---------------------------------------------------------------------------
+# Bavimail — https://bavimail.com/docs
+#
+#   bavimail.com -> login -> create/verify a domain (add the DNS records it
+#   prints) -> Inboxes -> create an inbox like "Esmeringhoy <codes@yourdomain>".
+#   Copy that inbox's ID from the dashboard (or BAVIMAIL_INBOX_ID).
+#   API keys: dashboard -> API Keys (ak_...). Base URL https://api.bavimail.com
+#   Send endpoint POST /outbound-emails with header `x-api-key`.
+#
+# In production: Cloudflare Pages > Settings > Environment variables
+# (or `npx wrangler pages secret put BAVIMAIL_API_KEY`). Local: put both
+# lines in `.dev.vars` next to this file — never commit `.dev.vars`.
+# MAIL_FROM is not used for Bavimail; the sender is the inbox itself.
+# ---------------------------------------------------------------------------
+BAVIMAIL_API_KEY=
+BAVIMAIL_INBOX_ID=
 
 # ---------------------------------------------------------------------------
 # Resend — needs a domain whose DNS you control. A FREE SUBDOMAIN IS ENOUGH.
@@ -13,18 +30,18 @@
 #
 # DuckDNS is not enough: it only holds one TXT record and Resend needs several.
 # ---------------------------------------------------------------------------
-RESEND_API_KEY=
+# RESEND_API_KEY=
 # After the domain verifies: "Esmeringhoy <login@yourname.mooo.com>"
-MAIL_FROM=
+# MAIL_FROM=
 
 # ---------------------------------------------------------------------------
-# Brevo — needs NO domain at all.
+# Brevo (legacy fallback) — needs NO domain at all.
 #
 #   brevo.com free plan (300/day). Senders & IP -> Senders -> add YOUR OWN email
 #   address, click the confirmation link, done. Codes then go to any recipient.
 #   API key: SMTP & API -> API Keys.
 #
-# If this is set and RESEND_API_KEY is empty, Brevo is used.
+# If this is set and RESEND_API_KEY / BAVIMAIL_API_KEY are empty, Brevo is used.
 # ---------------------------------------------------------------------------
 
 # BREVO_API_KEY=

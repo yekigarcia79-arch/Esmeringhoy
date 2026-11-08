@@ -1,8 +1,10 @@
 const RESEND = 'https://api.resend.com/emails';
 const BREVO = 'https://api.brevo.com/v3/smtp/email';
+const BAVIMAIL = 'https://api.bavimail.com/outbound-emails';
 
 export function mailProvider(env) {
   if (env.RESEND_API_KEY) return 'resend';
+  if (env.BAVIMAIL_API_KEY) return 'bavimail';
   if (env.BREVO_API_KEY) return 'brevo';
   return 'none';
 }
@@ -95,6 +97,40 @@ async function sendResend(env, to, { subject, text, html }) {
   return true;
 }
 
+async function sendBavimail(env, to, { subject, text, html }) {
+  const inboxId = String(env.BAVIMAIL_INBOX_ID || env.BAVIMAIL_ALIAS_ID || '').trim();
+  if (!inboxId) {
+    throw fail(500, 'BAVIMAIL_INBOX_ID must name the sending inbox id from the Bavimail dashboard.');
+  }
+
+  const res = await postJson(
+    BAVIMAIL,
+    {
+      'x-api-key': env.BAVIMAIL_API_KEY,
+      'content-type': 'application/json',
+      accept: 'application/json',
+    },
+    {
+      inbox_id: inboxId,
+      to_emails: [to],
+      subject,
+      body: html || text,
+    },
+  );
+
+  if (!res.ok) {
+    const raw = await res.text().catch(() => '');
+    console.error('[mail] bavimail said', res.status, raw.slice(0, 400));
+    let detail = '';
+    try {
+      const j = JSON.parse(raw);
+      detail = String(j?.error || j?.message || j?.code || '');
+    } catch {}
+    throw fail(res.status, detail);
+  }
+  return true;
+}
+
 async function sendBrevo(env, to, { subject, text, html }) {
   const sender = parseFrom(env.MAIL_FROM, 'Esmeringhoy');
   if (!sender.email) {
@@ -134,6 +170,7 @@ export async function sendOtp(env, to, code) {
   const content_ = content(code);
 
   if (provider === 'resend') return sendResend(env, to, content_);
+  if (provider === 'bavimail') return sendBavimail(env, to, content_);
   if (provider === 'brevo') return sendBrevo(env, to, content_);
   throw fail(500, 'No mail provider configured.');
 }
