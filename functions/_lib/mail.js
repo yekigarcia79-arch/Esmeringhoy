@@ -90,7 +90,7 @@ function layout(env, { preheader, heading, paragraphs = [], button, extra = '', 
 
 // ---------------------------------------------------------------- templates
 
-function otpContent(env, code) {
+function otpContent(env, code, to) {
   const safe = escape(code);
   const digits = safe.split('');
   const digitBoxes = digits
@@ -118,7 +118,10 @@ function otpContent(env, code) {
         <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto;"><tr>${digitBoxes}</tr></table>
         <div style="margin-top:16px;font-family:${FONT};font-size:30px;font-weight:800;letter-spacing:.12em;color:#111827;">${safe}</div>
       </td></tr>`,
-      button: { href: `${base}/login?code=${encodeURIComponent(code)}`, label: 'Copy code' },
+      // The address travels with the link. Without it the client can prefill
+      // the code but has no idea which mailbox it belongs to, and the verify
+      // call goes out with an empty email.
+      button: { href: `${base}/login?code=${encodeURIComponent(code)}&email=${encodeURIComponent(to)}`, label: 'Copy code' },
       note: "This code is valid for <strong>10 minutes</strong> and can only be used once.<br/><br/>If you didn't attempt to log in, you can safely ignore this email.",
     }),
   };
@@ -369,7 +372,7 @@ async function deliver(env, to, content) {
   // read, and nothing is sent. AUTH_TEST_MODE is never set in production.
   if (String(env.AUTH_TEST_MODE || '') === '1') {
     const t = Math.floor(Date.now() / 1000);
-    await writeCache(env, `devmail:${String(to).toLowerCase()}`, { subject: content.subject, text: content.text }, t + 3600);
+    await writeCache(env, `devmail:${String(to).toLowerCase()}`, { subject: content.subject, text: content.text, html: content.html }, t + 3600);
     return true;
   }
 
@@ -384,7 +387,7 @@ async function deliver(env, to, content) {
 // provider is live.
 
 export async function sendOtp(env, to, code) {
-  return deliver(env, to, otpContent(env, code));
+  return deliver(env, to, otpContent(env, code, to));
 }
 
 export async function sendActivation(env, to, opts) {

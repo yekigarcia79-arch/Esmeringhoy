@@ -802,7 +802,7 @@ export async function onRequest(ctx) {
       if (!email) return jsonAuth({ error: 'email required' }, 400);
       const row = await readCache(env, `devmail:${email}`).catch(() => null);
       if (!row) return jsonAuth({ error: 'no mail for that address' }, 404);
-      return jsonAuth({ subject: row.value?.subject || '', text: row.value?.text || '' }, 200);
+      return jsonAuth({ subject: row.value?.subject || '', text: row.value?.text || '', html: row.value?.html || '' }, 200);
     }
 
     if (path === '/auth/email/start' && method === 'POST') {

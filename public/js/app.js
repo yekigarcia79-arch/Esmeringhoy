@@ -2893,7 +2893,10 @@ function renderAuthFields() {
   $('#authConfirmField').hidden = !(isRegister || isReset);
   $('#fieldInvite').hidden = !isRegister || regMode !== 'invite';
 
-  $('#fieldEmail').hidden = !(isRegister || isForgot || (isCode && !sent));
+  // A "copy code" link carries the code but not necessarily the address, so
+  // the email field stays available until we actually know which mailbox the
+  // code belongs to.
+  $('#fieldEmail').hidden = !(isRegister || isForgot || (isCode && (!sent || !codeEmail)));
   $('#fieldCode').hidden = !sent;
   $('#resendCode').hidden = !sent;
   // The screen must never claim more than it knows. An existing account gets a
@@ -3307,6 +3310,19 @@ async function submitCode() {
     return authError('Enter the 6-digit code.');
   }
 
+  // Opened from a link that had a code but no address: ask for it rather than
+  // posting an empty string, which the server would rightly call malformed.
+  let email = codeEmail;
+  if (!email) {
+    email = $('#authEmail').value.trim();
+    if (!email) {
+      $('#authEmail').focus();
+      return authError('Enter your email address.');
+    }
+    codeEmail = email;
+    renderAuthFields();
+  }
+
   btn.disabled = true;
   btn.classList.add('is-loading');
   $('#authSubmit .btn-label').textContent = 'Signing in…';
@@ -3314,7 +3330,7 @@ async function submitCode() {
     const res = await fetch('/api/auth/email/verify', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ email: codeEmail, code }),
+      body: JSON.stringify({ email, code }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {

@@ -76,6 +76,7 @@ function providerReady(env) {
 // link (pending).
 export async function startOtp(env, rawEmail, ip) {
   const email = normEmail(rawEmail);
+  if (!email) return { ok: false, status: 400, error: 'Enter your email address.' };
   if (!validEmail(email)) return { ok: false, status: 400, error: 'That does not look like an email address.' };
 
   const ready = providerReady(env);
@@ -156,6 +157,9 @@ export async function startOtp(env, rawEmail, ip) {
 export async function verifyOtp(env, rawEmail, rawCode, ip) {
   const email = normEmail(rawEmail);
   const code = String(rawCode || '').replace(/\D/g, '');
+  // An empty address is a missing field, not a malformed one — say so, or the
+  // user is told their perfectly good address is invalid.
+  if (!email) return { ok: false, error: 'Enter your email address.' };
   if (!validEmail(email)) return { ok: false, error: 'That does not look like an email address.' };
   if (code.length !== 6) return { ok: false, error: 'Enter the 6-digit code.' };
 

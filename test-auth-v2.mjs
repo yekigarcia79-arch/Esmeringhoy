@@ -201,6 +201,15 @@ const run = async () => {
     const code = codeMatch ? codeMatch[1] : '';
     check('otp code delivered', code.length === 6, otpMail?.subject || '');
 
+    // The copy-code button has to carry the address too, otherwise the client
+    // lands on /login?code=… with no idea which mailbox it belongs to and
+    // posts an empty email.
+    check(
+      'copy-code link carries the address',
+      /login\?code=\d{6}&(amp;)?email=/.test(otpMail?.html || ''),
+      (otpMail?.html || '').match(/login\?code=[^"]{0,80}/)?.[0] || 'no link',
+    );
+
     let bad = await o('/api/auth/email/verify', jsonPost({ email: gmail, code: '000000' }));
     check('wrong otp rejected', bad.status === 401);
 
