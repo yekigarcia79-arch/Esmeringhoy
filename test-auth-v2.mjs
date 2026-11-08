@@ -213,16 +213,20 @@ const run = async () => {
     check('otp is single-use', reuse.status === 401);
   }
 
-  console.log('\n[8] OTP cannot create accounts');
+  console.log('\n[8] OTP cannot create accounts, but does invite');
   {
+    const ghost = `ghost.${tag}@gmail.com`;
     const n = makeClient();
-    const st = await n('/api/auth/email/start', jsonPost({ email: `ghost.${tag}@gmail.com` }));
+    const st = await n('/api/auth/email/start', jsonPost({ email: ghost }));
     const stData = await st.json().catch(() => ({}));
     check('unknown address gets a generic answer', st.status === 200 && stData.ok === true, JSON.stringify(stData));
-    check('no mail is sent to an unknown address', (await lastMail(`ghost.${tag}@gmail.com`)) === null);
 
-    const v = await n('/api/auth/email/verify', jsonPost({ email: `ghost.${tag}@gmail.com`, code: '123456' }));
-    check('unknown address cannot verify', v.status === 401);
+    const invite = await lastMail(ghost);
+    check('unknown address is emailed an invite', /finish setting up/i.test(invite?.subject || ''), invite?.subject || 'no mail');
+    check('invite links to register with the address', /\/register\?email=/.test(invite?.text || ''));
+
+    const v = await n('/api/auth/email/verify', jsonPost({ email: ghost, code: '123456' }));
+    check('unknown address cannot verify a code', v.status === 401);
   }
 
   console.log('\n[9] existing accounts still work');

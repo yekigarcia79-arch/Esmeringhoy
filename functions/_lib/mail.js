@@ -210,6 +210,32 @@ function activatedContent(env, { username }) {
   };
 }
 
+// Sent when someone asks for a sign-in code on an address that has no account.
+// It cannot say "you have no account" in the API response without turning that
+// endpoint into an account oracle, so the mailbox itself carries the message.
+function signupInviteContent(env, { link }) {
+  return {
+    subject: 'Finish setting up your Esmeringhoy account',
+    text:
+      `Hi,\n\n` +
+      `Someone asked for a sign-in code for this address, but there is no Esmeringhoy account on it yet.\n\n` +
+      `Create one here — the address is already filled in:\n\n` +
+      `${link}\n\n` +
+      `You will pick a username and password, then confirm this address from the email we send next.\n\n` +
+      `If this wasn't you, ignore this email. Nothing was created.\n\nBest regards,\nEsmeringhoy`,
+    html: layout(env, {
+      preheader: 'No account on this address yet — create one in a few clicks',
+      heading: 'One more step',
+      paragraphs: [
+        'Someone asked for a sign-in code for this address, but there is no Esmeringhoy account on it yet.',
+        'Create one here — the address is already filled in. You pick a username and password, then confirm this address from the email we send next.',
+      ],
+      button: { href: link, label: 'Create your account' },
+      note: "If this wasn't you, ignore this email. Nothing was created.",
+    }),
+  };
+}
+
 // ---------------------------------------------------------------- transport
 
 function fail(status, message, owner = '') {
@@ -375,6 +401,10 @@ export async function sendPasswordChanged(env, to, opts) {
 
 export async function sendActivated(env, to, opts) {
   return deliver(env, to, activatedContent(env, opts));
+}
+
+export async function sendSignupInvite(env, to, opts) {
+  return deliver(env, to, signupInviteContent(env, opts));
 }
 
 export const __testing = { layout, otpContent, activationContent, resetContent };

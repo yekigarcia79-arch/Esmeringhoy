@@ -2896,8 +2896,11 @@ function renderAuthFields() {
   $('#fieldEmail').hidden = !(isRegister || isForgot || (isCode && !sent));
   $('#fieldCode').hidden = !sent;
   $('#resendCode').hidden = !sent;
+  // The screen must never claim more than it knows. An existing account gets a
+  // code; a new address gets a link to create one. Both arrive by email, so
+  // "check your inbox" is true either way — "your code is on its way" is not.
   $('#hintCode').textContent = sent && codeEmail
-    ? `Sent to ${codeEmail}. It expires in 10 minutes.`
+    ? `Check ${codeEmail} — a sign-in code, or a link to create an account.`
     : 'It expires in 10 minutes.';
 
   $('#hintUser').hidden = !isRegister;
@@ -2996,6 +2999,16 @@ function showAuth(mode = 'login') {
     resetToken = params.get('token') || '';
     if (!resetToken) {
       authNotice('That reset link is missing its token. Ask for a new one.');
+    }
+  }
+
+  // Arriving from the "no account on this address" email: the address is
+  // already known, so the form should not make them retype it.
+  if (mode === 'register') {
+    const invited = params.get('email');
+    if (invited) {
+      const el = $('#authEmail');
+      if (el) el.value = invited;
     }
   }
 
@@ -3233,7 +3246,7 @@ async function resendCode() {
     }
 
     authError('');
-    $('#hintCode').textContent = `New code sent to ${codeEmail}. It expires in 10 minutes.`;
+    $('#hintCode').textContent = `Check ${codeEmail} — a sign-in code, or a link to create an account.`;
     $('#authCode').value = '';
     $('#authCode').focus();
     startResendCountdown(45);

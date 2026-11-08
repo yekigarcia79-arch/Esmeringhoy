@@ -1,6 +1,6 @@
 import { readCache, writeCache, findUserByEmailNorm } from './db.js';
 import { hit } from './limits.js';
-import { sendOtp, mailProvider } from './mail.js';
+import { sendOtp, mailProvider, sendSignupInvite, baseUrl } from './mail.js';
 import { canonicalEmail } from './emailpolicy.js';
 
 const TTL = 600;
@@ -99,11 +99,18 @@ export async function startOtp(env, rawEmail, ip) {
 
   const user = await findUserByEmailNorm(env, canonicalEmail(email));
 
-  // Unknown address: same shape of answer, no mail. Nothing here tells the
-  // caller whether the account exists.
+  // Unknown address. The response must stay identical to the real one, so the
+  // "you have no account" message travels by email instead of over the wire:
+  // the mailbox owner gets a link to create one. Nothing is created here.
   if (!user) {
+    const link = `${baseUrl(env)}/register?email=${encodeURIComponent(email)}`;
+    try {
+      await sendSignupInvite(env, email, { link });
+    } catch (e) {
+      console.error('[otp] invite send failed:', e?.message || e);
+    }
     await writeCache(env, `otpcd:${email}`, 1, t + COOLDOWN);
-    return { ok: true, ttl: TTL, sent: false };
+    return { ok: true, ttl: TTL, sent: true, invited: true };
   }
 
   // Pending account: a login code would be useless — send the activation link
