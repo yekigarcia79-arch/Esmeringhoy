@@ -52,8 +52,8 @@ function content(code) {
         <div style="margin-top:16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:30px;font-weight:800;letter-spacing:.12em;color:#111827;">${safe}</div>
       </td></tr>
       <tr><td align="center" style="padding:14px 28px 4px;">
-        <a href="https://esmeringhoy.pages.dev/login?code=${safe}" style="display:inline-block;background:#111827;color:#ffffff;text-decoration:none;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;font-weight:600;padding:12px 28px;border-radius:999px;animation:fadeIn 0.8s ease-out, pulseGlow 2.4s infinite;">Copy code</a>
-        <div style="margin-top:10px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:12px;color:#6b7280;">Tap to copy or enter it on the sign-in page</div>
+        <a href="#" onclick="if(navigator&&navigator.clipboard){navigator.clipboard.writeText('${safe}');this.textContent='Copied!';this.style.background='#16a34a';}else{this.textContent='Code: ${safe}';} return false;" style="display:inline-block;background:#111827;color:#ffffff;text-decoration:none;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;font-weight:600;padding:12px 28px;border-radius:999px;">Copy code</a>
+        <div style="margin-top:10px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:12px;color:#6b7280;">Tap to copy, or use Gmail's "Code Requested" bar at the top</div>
       </td></tr>
       <tr><td style="padding:18px 32px 8px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.7;color:#374151;">
         This code is valid for <strong>10 minutes</strong> and can only be used once. By entering this code, you will also confirm the email address associated with your account.
