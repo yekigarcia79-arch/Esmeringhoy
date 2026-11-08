@@ -21,52 +21,52 @@ const escape = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').rep
 
 function content(code) {
   const safe = escape(code);
+  const digits = safe.split('');
+  const digitBoxes = digits.map(d => `<td align="center" style="padding:0 3px;"><div style="width:38px;height:48px;line-height:48px;background:#f3f4f6;border:1px solid #e5e7eb;border-radius:8px;font-size:22px;font-weight:700;color:#111111;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">${d}</div></td>`).join('');
   return {
-    subject: `${code} — your Esmeringhoy sign-in code`,
+    subject: `${code} - Your Esmeringhoy login code`,
     text:
-      `Your Esmeringhoy sign-in code is ${code}.\n\n` +
-      `It expires in 10 minutes and can be used once.\n` +
-      `If you did not ask for this, ignore this email.`,
+      `Hi,\n\n` +
+      `Enter this code to continue logging in without a password:\n\n` +
+      `${code}\n\n` +
+      `This code is valid for 10 minutes and can only be used once. By entering this code, you will also confirm the email address associated with your account.\n\n` +
+      `If you didn't attempt to log in, you can safely ignore this email.\n\nBest regards,\nEsmeringhoy`,
     html: `
-<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background:#050505;margin:0;padding:0;">
-  <tr><td align="center" style="padding:36px 16px 28px;">
-    <table role="presentation" cellpadding="0" cellspacing="0" width="560" style="max-width:560px;width:100%;background:#0c0c0d;border:1px solid #1f1f21;border-radius:16px;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
-      <tr><td style="padding:28px 28px 0 28px;">
-        <table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr>
-          <td align="left" style="vertical-align:middle;">
-            <img src="https://esmeringhoy.pages.dev/img/icon.png" width="36" height="36" alt="Esmeringhoy" style="display:block;width:36px;height:36px;border-radius:9px;" />
-          </td>
-          <td align="right" style="vertical-align:middle;">
-            <span style="font-size:10px;letter-spacing:.24em;text-transform:uppercase;color:#8a8a8a;">ESMERINGHOY</span>
-          </td>
-        </tr></table>
+<html><head><style>@keyframes fadeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}} @keyframes pulseGlow{0%,100%{box-shadow:0 0 0 0 rgba(0,0,0,0.12)}50%{box-shadow:0 0 0 8px rgba(0,0,0,0)}}</style></head>
+<body style="margin:0;padding:0;background:#ffffff;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f9fafb;padding:28px 12px;">
+  <tr><td align="center">
+    <table role="presentation" width="520" cellpadding="0" cellspacing="0" style="max-width:520px;width:100%;background:#ffffff;border:1px solid #e5e7eb;border-radius:18px;overflow:hidden;">
+      <tr><td align="center" style="padding:28px 28px 8px;">
+        <img src="https://esmeringhoy.pages.dev/img/icon.png" width="42" height="42" alt="Esmeringhoy" style="display:block;width:42px;height:42px;border-radius:10px;" />
+        <div style="margin-top:10px;font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:#6b7280;">Esmeringhoy</div>
       </td></tr>
-      <tr><td align="center" style="padding:26px 28px 4px;">
-        <div style="font-size:12px;letter-spacing:.22em;text-transform:uppercase;color:#a3a3a3;">Your sign-in code</div>
-        <div style="margin:12px 0 6px;font-size:28px;line-height:1.2;font-weight:700;color:#ffffff;letter-spacing:-0.01em;">Sign in to Esmeringhoy</div>
-        <div style="font-size:14px;line-height:1.6;color:#a3a3a3;max-width:420px;">Use this one-time code to finish signing in. It expires in <span style="color:#eaeaea;font-weight:600;">10 minutes</span> and can be used once.</div>
+      <tr><td style="padding:12px 32px 0;">
+        <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;color:#111827;">Hi,</div>
+        <div style="margin-top:12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.6;color:#374151;">Enter this code to continue logging in without a password:</div>
       </td></tr>
-      <tr><td align="center" style="padding:22px 28px 6px;">
+      <tr><td align="center" style="padding:18px 28px 6px;">
         <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto;">
-          <tr><td align="center" style="background:#111112;border:1px solid #262628;border-radius:14px;padding:18px 34px;">
-            <div style="font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:42px;line-height:1;font-weight:700;letter-spacing:.18em;color:#ffffff;">${safe}</div>
-          </td></tr>
+          <tr>${digitBoxes}</tr>
         </table>
-        <div style="margin-top:14px;font-size:13px;line-height:1.5;color:#8a8a8a;">Didn't request this? <span style="color:#d4d4d4;">Ignore this email.</span></div>
+        <div style="margin-top:16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:30px;font-weight:800;letter-spacing:.12em;color:#111827;">${safe}</div>
       </td></tr>
-      <tr><td style="padding:18px 28px 26px;">
-        <div style="height:1px;background:#1f1f21;line-height:0;font-size:0;">&nbsp;</div>
-        <table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr>
-          <td align="center" style="padding-top:16px;">
-            <div style="font-size:12px;line-height:1.6;color:#6b6b6b;">This email was sent by Esmeringhoy. If you need help, reply to this email or contact support.</div>
-            <div style="margin-top:8px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#5b5b5b;">© 2026 Esmeringhoy • esmeringhoy.pages.dev</div>
-          </td>
-        </tr></table>
+      <tr><td align="center" style="padding:14px 28px 4px;">
+        <a href="https://esmeringhoy.pages.dev/login?code=${safe}" style="display:inline-block;background:#111827;color:#ffffff;text-decoration:none;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;font-weight:600;padding:12px 28px;border-radius:999px;animation:fadeIn 0.8s ease-out, pulseGlow 2.4s infinite;">Copy code</a>
+        <div style="margin-top:10px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:12px;color:#6b7280;">Tap to copy or enter it on the sign-in page</div>
+      </td></tr>
+      <tr><td style="padding:18px 32px 8px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.7;color:#374151;">
+        This code is valid for <strong>10 minutes</strong> and can only be used once. By entering this code, you will also confirm the email address associated with your account.
+      </td></tr>
+      <tr><td style="padding:6px 32px 26px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.7;color:#374151;">
+        If you didn't attempt to log in, you can safely ignore this email.<br/><br/>
+        Best regards,<br/>Esmeringhoy
       </td></tr>
     </table>
-    <div style="margin-top:12px;font-size:11px;color:#4b4b4b;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">Plain text version attached for email clients that don't render HTML.</div>
+    <div style="margin-top:14px;font-size:11px;color:#9ca3af;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">Esmeringhoy • esmeringhoy.pages.dev</div>
   </td></tr>
-</table>`.trim(),
+</table>
+</body></html>`.trim(),
   };
 }
 
