@@ -22,21 +22,51 @@ const escape = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').rep
 function content(code) {
   const safe = escape(code);
   return {
-    subject: `${code} is your Esmeringhoy code`,
+    subject: `${code} — your Esmeringhoy sign-in code`,
     text:
       `Your Esmeringhoy sign-in code is ${code}.\n\n` +
       `It expires in 10 minutes and can be used once.\n` +
       `If you did not ask for this, ignore this email.`,
     html: `
-<div style="background:#060606;padding:44px 24px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#f7f7f7">
-  <div style="max-width:420px;margin:0 auto">
-    <p style="margin:0 0 28px;font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:#8a8a8a">Esmeringhoy</p>
-    <p style="margin:0 0 10px;font-size:15px;color:#b4b4b4">Your sign-in code</p>
-    <p style="margin:0 0 26px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:40px;line-height:1;letter-spacing:.16em;color:#ffffff">${safe}</p>
-    <p style="margin:0 0 8px;font-size:13px;line-height:1.6;color:#8a8a8a">It expires in 10 minutes and can be used once.</p>
-    <p style="margin:0;font-size:13px;line-height:1.6;color:#616161">If you did not ask for this, ignore this email.</p>
-  </div>
-</div>`.trim(),
+<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background:#050505;margin:0;padding:0;">
+  <tr><td align="center" style="padding:36px 16px 28px;">
+    <table role="presentation" cellpadding="0" cellspacing="0" width="560" style="max-width:560px;width:100%;background:#0c0c0d;border:1px solid #1f1f21;border-radius:16px;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+      <tr><td style="padding:28px 28px 0 28px;">
+        <table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr>
+          <td align="left" style="vertical-align:middle;">
+            <img src="https://esmeringhoy.pages.dev/img/icon.png" width="36" height="36" alt="Esmeringhoy" style="display:block;width:36px;height:36px;border-radius:9px;" />
+          </td>
+          <td align="right" style="vertical-align:middle;">
+            <span style="font-size:10px;letter-spacing:.24em;text-transform:uppercase;color:#8a8a8a;">ESMERINGHOY</span>
+          </td>
+        </tr></table>
+      </td></tr>
+      <tr><td align="center" style="padding:26px 28px 4px;">
+        <div style="font-size:12px;letter-spacing:.22em;text-transform:uppercase;color:#a3a3a3;">Your sign-in code</div>
+        <div style="margin:12px 0 6px;font-size:28px;line-height:1.2;font-weight:700;color:#ffffff;letter-spacing:-0.01em;">Sign in to Esmeringhoy</div>
+        <div style="font-size:14px;line-height:1.6;color:#a3a3a3;max-width:420px;">Use this one-time code to finish signing in. It expires in <span style="color:#eaeaea;font-weight:600;">10 minutes</span> and can be used once.</div>
+      </td></tr>
+      <tr><td align="center" style="padding:22px 28px 6px;">
+        <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto;">
+          <tr><td align="center" style="background:#111112;border:1px solid #262628;border-radius:14px;padding:18px 34px;">
+            <div style="font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:42px;line-height:1;font-weight:700;letter-spacing:.18em;color:#ffffff;">${safe}</div>
+          </td></tr>
+        </table>
+        <div style="margin-top:14px;font-size:13px;line-height:1.5;color:#8a8a8a;">Didn't request this? <span style="color:#d4d4d4;">Ignore this email.</span></div>
+      </td></tr>
+      <tr><td style="padding:18px 28px 26px;">
+        <div style="height:1px;background:#1f1f21;line-height:0;font-size:0;">&nbsp;</div>
+        <table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr>
+          <td align="center" style="padding-top:16px;">
+            <div style="font-size:12px;line-height:1.6;color:#6b6b6b;">This email was sent by Esmeringhoy. If you need help, reply to this email or contact support.</div>
+            <div style="margin-top:8px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#5b5b5b;">© 2026 Esmeringhoy • esmeringhoy.pages.dev</div>
+          </td>
+        </tr></table>
+      </td></tr>
+    </table>
+    <div style="margin-top:12px;font-size:11px;color:#4b4b4b;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">Plain text version attached for email clients that don't render HTML.</div>
+  </td></tr>
+</table>`.trim(),
   };
 }
 
