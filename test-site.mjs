@@ -44,6 +44,9 @@ ok('no card spotlight', !/--mx|--my/.test(siteCss) && !/--mx|--my/.test(motionJs
 ok('no glow over the hero window', !/\.preview::before/.test(siteCss));
 ok('no radial wash on ghost buttons', !/\.btn-ghost::after/.test(siteCss));
 ok('no tilt wrapper left behind', !/preview-3d/.test(indexHtml) && !/preview-3d/.test(siteCss) && !/preview-3d/.test(siteJs));
+ok('no ambient glow layer', !/class="ambient"/.test(indexHtml) && !/class="ambient"/.test(downloadHtml) && !/\.ambient/.test(siteCss));
+ok('no sheen over the hero window', !/\.preview::after/.test(siteCss));
+ok('cards are solid, not glass', !/\.card \{[^}]*backdrop-filter/.test(siteCss));
 
 /* ── the page still holds together ──────────────────────────────────────── */
 
