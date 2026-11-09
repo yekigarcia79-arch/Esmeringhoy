@@ -46,43 +46,50 @@
     }
   }
 
-  // The recording plays itself while it is on screen and stops when it is not:
-  // that is the autoplay people expect, and it keeps a 4 MB file from being
-  // fetched by everyone who never scrolls to it. Reduced-motion users get the
-  // first frame and a play button instead.
+  // The recording carries its own audio, so it wants to start unmuted. Chrome
+  // and Edge refuse that until the visitor has touched the page, so the first
+  // attempt is with sound; the fallback is a silent autoplay that goes loud on
+  // the first scroll, tap or key press. There is no control on the frame — a
+  // click gives the sound back, and the next one pauses.
   const film = document.getElementById('film');
-  const filmToggle = document.getElementById('filmToggle');
-  if (film && filmToggle) {
+  if (film) {
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let unlockQueued = false;
 
-    const sync = () => {
-      const playing = !film.paused && !film.ended;
-      filmToggle.classList.toggle('is-paused', !playing);
-      filmToggle.setAttribute('aria-label', playing ? 'Pause the recording' : 'Play the recording');
-    };
-    const start = () => {
+    const startWithSound = () => {
+      film.muted = false;
       const attempt = film.play();
-      if (attempt) attempt.catch(() => {});
+      if (!attempt) return;
+      attempt.catch(() => {
+        film.muted = true;
+        film.play().catch(() => {});
+        if (unlockQueued) return;
+        unlockQueued = true;
+        const unmute = () => { film.muted = false; };
+        ['pointerdown', 'keydown', 'touchstart', 'wheel'].forEach((type) =>
+          window.addEventListener(type, unmute, { once: true, passive: true }));
+      });
     };
 
-    if (!still && 'IntersectionObserver' in window) {
-      const io = new IntersectionObserver((entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) start();
-          else film.pause();
-        }
-      }, { threshold: 0.3 });
-      io.observe(film);
+    if (!still) {
+      if ('IntersectionObserver' in window) {
+        const io = new IntersectionObserver((entries) => {
+          for (const entry of entries) {
+            if (entry.isIntersecting) startWithSound();
+            else film.pause();
+          }
+        }, { threshold: 0.3 });
+        io.observe(film);
+      } else {
+        startWithSound();
+      }
     }
 
-    filmToggle.addEventListener('click', () => {
-      if (film.paused) start();
+    film.addEventListener('click', () => {
+      if (film.muted) { film.muted = false; return; }
+      if (film.paused) film.play().catch(() => {});
       else film.pause();
     });
-    film.addEventListener('play', sync);
-    film.addEventListener('pause', sync);
-    film.addEventListener('ended', sync);
-    sync();
   }
 
   // The release is the source of truth for version, size and URL. The markup
