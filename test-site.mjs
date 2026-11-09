@@ -45,7 +45,7 @@ const queue = [];
 const raf = (fn) => { queue.push(fn); return queue.length; };
 const flush = (n = 200) => { for (let i = 0; i < n && queue.length; i += 1) queue.shift()(); };
 
-const document = { querySelector: (sel) => (sel === '.preview' ? preview : null) };
+const document = { querySelector: (sel) => (sel === '.preview-3d' ? preview : null) };
 const window = { matchMedia: (q) => ({ matches: !/reduce/.test(q) }) };
 
 new Function('document', 'window', 'requestAnimationFrame', block)(document, window, raf);

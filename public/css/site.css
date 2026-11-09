@@ -324,7 +324,7 @@ h3 { font: 500 15.5px/1.3 var(--font-ui); letter-spacing: -0.005em; }
 
 /* The hero window is a thing you can lean on. The transform is written by
    site.js; this only sets up the depth and the light that moves with it. */
-.preview {
+.preview-3d {
   will-change: transform;
 }
 

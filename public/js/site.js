@@ -39,8 +39,8 @@
      rather than snapped. Written here rather than in the motion layer so it
      still works when the animation libraries are absent, and skipped for
      touch and for reduced motion. */
-  const preview = document.querySelector('.preview');
-  const canLean = window.matchMedia('(hover: hover) and (pointer: fine)').matches
+  const preview = document.querySelector('.preview-3d');
+  const canLean = window.matchMedia('(pointer: fine)').matches
     && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   if (preview && canLean) {
@@ -77,8 +77,8 @@
       const box = preview.getBoundingClientRect();
       const nx = (event.clientX - box.left) / box.width;
       const ny = (event.clientY - box.top) / box.height;
-      ty = (nx - 0.5) * 14;
-      tx = (0.5 - ny) * 10;
+      ty = (nx - 0.5) * 20;
+      tx = (0.5 - ny) * 14;
       preview.style.setProperty('--gx', `${nx * 100}%`);
       preview.style.setProperty('--gy', `${ny * 100}%`);
       wake();
