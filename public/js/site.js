@@ -46,49 +46,78 @@
     }
   }
 
-  // The recording carries its own audio, so it wants to start unmuted. Chrome
-  // and Edge refuse that until the visitor has touched the page, so the first
-  // attempt is with sound; the fallback is a silent autoplay that goes loud on
-  // the first scroll, tap or key press. There is no control on the frame — a
-  // click gives the sound back, and the next one pauses.
+  // The recording starts when it comes into view and stops when it leaves.
+  //
+  // Two things made the old version look dead. The observer needed 30% of a
+  // 690px frame on screen, which a short window never reaches; and when the
+  // browser refused the first play() because it had sound, the silent retry
+  // was fired immediately, rejected as an interruption, and swallowed. This
+  // one observes any overlap, and keeps retrying until the frame is actually
+  // moving instead of trusting a single promise.
   const film = document.getElementById('film');
   if (film) {
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let unlockQueued = false;
+    let wanted = false;
+    let armed = false;
 
-    const startWithSound = () => {
-      film.muted = false;
-      const attempt = film.play();
-      if (!attempt) return;
-      attempt.catch(() => {
-        film.muted = true;
-        film.play().catch(() => {});
-        if (unlockQueued) return;
-        unlockQueued = true;
-        const unmute = () => { film.muted = false; };
-        ['pointerdown', 'keydown', 'touchstart', 'wheel'].forEach((type) =>
-          window.addEventListener(type, unmute, { once: true, passive: true }));
+    const armUnmute = () => {
+      if (armed) return;
+      armed = true;
+      const unmute = () => { film.muted = false; };
+      ['pointerdown', 'keydown', 'touchstart', 'wheel', 'scroll'].forEach((type) =>
+        window.addEventListener(type, unmute, { once: true, passive: true }));
+    };
+
+    const attempt = () => {
+      if (!wanted) return;
+      const started = film.play();
+      if (!started || !started.catch) return;
+      started.catch((err) => {
+        if (err && err.name === 'NotAllowedError' && !film.muted) {
+          // Sound before any interaction is refused: go silent, then try again
+          // on the next tick rather than in the same rejected breath.
+          film.muted = true;
+          armUnmute();
+          setTimeout(() => { if (wanted && film.paused) attempt(); }, 0);
+        }
       });
     };
 
+    const start = () => {
+      wanted = true;
+      attempt();
+      // The first call can land while the header is still being parsed.
+      setTimeout(() => { if (wanted && film.paused) attempt(); }, 400);
+      setTimeout(() => { if (wanted && film.paused) attempt(); }, 1200);
+    };
+
+    const stop = () => {
+      wanted = false;
+      film.pause();
+    };
+
     if (!still) {
+      film.addEventListener('loadeddata', () => { if (wanted && film.paused) attempt(); });
+      film.addEventListener('canplay', () => { if (wanted && film.paused) attempt(); });
+
       if ('IntersectionObserver' in window) {
         const io = new IntersectionObserver((entries) => {
           for (const entry of entries) {
-            if (entry.isIntersecting) startWithSound();
-            else film.pause();
+            if (entry.isIntersecting) start();
+            else stop();
           }
-        }, { threshold: 0.3 });
+        }, { threshold: 0, rootMargin: '0px 0px -10% 0px' });
         io.observe(film);
       } else {
-        startWithSound();
+        start();
       }
     }
 
+    // One click is enough: sound back if it was silent, otherwise play/pause.
     film.addEventListener('click', () => {
-      if (film.muted) { film.muted = false; return; }
-      if (film.paused) film.play().catch(() => {});
-      else film.pause();
+      if (film.muted) film.muted = false;
+      if (film.paused) start();
+      else stop();
     });
   }
 
