@@ -697,11 +697,18 @@ const INSTALLER_FALLBACK = {
 // therefore proxies the same asset through this Worker, same-origin,
 // so progress + blob save works.
 async function installerInfo(env) {
-  const cached = await readCache(env, 'download-info').catch(() => null);
+  // Bumped from 'download-info' when 1.0.1 shipped: the old key was holding a
+  // fallback written during a GitHub outage, so the page kept announcing 1.0.0
+  // an hour after the release existed. A new key drops that entry on the spot.
+  const CACHE_KEY = 'download-info-v2';
+
+  const cached = await readCache(env, CACHE_KEY).catch(() => null);
   if (cached?.value?.url && Number(cached.expiresAt || 0) > Date.now() / 1000) {
     return cached.value;
   }
+
   let info = INSTALLER_FALLBACK;
+  let fresh = false;
   try {
     const res = await fetch('https://api.github.com/repos/yekigarcia79-arch/Esmeringhoy-Exe/releases/latest', {
       headers: { 'user-agent': 'esmeringhoy-pages', accept: 'application/vnd.github+json' },
@@ -716,10 +723,16 @@ async function installerInfo(env) {
           size: Number(asset.size) || null,
           url: String(asset.browser_download_url),
         };
+        fresh = true;
       }
     }
   } catch {}
-  await writeCache(env, 'download-info', info, Math.floor(Date.now() / 1000) + 3600).catch(() => {});
+
+  // Only a real answer is worth keeping. Caching the fallback is what pinned
+  // the page to 1.0.0: one failed request was remembered for an hour.
+  if (fresh) {
+    await writeCache(env, CACHE_KEY, info, Math.floor(Date.now() / 1000) + 600).catch(() => {});
+  }
   return info;
 }
 

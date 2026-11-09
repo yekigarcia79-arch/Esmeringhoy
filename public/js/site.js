@@ -120,6 +120,21 @@
       .catch(() => null)
       .then((info) => {
         if (!info) return;
+
+        // Never let the endpoint talk the page backwards. It caches its answer,
+        // and a cached 1.0.0 once overwrote a page that already said 1.0.1.
+        const shown = document.querySelector('[data-dl-version]');
+        const newer = (a, b) => {
+          const pa = String(a).split('.').map((n) => parseInt(n, 10) || 0);
+          const pb = String(b).split('.').map((n) => parseInt(n, 10) || 0);
+          for (let i = 0; i < 3; i += 1) {
+            const d = (pa[i] || 0) - (pb[i] || 0);
+            if (d) return d > 0;
+          }
+          return false;
+        };
+        if (shown && info.version && !newer(info.version, shown.textContent.trim())) return;
+
         if (info.url) dlLink.href = info.url;
         if (info.version) {
           document.querySelectorAll('[data-dl-version]').forEach((node) => {
