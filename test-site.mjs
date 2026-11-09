@@ -53,6 +53,11 @@ ok('cards are solid, not glass', !/\.card \{[^}]*backdrop-filter/.test(siteCss))
 ok('the hero window is a direct grid child', /<div class="preview" data-reveal/.test(indexHtml));
 ok('the headings are still marked for the word reveal', (indexHtml.match(/data-split/g) || []).length >= 3);
 ok('the download button points at a real asset', /releases\/download\/v[\d.]+\/Esmeringhoy_[\d._a-z-]+\.exe/.test(downloadHtml));
+
+const dlVersion = (/data-dl-version>([\d.]+)</.exec(downloadHtml) || [])[1];
+ok('the download page version matches its link',
+  !!dlVersion && downloadHtml.includes(`releases/download/v${dlVersion}/`),
+  dlVersion ? `v${dlVersion}` : 'no version found');
 ok('the recording is referenced', /video\/esmeringhoy\.mp4/.test(indexHtml));
 ok('the nav links to the repository', /class="nav-github"[\s\S]{0,200}github\.com\/yekigarcia79-arch\/Esmeringhoy-Exe/.test(indexHtml)
   && /class="nav-github"[\s\S]{0,200}github\.com\/yekigarcia79-arch\/Esmeringhoy-Exe/.test(downloadHtml));

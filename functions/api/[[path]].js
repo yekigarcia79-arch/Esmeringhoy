@@ -684,10 +684,10 @@ async function handleV1(ctx, env, request, url, path, method) {
 }
 
 const INSTALLER_FALLBACK = {
-  version: '1.0.0',
-  name: 'Esmeringhoy_1.0.0_x64-setup.exe',
-  size: null,
-  url: 'https://github.com/yekigarcia79-arch/Esmeringhoy-Exe/releases/download/v1.0.0/Esmeringhoy_1.0.0_x64-setup.exe',
+  version: '1.0.1',
+  name: 'Esmeringhoy_1.0.1_x64-setup.exe',
+  size: 4676502,
+  url: 'https://github.com/yekigarcia79-arch/Esmeringhoy-Exe/releases/download/v1.0.1/Esmeringhoy_1.0.1_x64-setup.exe',
 };
 
 // The Windows installer lives in the Esmeringhoy-Exe repo. The browser can
