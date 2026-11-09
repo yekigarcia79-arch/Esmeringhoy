@@ -1,7 +1,7 @@
 /* Esmeringhoy — motion layer.
  *
- * Everything here is vendored in /vendor: same origin, no CDN to fail.
- * Three libraries, three jobs, no overlap:
+ * Everything here is vendored in /vendor: no CDN, no blocked request, no
+ * silent fallback to a static page. Three libraries, three jobs:
  *
  *   Motion — choreography. The hero on load, words rising out of a mask,
  *            cards landing one after another, panels easing in.
@@ -9,12 +9,12 @@
  *            window drifting away, the artwork easing against the lyrics.
  *   Lenis  — the scroll itself, pumped by GSAP's ticker so both agree.
  *
- * CSS (site.css) keeps every state change — hover, focus, active, the tilt —
- * and owns the timings through the --motion-* tokens.
+ * CSS (site.css) keeps every state change: hover, focus, active, and the
+ * spotlight that follows the pointer across a card.
  *
- * Nothing is hidden by CSS. This file hides what it is about to animate, the
- * moment it starts, so a missing library or reduced motion leaves a readable
- * page, never a blank one. */
+ * Nothing is hidden by CSS. This file hides things at the moment it starts,
+ * so a missing library or reduced motion leaves a readable page, never a
+ * blank one. */
 
 (() => {
   const root = document.documentElement;
@@ -24,39 +24,6 @@
   const Lenis = window.Lenis;
   const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const fine = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
-
-  /* One way to run an animation, so nothing is ever left half-committed.
-     Motion drives WAAPI; when an animation finishes the inline style is
-     normalised to its final frame, which is what stops the element from
-     snapping back to whatever it was before. */
-  const run = (els, keyframes, options) => {
-    const list = Array.isArray(els) ? els : [els];
-    if (!M || still) {
-      list.forEach((el) => {
-        el.style.opacity = '1';
-        el.style.transform = 'none';
-      });
-      return;
-    }
-    const controls = M.animate(list, keyframes, options);
-    if (controls && controls.finished) {
-      controls.finished.then(
-        () => list.forEach((el) => {
-          el.style.opacity = '1';
-          el.style.transform = 'none';
-        }),
-      ).catch(() => {});
-    }
-  };
-
-  const hide = (el, distance) => {
-    el.style.opacity = '0';
-    el.style.transform = `translateY(${distance}px)`;
-  };
-  const show = (list) => list.forEach((el) => {
-    el.style.opacity = '1';
-    el.style.transform = 'none';
-  });
 
   /* No library, or the visitor asked for less: hand the page back untouched.
      Nothing was hidden by CSS, so there is nothing to undo — except the hero,
@@ -69,11 +36,18 @@
   gsap.registerPlugin(ScrollTrigger);
 
   const EASE = [0.16, 1, 0.3, 1];
+  const hide = (el, distance) => {
+    el.style.opacity = '0';
+    el.style.transform = `translateY(${distance}px)`;
+  };
+  const show = (list) => list.forEach((el) => {
+    el.style.opacity = '1';
+    el.style.transform = 'none';
+  });
 
   /* ── scroll ─────────────────────────────────────────────────────────────
      Lenis takes the wheel; touch is left to the device, whose scrolling is
-     better than anything we can emulate. Anchors go through lenis.scrollTo
-     so the offset for the sticky nav is honoured. */
+     better than anything we can emulate. */
 
   if (Lenis) {
     try {
@@ -152,11 +126,11 @@
       const stop = M.inView(
         heading,
         () => {
-          run(inners, { opacity: [0, 1], y: ['115%', '0%'] }, {
-            delay: M.stagger(0.05),
-            duration: 0.85,
-            ease: EASE,
-          });
+          M.animate(
+            inners,
+            { opacity: [0, 1], y: ['115%', '0%'] },
+            { delay: M.stagger(0.05), duration: 0.85, ease: EASE },
+          );
           if (typeof stop === 'function') stop();
         },
         { amount: 0.3 },
@@ -179,7 +153,11 @@
       const stop = M.inView(
         block,
         () => {
-          run(bits, { opacity: [0, 1], y: [18, 0] }, { delay: M.stagger(0.075), duration: 0.8, ease: EASE });
+          M.animate(
+            bits,
+            { opacity: [0, 1], y: [18, 0] },
+            { delay: M.stagger(0.075), duration: 0.8, ease: EASE },
+          );
           if (typeof stop === 'function') stop();
         },
         { amount: 0.2 },
@@ -205,7 +183,11 @@
       const stop = M.inView(
         grid,
         () => {
-          run(items, { opacity: [0, 1], y: [44, 0] }, { delay: M.stagger(0.095), duration: 0.9, ease: EASE });
+          M.animate(
+            items,
+            { opacity: [0, 1], y: [44, 0] },
+            { delay: M.stagger(0.095), duration: 0.9, ease: EASE },
+          );
           if (typeof stop === 'function') stop();
         },
         { amount: 0.1 },
@@ -226,7 +208,7 @@
       const stop = M.inView(
         el,
         () => {
-          run([el], { opacity: [0, 1], y: [34, 0] }, { duration: 0.95, ease: EASE });
+          M.animate(el, { opacity: [0, 1], y: [34, 0] }, { duration: 0.95, ease: EASE });
           if (typeof stop === 'function') stop();
         },
         { amount: 0.1 },
@@ -237,9 +219,8 @@
   });
 
   /* ── scroll-linked ──────────────────────────────────────────────────────
-     Transform only, scrubbed. The rail is the page's pulse; the drifts give
-     the layout depth without moving anything you have to read. The ambient
-     layer leans with the page too, so the light is never perfectly still. */
+     Transform only, scrubbed. The rail is the page's pulse; the two drifts
+     give the layout depth without moving anything you have to read. */
 
   const rail = document.querySelector('.progress i');
   if (rail) {
@@ -268,65 +249,24 @@
     });
   }
 
-  const amb = document.querySelector('.ambient');
-  if (amb) {
-    gsap.to(amb, {
-      y: 140,
-      scale: 1.06,
-      ease: 'none',
-      scrollTrigger: { start: 0, end: 'max', scrub: 1.4 },
-    });
-  }
-
-  /* ── the recording ──────────────────────────────────────────────────────
-     4.3 MB of H.264. Until it can play, the frame holds a spinner rather than
-     a black rectangle, and the moment it can play that goes away — once. */
-
-  const film = document.getElementById('film');
-  const filmLoad = document.getElementById('filmLoad');
-  if (film && filmLoad) {
-    const ready = () => filmLoad.classList.add('done');
-    film.addEventListener('loadeddata', ready, { once: true });
-    film.addEventListener('canplay', ready, { once: true });
-  }
-
   /* ── pointer ────────────────────────────────────────────────────────────
-     Three things that make the page feel handled rather than painted. Each
-     writes one property per frame at most, and only under a fine pointer. */
+     Two things that make the page feel handled rather than painted. Both are
+     pointer-only, and both write one property per frame at most. */
 
   if (fine) {
-    /* the light follows the pointer across a surface */
-    document.querySelectorAll('.card, .lyr, .dl-card, .film-frame').forEach((panel) => {
+    document.querySelectorAll('.card').forEach((card) => {
       let frame = 0;
-      panel.addEventListener('pointermove', (event) => {
+      card.addEventListener('pointermove', (event) => {
         if (frame) return;
         frame = requestAnimationFrame(() => {
           frame = 0;
-          const box = panel.getBoundingClientRect();
-          panel.style.setProperty('--mx', `${event.clientX - box.left}px`);
-          panel.style.setProperty('--my', `${event.clientY - box.top}px`);
+          const box = card.getBoundingClientRect();
+          card.style.setProperty('--mx', `${event.clientX - box.left}px`);
+          card.style.setProperty('--my', `${event.clientY - box.top}px`);
         });
       });
     });
 
-    /* a few degrees of tilt on the panels that can afford it */
-    document.querySelectorAll('[data-tilt]').forEach((panel) => {
-      let frame = 0;
-      panel.addEventListener('pointermove', (event) => {
-        if (frame) return;
-        frame = requestAnimationFrame(() => {
-          frame = 0;
-          const box = panel.getBoundingClientRect();
-          const dx = (event.clientX - (box.left + box.width / 2)) / box.width;
-          const dy = (event.clientY - (box.top + box.height / 2)) / box.height;
-          panel.style.transform =
-            `perspective(900px) rotateX(${(-dy * 5).toFixed(2)}deg) rotateY(${(dx * 6).toFixed(2)}deg)`;
-        });
-      });
-      panel.addEventListener('pointerleave', () => { panel.style.transform = ''; });
-    });
-
-    /* primary and ghost buttons lean towards the cursor */
     document.querySelectorAll('.btn-primary, .btn-ghost').forEach((btn) => {
       let frame = 0;
       btn.addEventListener('pointermove', (event) => {
