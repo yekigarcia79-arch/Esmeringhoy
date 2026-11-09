@@ -322,30 +322,6 @@ h3 { font: 500 15.5px/1.3 var(--font-ui); letter-spacing: -0.005em; }
   box-shadow: 0 60px 120px -60px #000, 0 30px 60px -40px rgba(0, 0, 0, 0.9);
 }
 
-/* The hero window is a thing you can lean on. The transform is written by
-   site.js; this only sets up the depth and the light that moves with it. */
-.preview-3d {
-  will-change: transform;
-}
-
-.preview::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  border-radius: inherit;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 320ms var(--ease);
-  background: radial-gradient(
-    340px circle at var(--gx, 50%) var(--gy, 0%),
-    rgba(255, 255, 255, 0.12),
-    transparent 62%
-  );
-}
-
-.preview:hover::before { opacity: 1; }
-
 .preview::after {
   content: "";
   position: absolute;
@@ -900,19 +876,6 @@ h3 { font: 500 15.5px/1.3 var(--font-ui); letter-spacing: -0.005em; }
 
 .btn-ghost { position: relative; overflow: hidden; }
 
-.btn-ghost::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: radial-gradient(120% 120% at 50% 0%, rgba(255, 255, 255, 0.14), transparent 62%);
-  opacity: 0;
-  transition: opacity 260ms var(--ease);
-  pointer-events: none;
-}
-
-.btn-ghost:hover::after { opacity: 1; }
-
 /* nav links — an underline that grows from the left */
 .nav-links a {
   position: relative;
@@ -955,24 +918,6 @@ h3 { font: 500 15.5px/1.3 var(--font-ui); letter-spacing: -0.005em; }
 /* the recording's frame gets the same lift on hover as a card */
 .film-frame { transition: border-color 320ms var(--ease), box-shadow 320ms var(--ease); }
 .film-frame:hover { border-color: var(--line-2); }
-
-/* a light that follows the pointer across a card */
-.card::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: radial-gradient(
-    240px circle at var(--mx, 50%) var(--my, 0%),
-    rgba(255, 255, 255, 0.09),
-    transparent 62%
-  );
-  opacity: 0;
-  transition: opacity 320ms var(--ease);
-  pointer-events: none;
-}
-
-.card:hover::before { opacity: 1; }
 
 /* the button leans towards the cursor, by a few pixels and no more */
 .btn-primary,

@@ -9,8 +9,7 @@
  *            window drifting away, the artwork easing against the lyrics.
  *   Lenis  — the scroll itself, pumped by GSAP's ticker so both agree.
  *
- * CSS (site.css) keeps every state change: hover, focus, active, and the
- * spotlight that follows the pointer across a card.
+ * CSS (site.css) keeps every state change: hover, focus, active.
  *
  * Nothing is hidden by CSS. This file hides things at the moment it starts,
  * so a missing library or reduced motion leaves a readable page, never a
@@ -250,23 +249,11 @@
   }
 
   /* ── pointer ────────────────────────────────────────────────────────────
-     Two things that make the page feel handled rather than painted. Both are
-     pointer-only, and both write one property per frame at most. */
+     The buttons lean towards the cursor. Pointer-only, one property per
+     frame. The card spotlight that used to live here is gone — it read as a
+     white haze over the artwork rather than as light. */
 
   if (fine) {
-    document.querySelectorAll('.card').forEach((card) => {
-      let frame = 0;
-      card.addEventListener('pointermove', (event) => {
-        if (frame) return;
-        frame = requestAnimationFrame(() => {
-          frame = 0;
-          const box = card.getBoundingClientRect();
-          card.style.setProperty('--mx', `${event.clientX - box.left}px`);
-          card.style.setProperty('--my', `${event.clientY - box.top}px`);
-        });
-      });
-    });
-
     document.querySelectorAll('.btn-primary, .btn-ghost').forEach((btn) => {
       let frame = 0;
       btn.addEventListener('pointermove', (event) => {

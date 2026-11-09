@@ -35,62 +35,6 @@
     });
   }
 
-  /* The hero window leans towards the pointer — 7° across, 5° down, eased
-     rather than snapped. Written here rather than in the motion layer so it
-     still works when the animation libraries are absent, and skipped for
-     touch and for reduced motion. */
-  const preview = document.querySelector('.preview-3d');
-  const canLean = window.matchMedia('(pointer: fine)').matches
-    && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-  if (preview && canLean) {
-    let frame = 0;
-    let rx = 0;
-    let ry = 0;
-    let tx = 0;
-    let ty = 0;
-
-    const paint = () => {
-      preview.style.transform =
-        `perspective(1200px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
-    };
-
-    const glide = () => {
-      rx += (tx - rx) * 0.14;
-      ry += (ty - ry) * 0.14;
-      paint();
-      if (Math.abs(tx - rx) > 0.04 || Math.abs(ty - ry) > 0.04) {
-        frame = requestAnimationFrame(glide);
-      } else {
-        rx = tx;
-        ry = ty;
-        paint();
-        frame = 0;
-      }
-    };
-
-    const wake = () => {
-      if (!frame) frame = requestAnimationFrame(glide);
-    };
-
-    preview.addEventListener('pointermove', (event) => {
-      const box = preview.getBoundingClientRect();
-      const nx = (event.clientX - box.left) / box.width;
-      const ny = (event.clientY - box.top) / box.height;
-      ty = (nx - 0.5) * 20;
-      tx = (0.5 - ny) * 14;
-      preview.style.setProperty('--gx', `${nx * 100}%`);
-      preview.style.setProperty('--gy', `${ny * 100}%`);
-      wake();
-    });
-
-    preview.addEventListener('pointerleave', () => {
-      tx = 0;
-      ty = 0;
-      wake();
-    });
-  }
-
   // The recording starts when it comes into view and stops when it leaves.
   //
   // Two things made the old version look dead. The observer needed 30% of a
