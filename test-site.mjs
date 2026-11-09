@@ -54,6 +54,9 @@ ok('the hero window is a direct grid child', /<div class="preview" data-reveal/.
 ok('the headings are still marked for the word reveal', (indexHtml.match(/data-split/g) || []).length >= 3);
 ok('the download button points at a real asset', /releases\/download\/v[\d.]+\/Esmeringhoy_[\d._a-z-]+\.exe/.test(downloadHtml));
 ok('the recording is referenced', /video\/esmeringhoy\.mp4/.test(indexHtml));
+ok('the nav links to the repository', /class="nav-github"[\s\S]{0,200}github\.com\/yekigarcia79-arch\/Esmeringhoy-Exe/.test(indexHtml)
+  && /class="nav-github"[\s\S]{0,200}github\.com\/yekigarcia79-arch\/Esmeringhoy-Exe/.test(downloadHtml));
+ok('the repository link opens safely', /class="nav-github"[\s\S]{0,200}rel="noopener"/.test(indexHtml));
 
 console.log(failed ? `\n${failed} failed` : '\nall passed');
 process.exit(failed ? 1 : 0);
