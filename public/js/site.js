@@ -77,8 +77,8 @@
       const box = preview.getBoundingClientRect();
       const nx = (event.clientX - box.left) / box.width;
       const ny = (event.clientY - box.top) / box.height;
-      ry = (nx - 0.5) * 14;
-      rx = (0.5 - ny) * 10;
+      ty = (nx - 0.5) * 14;
+      tx = (0.5 - ny) * 10;
       preview.style.setProperty('--gx', `${nx * 100}%`);
       preview.style.setProperty('--gy', `${ny * 100}%`);
       wake();
