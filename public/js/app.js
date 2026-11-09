@@ -13,6 +13,12 @@ let artistDetail = null;
 let lastRev = -1;
 let lastViewSig = '';
 
+// Lyrics survive a source switch. Cycling drops the cached answer server-side,
+// so the snapshot that answers the click arrives with nothing in it; holding
+// the previous source here means the pane never blanks for a spinner.
+let lyricsHold = { videoId: '', data: null };
+let lyricsSwitching = false;
+
 let regMode = 'open';
 
 let CAT = { country: [], global: [], trending: [], countryName: 'Worldwide', ready: false };
@@ -812,6 +818,19 @@ function apply(snap) {
     lastRev = snap.rev;
   }
 
+  // A snapshot with `loaded: false` is the server saying "the chain is still
+  // running". Keep the source that is already on screen for this track rather
+  // than replacing it with an empty object — the new one swaps in when it
+  // lands, which after the per-source cache is usually this same response.
+  const snapVid = snap.current?.videoId || '';
+  if (snap.lyrics?.loaded) {
+    const hasText = !!(snap.lyrics.lines?.length || snap.lyrics.plain);
+    lyricsHold = hasText ? { videoId: snapVid, data: snap.lyrics } : { videoId: '', data: null };
+  } else if (snap.lyricsPending && snapVid && snapVid === lyricsHold.videoId) {
+    snap.lyrics = lyricsHold.data;
+  }
+  lyricsSwitching = false;
+
   S = snap;
 
   // Video mode belongs to the track that has a video. When the queue moves on
@@ -954,7 +973,7 @@ function viewSignature() {
     case 'mix': return `mix:${S.mix?.length}:${S.mixLoading}:${S.selectedArtists.join(',')}`;
     case 'playlists': return `pl:${plDetail?.id || ''}:${plDetail?.tracks?.length ?? -1}:${S.playlists.length}`;
     case 'queue': return `q:${S.queueCount}:${S.current?.videoId || ''}:${S.transport}`;
-    case 'lyrics': return `ly:${S.current?.videoId || ''}:${S.lyrics?.source || ''}:${S.lyrics?.lines?.length || 0}:${videoMode ? 1 : 0}`;
+    case 'lyrics': return `ly:${S.current?.videoId || ''}:${S.lyrics?.source || ''}:${S.lyrics?.lines?.length || 0}:${videoMode ? 1 : 0}:${S.lyricsPending || lyricsSwitching ? 1 : 0}`;
     case 'now': return `now:${S.current?.videoId || ''}:${videoMode ? 1 : 0}`;
     case 'download': return `dl:${dlState}:${dlInfo?.version || ''}:${dlPct}`;
     default: return `home:${S.picks.length}:${S.jump.length}:${CAT.trending.length}:${S.mixCount}`;
@@ -1814,8 +1833,13 @@ function renderLyricsView() {
     </div>`;
   }
 
+  // Blanking the pane is what made the switch look like a load. Keep the
+  // lines that are already there and say so in the source label instead.
+  const hasText = !!(lyr.synced && lyr.lines?.length) || !!lyr.plain;
+  const busy = !!S.lyricsPending || lyricsSwitching;
+
   let body = '';
-  if (S.lyricsPending) {
+  if (busy && !hasText) {
     body = `<div class="lyr-empty">Looking for lyrics…</div>`;
   } else if (lyr.synced && lyr.lines?.length) {
     body = lyr.lines.map((l, i) => `<button class="lyr-line" tabindex="-1" title="Jump to this line" data-t="${l.t}" data-i="${i}">${esc(l.text)}</button>`).join('');
@@ -1833,11 +1857,11 @@ function renderLyricsView() {
     <div class="lyrics-wrap">
       <aside class="lyr-side">
         <div class="lyr-art">${art(cur.thumb, cur.title, '', 640)}</div>
-        <p class="eyebrow">${esc(lyr.sourceName || 'Lyrics')}</p>
+        <p class="eyebrow">${esc(lyr.sourceName || 'Lyrics')}${busy && hasText ? ' · switching…' : ''}</p>
         <h2>${esc(cur.title)}</h2>
         <p class="lyr-by">${esc(cur.artist || '')}${cur.album ? ` <em>·</em> ${esc(cur.album)}` : ''}</p>
         <div class="lyr-actions">
-          <button class="btn ghost" data-act="lyrcycle">Try another source</button>
+          <button class="btn ghost" data-act="lyrcycle"${busy ? ' disabled aria-busy="true"' : ''}>Try another source</button>
           <button class="btn ghost" data-act="lyrSources">Sources</button>
         </div>
       </aside>
@@ -2710,6 +2734,12 @@ $('#view').addEventListener('click', async (e) => {
       send('lyricsOffset', { sec: (S.lyOffset || 0) - 0.5 });
       break;
     case 'lyrcycle':
+      // Say "switching" before the round trip, not after it: the request can
+      // take a moment on a cold provider, and a button that does nothing for
+      // a second reads as broken.
+      lyricsSwitching = true;
+      lastViewSig = '';
+      renderView();
       send('lyricsCycle', { from: S?.lyrics?.source || '' });
       break;
     case 'lyrSources':

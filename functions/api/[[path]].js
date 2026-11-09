@@ -72,10 +72,10 @@ async function loadPlayer(ctx, env, userId, device) {
   };
 }
 
-async function decorate(ctx, env, snap) {
+async function decorate(ctx, env, snap, resolved = null) {
   if (!snap.hasCurrent || !snap.current?.videoId) return snap;
 
-  const cached = await peekLyrics(env, snap.current, snap.lyricSources);
+  const cached = resolved || await peekLyrics(env, snap.current, snap.lyricSources);
   snap.lyrics = cached || {
     loaded: false, synced: false, instrumental: false, notFound: false,
     plain: '', lines: [], source: '', sourceName: '',
@@ -1049,12 +1049,22 @@ export async function onRequest(ctx) {
       ctx.waitUntil(persistBackground(env, userId, device, player, before, libraryJson).catch(() => {}));
 
       // Cycling drops the cached answer for this skip set, so the chain really
-      // runs again instead of replaying what is already stored.
+      // runs again instead of replaying what is already stored. Every provider
+      // was already asked about this track, so that chain is usually row reads
+      // rather than requests — resolve it here and the click answers with the
+      // next source instead of going blank until the poll after it.
+      let cycled = null;
       if (body.cmd === 'lyricsCycle') {
         await forgetLyrics(env, snap.current, snap.lyricSources).catch(() => {});
+        if (snap.hasCurrent && snap.current?.videoId) {
+          cycled = await Promise.race([
+            getLyrics(env, snap.current, snap.lyricSources).catch(() => null),
+            new Promise((resolve) => setTimeout(() => resolve(null), 2500)),
+          ]);
+        }
       }
 
-      return json(await decorate(ctx, env, snap));
+      return json(await decorate(ctx, env, snap, cycled));
     }
 
     if (path.startsWith('/stream/') && (method === 'GET' || method === 'HEAD')) {

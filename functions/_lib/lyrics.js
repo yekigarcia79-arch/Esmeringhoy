@@ -263,6 +263,11 @@ const skipKey = (track) => {
 
 const lyricsKey = (videoId, order, track) => `lyrics:${videoId}:${orderKey(order)}${skipKey(track)}`;
 
+// One row per provider per track, holding what that provider actually said.
+// The combined `lyrics:` key answers "what do I show now"; this answers "what
+// did each source say", which is what a second pass over the sources needs.
+const provKey = (videoId, id) => `lyrics:p:${videoId}:${id}`;
+
 const empty = () => ({
   loaded: true, synced: false, instrumental: false, notFound: false,
   plain: '', lines: [], source: '', sourceName: '',
@@ -320,9 +325,20 @@ function settle(promise, ms) {
   });
 }
 
+// How long a provider's own answer is kept. A hit is worth a month; a "nothing
+// here" is rechecked sooner, because a catalogue gains a lyric far more often
+// than it loses one.
+const PROV_TTL_HIT = 30 * 24 * 60 * 60;
+const PROV_TTL_MISS = 6 * 60 * 60;
+
+// Once a provider has answered, the ones still in flight get this long to land
+// before the chain returns. It is the only place a cold track pays for warmth:
+// without it the next pass over the sources has to ask the network again.
+const PREFETCH_GRACE_MS = 600;
+
+const isAnswer = (r) => !!r && (r.kind === 3 || (r.kind === 2 && r.lines?.length));
+
 async function runChain(env, track, key, order) {
-  let plain = '';
-  let plainSource = '';
   const skipped = new Set(track.skipSources || []);
 
   // Ask every provider at once, then read the answers in preference order. The
@@ -330,20 +346,65 @@ async function runChain(env, track, key, order) {
   // slowest single provider instead of the sum of all six. Sequentially this
   // could take 104 s, which outlives the invocation and caches nothing.
   const active = order.filter((id) => PROVIDERS[id] && !skipped.has(id));
-  const jobs = new Map(active.map((id) => [
-    id,
-    Promise.resolve()
-      .then(() => PROVIDERS[id](track))
-      .catch(() => null),
-  ]));
 
-  const deadline = Date.now() + CHAIN_DEADLINE_MS;
+  // What each provider already said about this track, kept per source rather
+  // than only as the one that won. "Try another source" is a second pass over
+  // the same providers, so reading them back turns the click into a few row
+  // reads instead of six requests to six services — and lets it answer inside
+  // the click instead of on the poll after it.
+  const known = new Map();
+  await Promise.all(active.map(async (id) => {
+    const row = await cacheGet(env, provKey(track.videoId, id)).catch(() => null);
+    if (row) known.set(id, row);
+  }));
+
+  const answered = () => active.find((id) => isAnswer(known.get(id)));
+
+  if (!answered()) {
+    const jobs = new Map();
+    for (const id of active) {
+      if (known.has(id)) continue;
+      jobs.set(id, Promise.resolve().then(() => PROVIDERS[id](track)).catch(() => null));
+    }
+
+    const remember = (id, r) =>
+      cachePut(env, provKey(track.videoId, id), r, r.kind ? PROV_TTL_HIT : PROV_TTL_MISS).catch(() => {});
+
+    const deadline = Date.now() + CHAIN_DEADLINE_MS;
+
+    for (const id of active) {
+      if (known.has(id)) continue;
+      const left = deadline - Date.now();
+      if (left <= 0) break;
+
+      const r = await settle(jobs.get(id), left);
+      if (!r) continue;
+
+      known.set(id, r);
+      await remember(id, r);
+      if (isAnswer(r)) break;
+    }
+
+    // Whatever is still in flight gets a short, bounded window so the next
+    // pass over the sources finds it on file instead of asking again.
+    const rest = [...jobs].filter(([id]) => !known.has(id));
+    if (rest.length) {
+      await Promise.all(rest.map(async ([id, job]) => {
+        const r = await settle(job, PREFETCH_GRACE_MS);
+        if (!r) return;
+        known.set(id, r);
+        await remember(id, r);
+      }));
+    }
+  }
+
+  // Read the answers in preference order. A provider that replied during the
+  // grace above is still ranked by its position, not by how fast it was.
+  let plain = '';
+  let plainSource = '';
 
   for (const id of active) {
-    const left = deadline - Date.now();
-    if (left <= 0) break;
-
-    const r = await settle(jobs.get(id), left);
+    const r = known.get(id);
     if (!r) continue;
 
     if (r.kind === 3) {
