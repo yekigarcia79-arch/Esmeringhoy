@@ -3,6 +3,11 @@
    the build details honest as releases move. */
 
 (() => {
+  // The motion layer hides the hero until it is ready to animate it. If that
+  // layer never arrives — a blocked CDN, an old browser — this puts the copy
+  // back on screen regardless. It is the only reason the hero is ever hidden.
+  window.setTimeout(() => document.documentElement.classList.add('hero-ready'), 1500);
+
   const nav = document.getElementById('nav');
   if (nav) {
     const onScroll = () => nav.classList.toggle('is-stuck', window.scrollY > 8);

@@ -13,11 +13,13 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/css/site.css?v=20261109e">
+<link rel="stylesheet" href="/css/site.css?v=20261109f">
 <link rel="icon" type="image/png" sizes="64x64" href="/img/icon.png">
 <link rel="apple-touch-icon" href="/img/icon-180.png">
 </head>
 <body>
+
+<div class="progress" aria-hidden="true"><i></i></div>
 
 <div class="ambient" aria-hidden="true"><i></i><i></i></div>
 
@@ -79,9 +81,9 @@
 
   <section class="section dl-steps">
     <div class="shell">
-      <div class="section-head" data-reveal>
+      <div class="section-head">
         <p class="eyebrow">Installing</p>
-        <h2>Three steps, no wizard.</h2>
+        <h2 data-split>Three steps, no wizard.</h2>
       </div>
 
       <div class="steps">
@@ -125,6 +127,11 @@
   </div>
 </footer>
 
-<script src="/js/site.js?v=20261109e" defer></script>
+<script src="/js/site.js?v=20261109f" defer></script>
+<script src="https://unpkg.com/motion@11.11.17/dist/motion.js" defer></script>
+<script src="https://unpkg.com/gsap@3.12.5/dist/gsap.min.js" defer></script>
+<script src="https://unpkg.com/gsap@3.12.5/dist/ScrollTrigger.min.js" defer></script>
+<script src="https://unpkg.com/lenis@1.1.18/dist/lenis.min.js" defer></script>
+<script src="/js/motion.js?v=20261109f" defer></script>
 </body>
 </html>

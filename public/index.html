@@ -13,11 +13,13 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/css/site.css?v=20261109e">
+<link rel="stylesheet" href="/css/site.css?v=20261109f">
 <link rel="icon" type="image/png" sizes="64x64" href="/img/icon.png">
 <link rel="apple-touch-icon" href="/img/icon-180.png">
 </head>
 <body>
+
+<div class="progress" aria-hidden="true"><i></i></div>
 
 <div class="ambient" aria-hidden="true"><i></i><i></i></div>
 
@@ -103,9 +105,9 @@
 
   <section class="section features" id="features">
     <div class="shell">
-      <div class="section-head" data-reveal>
+      <div class="section-head">
         <p class="eyebrow">What it does</p>
-        <h2>Built around listening, not browsing.</h2>
+        <h2 data-split>Built around listening, not browsing.</h2>
         <p class="lede">Four things the player does, and does quietly. No feeds, no recommendations you did not ask for, no colour anywhere except the covers.</p>
       </div>
 
@@ -139,9 +141,9 @@
 
   <section class="section film">
     <div class="shell">
-      <div class="section-head" data-reveal>
+      <div class="section-head">
         <p class="eyebrow">In motion</p>
-        <h2>The player, running.</h2>
+        <h2 data-split>The player, running.</h2>
         <p class="lede">A recording of the desktop app: the queue, the transport and the lyrics view, at the speed they actually move.</p>
       </div>
 
@@ -154,9 +156,9 @@
 
   <section class="section showcase">
     <div class="shell showcase-grid">
-      <div class="showcase-copy" data-reveal>
+      <div class="showcase-copy">
         <p class="eyebrow">The lyrics view</p>
-        <h2>Words that keep time.</h2>
+        <h2 data-split>Words that keep time.</h2>
         <p class="lede">Lyrics open over the whole window: the cover and its transport on the left, the lines on the right, the current one lit and the rest fading back.</p>
         <ul class="points">
           <li><b>1</b><span><strong>Every line is a target.</strong> Click one and playback jumps there.</span></li>
@@ -218,6 +220,11 @@
   </div>
 </footer>
 
-<script src="/js/site.js?v=20261109e" defer></script>
+<script src="/js/site.js?v=20261109f" defer></script>
+<script src="https://unpkg.com/motion@11.11.17/dist/motion.js" defer></script>
+<script src="https://unpkg.com/gsap@3.12.5/dist/gsap.min.js" defer></script>
+<script src="https://unpkg.com/gsap@3.12.5/dist/ScrollTrigger.min.js" defer></script>
+<script src="https://unpkg.com/lenis@1.1.18/dist/lenis.min.js" defer></script>
+<script src="/js/motion.js?v=20261109f" defer></script>
 </body>
 </html>
