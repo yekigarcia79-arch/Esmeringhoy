@@ -141,26 +141,36 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .nav-cta:active { transform: scale(0.97); }
 
 
-/* the repository — a quiet circle next to Sign in */
-.nav-github {
+/* the repository — a circle next to Sign in.
+   Written as `.nav-links a.nav-github` because the nav's own link rule
+   (padding: 9px 13px, border-radius: 9px) is more specific than a bare
+   class and was stretching this into a pill with the mark off-centre. */
+.nav-links a.nav-github {
   display: inline-grid;
   place-items: center;
   width: 34px;
   height: 34px;
+  padding: 0;
   margin: 0 4px;
   border-radius: 50%;
   border: 1px solid var(--line-2);
-  color: var(--ink-3);
+  color: var(--ink-2);
+  line-height: 0;
+  font-size: 0;
   transition: color 180ms var(--ease), border-color 180ms var(--ease), background-color 180ms var(--ease);
 }
 
-.nav-github:hover {
+.nav-links a.nav-github:hover {
   color: var(--ink);
   border-color: var(--line-3);
   background: rgba(255, 255, 255, 0.05);
 }
 
-.nav-github svg { width: 16px; height: 16px; display: block; }
+.nav-links a.nav-github svg {
+  width: 17px;
+  height: 17px;
+  display: block;
+}
 
 .nav-toggle { display: none; }
 
@@ -931,7 +941,7 @@ html.lenis body { height: auto; }
   }
 
   .nav-cta { margin-left: 0; }
-  .nav-github { align-self: flex-start; width: 44px; height: 44px; margin: 10px 0 0; }
+  .nav-links a.nav-github { align-self: flex-start; width: 44px; height: 44px; margin: 10px 0 0; }
   .nav .nav-cta { display: none; }
   .nav-links .nav-cta { display: inline-flex; justify-content: center; height: 44px; margin-top: 8px; }
 

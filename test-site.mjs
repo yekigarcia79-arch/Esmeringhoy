@@ -57,6 +57,8 @@ ok('the recording is referenced', /video\/esmeringhoy\.mp4/.test(indexHtml));
 ok('the nav links to the repository', /class="nav-github"[\s\S]{0,200}github\.com\/yekigarcia79-arch\/Esmeringhoy-Exe/.test(indexHtml)
   && /class="nav-github"[\s\S]{0,200}github\.com\/yekigarcia79-arch\/Esmeringhoy-Exe/.test(downloadHtml));
 ok('the repository link opens safely', /class="nav-github"[\s\S]{0,200}rel="noopener"/.test(indexHtml));
+ok('the github button resets the nav padding', /\.nav-links a\.nav-github \{[^}]*padding: 0/.test(siteCss));
+ok('the github button is round and fixed size', /\.nav-links a\.nav-github \{[^}]*width: 34px[^}]*border-radius: 50%/.test(siteCss));
 
 console.log(failed ? `\n${failed} failed` : '\nall passed');
 process.exit(failed ? 1 : 0);
