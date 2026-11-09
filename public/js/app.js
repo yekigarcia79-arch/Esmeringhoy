@@ -2911,6 +2911,20 @@ function authNotice(msg) {
   el.hidden = !msg;
 }
 
+// The button stays grey until the box is ticked, and goes grey again if it is
+// unticked — including when the field renderer runs mid-submit, which is why
+// the loading state wins.
+function syncTermsGate() {
+  const btn = $('#authSubmit');
+  if (!btn || btn.classList.contains('is-loading')) return;
+  btn.disabled = authMode === 'register' && !$('#termsAgree').checked;
+}
+
+$('#termsAgree').addEventListener('change', () => {
+  $('#termsRow').classList.remove('bad');
+  syncTermsGate();
+});
+
 function renderAuthFields() {
   const isCode = authMode === 'code';
   const isRegister = authMode === 'register';
@@ -2922,6 +2936,10 @@ function renderAuthFields() {
   $('#fieldPass').hidden = isCode || isForgot;
   $('#authConfirmField').hidden = !(isRegister || isReset);
   $('#fieldInvite').hidden = !isRegister || regMode !== 'invite';
+
+  // Consent is asked for once, where an account is made — never on sign-in.
+  $('#termsRow').hidden = !isRegister;
+  syncTermsGate();
 
   // A "copy code" link carries the code but not necessarily the address, so
   // the email field stays available until we actually know which mailbox the
@@ -3564,6 +3582,13 @@ $('#authForm').addEventListener('submit', async (e) => {
     return authError(`Password must be at least ${MIN_PASSWORD} characters.`);
   }
 
+  if (authMode === 'register' && !$('#termsAgree').checked) {
+    $('#termsRow').classList.add('bad');
+    $('#termsAgree').focus();
+    return authError('Agree to the Terms of Service to create an account.');
+  }
+  $('#termsRow').classList.remove('bad');
+
   if (authMode === 'register' && password !== $('#authPass2').value) {
     return authError('The two passwords do not match.');
   }
@@ -3585,6 +3610,7 @@ $('#authForm').addEventListener('submit', async (e) => {
           ? { email: $('#authEmail').value.trim() }
           : {}),
         ...(authMode === 'register' && turnstileToken ? { turnstileToken } : {}),
+        ...(authMode === 'register' ? { terms: $('#termsAgree').checked } : {}),
         ...(authMode === 'register' && $('#authInvite').value.trim()
           ? { invite: $('#authInvite').value.trim() }
           : {}),
@@ -3634,7 +3660,7 @@ $('#authForm').addEventListener('submit', async (e) => {
   } catch {
     authError('Cannot reach the server.');
   } finally {
-    btn.disabled = false;
+    btn.disabled = authMode === 'register' && !$('#termsAgree').checked;
     btn.classList.remove("is-loading");
     $("#authSubmit .btn-label").textContent = label;
   }

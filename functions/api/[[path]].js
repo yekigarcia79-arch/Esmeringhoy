@@ -294,6 +294,10 @@ async function handleRegister(ctx, env, request) {
   const id = await createUser(env, username, lc, hash, checked.email, {
     status: 'pending',
     emailNorm: checked.emailNorm,
+    // Recorded, not required: the desktop client registers without the box and
+    // a hard requirement here would lock it out. The timestamp is what makes
+    // the consent provable later.
+    termsAccepted: body.terms === true,
   });
   if (!id) return jsonAuth({ error: 'Could not create the account.' }, 500);
 

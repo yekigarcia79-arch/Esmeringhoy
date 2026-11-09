@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Terms of Service — Esmeringhoy</title>
+<meta name="description" content="The terms that apply to the Esmeringhoy web player, desktop application, and developer API.">
+<meta name="theme-color" content="#050505">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/legal.css?v=20261109a">
+<link rel="icon" type="image/png" sizes="64x64" href="/img/icon.png">
+</head>
+<body>
+
+<header class="legal-top">
+  <a class="legal-brand" href="/"><img src="/img/mark.jpg" alt="" width="26" height="26">Esmeringhoy</a>
+  <span class="legal-tag">Terms of Service</span>
+</header>
+
+<div class="legal-shell">
+
+  <aside class="legal-nav">
+    <p>Contents</p>
+    <nav id="toc">
+      <a href="#what">1 · What Esmeringhoy is</a>
+      <a href="#accepting">2 · Accepting these terms</a>
+      <a href="#account">3 · Your account</a>
+      <a href="#may">4 · What you may do</a>
+      <a href="#may-not">5 · What you may not do</a>
+      <a href="#api">6 · Developer API</a>
+      <a href="#content">7 · Content and copyright</a>
+      <a href="#data">8 · Local data and caching</a>
+      <a href="#availability">9 · Availability and changes</a>
+      <a href="#ending">10 · Ending your use</a>
+      <a href="#disclaimers">11 · Disclaimers</a>
+      <a href="#liability">12 · Limitation of liability</a>
+      <a href="#indemnity">13 · Indemnity</a>
+      <a href="#privacy">14 · Privacy</a>
+      <a href="#contact">15 · Contact</a>
+      <a href="#disputes">16 · Disputes</a>
+      <a href="#changes">17 · Changes to these terms</a>
+    </nav>
+  </aside>
+
+  <main class="legal-main">
+    <h1>Terms of Service</h1>
+    <p class="legal-lede">These terms cover the web player, the Windows application, the developer API, and the key portal. They describe what the service does and what is expected of you when you use it.</p>
+    <p class="legal-meta">
+      <span>Effective 9 November 2026</span>
+      <span>Last updated 9 November 2026</span>
+      <span>Version 1</span>
+    </p>
+
+    <section id="what">
+      <h2><span class="num">01</span>What Esmeringhoy is</h2>
+      <p>Esmeringhoy is a personal music player. It has two clients — a web player and a Windows application — that share one account and one server.</p>
+      <p><strong>It is a player, not a catalogue.</strong> We do not host, own, license, or keep a library of recordings. When you play a track, the server asks a third-party service for that track and relays the audio to your device as you listen. The bytes pass through; they are not stored on our servers afterwards.</p>
+      <p>The desktop application keeps a copy of what it has played on your own computer, so a replay does not have to travel the network again. That copy lives on your disk, under your control, and we cannot see it.</p>
+    </section>
+
+    <section id="accepting">
+      <h2><span class="num">02</span>Accepting these terms</h2>
+      <p>By creating an account, signing in, or using any part of the service, you agree to these terms. If you do not agree, do not use the service.</p>
+      <p>You must be old enough to enter into a binding agreement where you live, and at least 13 years old. If you are below the age of majority, you may only use the service with the involvement of a parent or guardian.</p>
+    </section>
+
+    <section id="account">
+      <h2><span class="num">03</span>Your account</h2>
+      <ul>
+        <li>One account per person. Accounts are personal and may not be shared, sold, or transferred.</li>
+        <li>Give accurate details and keep your password to yourself. You are responsible for everything done through your account.</li>
+        <li>Registration may be open, invite-only, or closed, and we may change that at any time. Existing accounts keep working when registration closes.</li>
+        <li>We may suspend or close an account that breaches these terms, that we are required to close, or that we reasonably believe is being used to harm the service or another person.</li>
+      </ul>
+    </section>
+
+    <section id="may">
+      <h2><span class="num">04</span>What you may do</h2>
+      <ul>
+        <li>Listen to music for your own personal, non-commercial use.</li>
+        <li>Build playlists, follow artists, and keep a listening history under your account.</li>
+        <li>Install the desktop application on computers you own or control.</li>
+        <li>Use the developer API to build tools for yourself, within the limits in section 6.</li>
+      </ul>
+    </section>
+
+    <section id="may-not">
+      <h2><span class="num">05</span>What you may not do</h2>
+      <ul>
+        <li><strong>Redistribute the audio.</strong> Do not rebroadcast, re-upload, sell, or otherwise make the streamed audio available to anyone else, whether as a service, a download, a mirror, or a file.</li>
+        <li><strong>Bulk-collect.</strong> Do not scrape, mirror, or systematically download the catalogue, and do not use the service to build a library you then distribute.</li>
+        <li><strong>Circumvent limits.</strong> Do not work around rate limits, byte budgets, registration controls, or access checks — including by creating multiple accounts or keys to multiply your allowance.</li>
+        <li><strong>Interfere with the service.</strong> Do not attempt to disrupt it, probe it for vulnerabilities without permission, or place unreasonable load on it.</li>
+        <li><strong>Automate account creation</strong>, or create accounts by script.</li>
+        <li><strong>Use it to infringe anyone's rights</strong>, including copyright, privacy, or personality rights.</li>
+      </ul>
+    </section>
+
+    <section id="api">
+      <h2><span class="num">06</span>Developer API</h2>
+      <p>API keys belong to the account that created them and carry that account's library and limits.</p>
+      <ul>
+        <li>Each account may hold a limited number of active keys, and each key is subject to a request rate limit and a daily audio budget. The current figures are published in the API documentation and may change.</li>
+        <li>Keys are shown once, at creation. You are responsible for keeping them secret; anyone holding a key can use it.</li>
+        <li>You may not resell API access, use keys to operate a competing service, or use them to bulk-download audio.</li>
+        <li>We may revoke keys, or reduce limits, to protect the service.</li>
+      </ul>
+    </section>
+
+    <section id="content">
+      <h2><span class="num">07</span>Content and copyright</h2>
+      <p>Recordings, artwork, and lyrics played through Esmeringhoy belong to their respective owners. We claim no ownership of them and grant you no licence to them beyond what your own use of the player requires.</p>
+      <p>You are responsible for how you use what you hear. If you are a rights holder and believe something reachable through the service infringes your rights, contact us at the address in section 15 and we will respond.</p>
+    </section>
+
+    <section id="data">
+      <h2><span class="num">08</span>Local data and caching</h2>
+      <p>The desktop application stores cached audio, settings, and your session token on your computer. Cached tracks are removed automatically when the cache reaches its size limit, and all of it can be deleted from the application's settings or by removing its data folder.</p>
+      <p>We do not have access to that local data. Clearing it may mean tracks must be fetched again.</p>
+    </section>
+
+    <section id="availability">
+      <h2><span class="num">09</span>Availability and changes</h2>
+      <p>The service is offered as it is and as available. It may be interrupted, degraded, or withdrawn, in whole or in part, at any time and without notice. Features may change or disappear.</p>
+      <p>We do not promise any level of availability, and we do not promise that any particular track, artist, or catalogue will remain reachable — that depends on third parties we do not control.</p>
+    </section>
+
+    <section id="ending">
+      <h2><span class="num">10</span>Ending your use</h2>
+      <p>You may stop using the service and close your account at any time. We may suspend or end your access if you breach these terms, if we are required to, or if we discontinue the service.</p>
+      <p>On closure, your account data is removed in the ordinary course. Local files already cached on your computer are yours to delete.</p>
+    </section>
+
+    <section id="disclaimers">
+      <h2><span class="num">11</span>Disclaimers</h2>
+      <p class="caps"><strong>THE SERVICE IS PROVIDED "AS IS" AND "AS AVAILABLE", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING ANY WARRANTY OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, OR NON-INFRINGEMENT. WE DO NOT WARRANT THAT THE SERVICE WILL BE UNINTERRUPTED, SECURE, OR ERROR-FREE, OR THAT ANY CONTENT WILL BE AVAILABLE.</strong></p>
+      <p>Nothing in these terms excludes any liability that cannot lawfully be excluded where you live.</p>
+    </section>
+
+    <section id="liability">
+      <h2><span class="num">12</span>Limitation of liability</h2>
+      <p class="caps"><strong>TO THE FULLEST EXTENT PERMITTED BY LAW, WE ARE NOT LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, OR PUNITIVE DAMAGES, OR FOR ANY LOSS OF DATA, PROFITS, OR GOODWILL, ARISING OUT OF OR RELATING TO YOUR USE OF THE SERVICE.</strong></p>
+      <p class="caps"><strong>WHERE LIABILITY CANNOT BE EXCLUDED, OUR TOTAL LIABILITY IS LIMITED TO THE GREATER OF (A) THE AMOUNT YOU PAID US IN THE TWELVE MONTHS BEFORE THE CLAIM, OR (B) ZERO, BECAUSE THE SERVICE IS PROVIDED FREE OF CHARGE.</strong></p>
+    </section>
+
+    <section id="indemnity">
+      <h2><span class="num">13</span>Indemnity</h2>
+      <p>You agree to indemnify us against claims, losses, and costs arising from your breach of these terms or your misuse of the service, to the extent permitted by law.</p>
+    </section>
+
+    <section id="privacy">
+      <h2><span class="num">14</span>Privacy</h2>
+      <p>We keep the data needed to run your account: your username, an email address if you provide one, a hashed password or a hashed one-time code, session records, and the player state that makes your queue and playlists follow you between devices. Passwords and session tokens are stored only as hashes.</p>
+      <p>We do not sell your data, and we do not use it for advertising.</p>
+    </section>
+
+    <section id="contact">
+      <h2><span class="num">15</span>Contact</h2>
+      <p>Questions about these terms, or a rights complaint: <a href="mailto:yekigarcia79@gmail.com">yekigarcia79@gmail.com</a></p>
+    </section>
+
+    <section id="disputes">
+      <h2><span class="num">16</span>Disputes</h2>
+      <p>If you think we have got something wrong, write to the address above before anything else — most things end in a reply. Nothing in these terms limits any right you have under the law where you live.</p>
+    </section>
+
+    <section id="changes">
+      <h2><span class="num">17</span>Changes to these terms</h2>
+      <p>We may update these terms. When we do, we will change the date at the top and, for material changes, say so in the application. Continuing to use the service after a change means you accept the updated terms.</p>
+    </section>
+
+    <p class="legal-note">This document describes how the service works today. Where it and the software disagree, the software is what actually happens.</p>
+
+    <div class="legal-foot">
+      <span>Esmeringhoy · Terms of Service · version 1</span>
+      <a href="/">Back to the player</a>
+      <a href="/login">Sign in</a>
+    </div>
+  </main>
+</div>
+
+<script>
+  (function () {
+    var links = Array.prototype.slice.call(document.querySelectorAll('#toc a'));
+    var sections = links
+      .map(function (a) { return document.getElementById(a.getAttribute('href').slice(1)); })
+      .filter(Boolean);
+
+    function mark(id) {
+      links.forEach(function (a) {
+        a.classList.toggle('on', a.getAttribute('href') === '#' + id);
+      });
+    }
+
+    if ('IntersectionObserver' in window) {
+      var seen = new Map();
+      var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (e) { seen.set(e.target.id, e.isIntersecting); });
+        for (var i = 0; i < sections.length; i++) {
+          if (seen.get(sections[i].id)) { mark(sections[i].id); return; }
+        }
+      }, { rootMargin: '-88px 0px -70% 0px', threshold: 0 });
+      sections.forEach(function (s) { io.observe(s); });
+    }
+
+    links.forEach(function (a) {
+      a.addEventListener('click', function () { mark(a.getAttribute('href').slice(1)); });
+    });
+  })();
+</script>
+</body>
+</html>

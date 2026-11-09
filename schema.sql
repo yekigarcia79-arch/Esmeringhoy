@@ -9,7 +9,9 @@ CREATE TABLE IF NOT EXISTS users (
   status      TEXT    NOT NULL DEFAULT 'active',
   -- Canonical form of the address: lowercased, with Gmail dots removed.
   email_norm  TEXT,
-  activated_at INTEGER NOT NULL DEFAULT 0
+  activated_at INTEGER NOT NULL DEFAULT 0,
+  -- When the account holder ticked the terms box; 0 means never asked.
+  terms_accepted_at INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email

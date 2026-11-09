@@ -80,6 +80,10 @@ const MIGRATIONS = [
   `ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'active'`,
   `ALTER TABLE users ADD COLUMN email_norm TEXT`,
   `ALTER TABLE users ADD COLUMN activated_at INTEGER NOT NULL DEFAULT 0`,
+  // When the account holder ticked the terms box. 0 means "never asked" —
+  // every account that predates the checkbox, and any created through a client
+  // that does not send it.
+  `ALTER TABLE users ADD COLUMN terms_accepted_at INTEGER NOT NULL DEFAULT 0`,
 ];
 
 // The unique index on email_norm is what actually stops john.smith@ and
@@ -163,12 +167,13 @@ export const now = () => Math.floor(Date.now() / 1000);
 export async function createUser(env, username, usernameLc, pass, emailLc = null, opts = {}) {
   const status = opts.status === 'pending' ? 'pending' : 'active';
   const emailNorm = opts.emailNorm || null;
+  const termsAt = opts.termsAccepted ? now() : 0;
   const row = await env.DB
     .prepare(
-      `INSERT INTO users (username, username_lc, pass, email_lc, email_norm, status, activated_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+      `INSERT INTO users (username, username_lc, pass, email_lc, email_norm, status, activated_at, terms_accepted_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
     )
-    .bind(username, usernameLc, pass, emailLc, emailNorm, status, status === 'active' ? now() : 0, now())
+    .bind(username, usernameLc, pass, emailLc, emailNorm, status, status === 'active' ? now() : 0, termsAt, now())
     .first();
   return row ? Number(row.id) : 0;
 }
