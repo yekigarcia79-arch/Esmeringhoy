@@ -46,6 +46,45 @@
     }
   }
 
+  // The recording plays itself while it is on screen and stops when it is not:
+  // that is the autoplay people expect, and it keeps a 4 MB file from being
+  // fetched by everyone who never scrolls to it. Reduced-motion users get the
+  // first frame and a play button instead.
+  const film = document.getElementById('film');
+  const filmToggle = document.getElementById('filmToggle');
+  if (film && filmToggle) {
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    const sync = () => {
+      const playing = !film.paused && !film.ended;
+      filmToggle.classList.toggle('is-paused', !playing);
+      filmToggle.setAttribute('aria-label', playing ? 'Pause the recording' : 'Play the recording');
+    };
+    const start = () => {
+      const attempt = film.play();
+      if (attempt) attempt.catch(() => {});
+    };
+
+    if (!still && 'IntersectionObserver' in window) {
+      const io = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) start();
+          else film.pause();
+        }
+      }, { threshold: 0.3 });
+      io.observe(film);
+    }
+
+    filmToggle.addEventListener('click', () => {
+      if (film.paused) start();
+      else film.pause();
+    });
+    film.addEventListener('play', sync);
+    film.addEventListener('pause', sync);
+    film.addEventListener('ended', sync);
+    sync();
+  }
+
   // The release is the source of truth for version, size and URL. The markup
   // carries verified values so the page is complete without this request; it
   // only exists so a new tag does not need a code change.
