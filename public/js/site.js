@@ -35,22 +35,6 @@
     });
   }
 
-  const reveals = document.querySelectorAll('[data-reveal]');
-  if (reveals.length) {
-    if ('IntersectionObserver' in window) {
-      const io = new IntersectionObserver((entries) => {
-        for (const entry of entries) {
-          if (!entry.isIntersecting) continue;
-          entry.target.classList.add('in');
-          io.unobserve(entry.target);
-        }
-      }, { rootMargin: '0px 0px -6% 0px', threshold: 0.06 });
-      reveals.forEach((el) => io.observe(el));
-    } else {
-      reveals.forEach((el) => el.classList.add('in'));
-    }
-  }
-
   // The recording starts when it comes into view and stops when it leaves.
   //
   // Two things made the old version look dead. The observer needed 30% of a
