@@ -1,25 +1,27 @@
-# Client-side routes. Pages serves the root document for each of these with a
-# 200, so the URL stays put and the app boots into the right view.
+# Client-side routes. Pages serves app.html for each of these with a 200, so
+# the URL stays put and the app boots into the right view.
 #
-# `to` is `/`, not `/index.html`: Pages 308-redirects any request for
-# /index.html to /, which would throw the path away before the app ever saw it.
+# `to` is `/app`, not `/app.html`: Pages 308-redirects any .html request to the
+# pretty URL, which would throw the path away before the app ever saw it.
 #
-# Listed one by one rather than `/*  /  200` on purpose: a catch-all would sit
-# in front of /api/* if the Function ever failed to match, and every auth call
+# Listed one by one rather than a catch-all on purpose: a catch-all would sit in
+# front of /api/* if the Function ever failed to match, and every auth call
 # would come back as HTML. Add new views here.
+#
+# `/`, `/download` and `/terms` are real pages — the landing, the download page
+# and the terms — so none of them appears here.
 
-/home       /   200
-/download   /   200
-/mix        /   200
-/playlists  /   200
-/queue      /   200
-/lyrics     /   200
-/now        /   200
-/search     /   200
-/artist/*   /   200
+/home       /app   200
+/mix        /app   200
+/playlists  /app   200
+/queue      /app   200
+/lyrics     /app   200
+/now        /app   200
+/search     /app   200
+/artist/*   /app   200
 
-/login      /   200
-/register   /   200
-/code       /   200
-/forgot     /   200
-/reset      /   200
+/login      /app   200
+/register   /app   200
+/code       /app   200
+/forgot     /app   200
+/reset      /app   200

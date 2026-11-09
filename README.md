@@ -48,8 +48,9 @@ command empty, output directory `public`. Pages picks up `functions/` on its own
 
 **3. Nothing else.** The Function creates its tables on the first request.
 
-**4. Bump the asset version.** `public/index.html` links `styles.css` and
-`app.js` with `?v=`. Change that string whenever either file changes. A page
+**4. Bump the asset version.** `public/app.html` links `styles.css` and
+`app.js` with `?v=`, and the public pages do the same for `site.css` and
+`site.js`. Change that string whenever either file changes. A page
 that is already open never re-fetches its own assets, so a deploy can be live
 for hours while the tab in front of you still runs the old bundle — every
 server-driven thing updates (status, queue, track) and nothing visual does,
@@ -290,13 +291,14 @@ the back button works.
 | `/search?q=` | search results |
 | `/artist/<id>` | an artist's profile — top songs and releases |
 
-`public/_redirects` rewrites each of those to the root document with a 200, so
-the address bar keeps the path. The target is `/`, not `/index.html`: Pages
-308-redirects any request for `/index.html` to `/`, which would throw the path
+`public/_redirects` rewrites each of those to `app.html` with a 200, so the
+address bar keeps the path. The target is `/app`, not `/app.html`: Pages
+308-redirects any `.html` request to the pretty URL, which would throw the path
 away before the app saw it. They are listed one by one rather than as
-`/*  /  200`: a catch-all would sit in front of `/api/*` if the Function ever
+`/*  /app  200`: a catch-all would sit in front of `/api/*` if the Function ever
 failed to match, and every auth call would come back as HTML. Adding a view
-means adding a line there.
+means adding a line there. `/`, `/download` and `/terms` are real files and
+need no rule.
 
 The player still owns the view — a click changes both the URL and the server
 state, and a command that moves the view (skipping the artist gate, starting a
@@ -637,8 +639,14 @@ functions/
   _lib/limits.js    fixed-window counters: key rate limit, stream quota, captcha
   _lib/access.js    pure rules: who may stream a track, who may register
 public/
-  index.html        shell, SVG sprite, gate, auth screen, modals
-  css/styles.css
+  index.html        the landing page: nav, hero, features, showcase
+  download.html     /download — the Windows installer and build details
+  terms.html        /terms — the terms of service
+  app.html          the player: shell, SVG sprite, gate, auth screen, modals
+  css/styles.css    the player's styles
+  css/site.css      the public pages' styles
+  css/legal.css     the terms page
+  js/site.js        nav, reveal-on-scroll, download metadata
   js/app.js         DOM, <audio>, command channel, polling, auth flow
   js/playback.js    pure rules: replay after a track ends, resume points
   js/spotify.js     pure: reads an Exportify CSV/JSON into rows
