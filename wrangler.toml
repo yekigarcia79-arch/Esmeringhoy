@@ -19,4 +19,4 @@ PUBLIC_BASE_URL = "https://esmeringhoy.pages.dev"
 
 # Public Turnstile widget key (safe to commit). The matching secret lives in
 # the Pages project as an encrypted variable.
-TURNSTILE_SITE_KEY = "0x4AAAAAAF_xpKxKuDmGCU34"
+TURNSTILE_SITE_KEY = "0x4AAAAAAF_xpkXkuDmGCUS4"
