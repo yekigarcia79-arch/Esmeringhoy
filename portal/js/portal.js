@@ -1,6 +1,21 @@
 import { api, copy, esc, toast, wireApiBase } from './shared.js';
 
-let API = wireApiBase((v) => { API = v; });
+// Server-driven bot check. The API decides whether registration needs a
+// Turnstile widget and hands over the site key; nothing here assumes it is on.
+let authConfig = { siteKey: '', required: false };
+let authConfigFor = null;
+let authConfigLoaded = false;
+let turnstileToken = '';
+let turnstileWidgetId = null;
+
+let API = wireApiBase((v) => {
+  API = v;
+  authConfigFor = null;
+  authConfigLoaded = false;
+  authConfig = { siteKey: '', required: false };
+  resetTurnstile();
+  mountTurnstile();
+});
 
 let TOKEN = sessionStorage.getItem('esmPortalToken') || '';
 export const LAST_KEY_STORAGE = 'esmPortalLastKey';
@@ -13,6 +28,84 @@ let codeSent = false;
 let codeEmail = '';
 
 let regMode = 'open';
+
+function turnstileNeeded() {
+  return authConfig.required && (mode === 'register' || (mode === 'code' && !codeSent));
+}
+
+async function loadAuthConfig() {
+  if (authConfigLoaded && authConfigFor === API) return authConfig;
+  authConfigFor = API;
+  try {
+    const r = await api(API, '/api/auth/config');
+    if (r.ok) {
+      authConfig = {
+        siteKey: String(r.data.turnstileSiteKey || ''),
+        required: Boolean(r.data.turnstileRequired),
+      };
+      authConfigLoaded = true;
+    }
+  } catch {}
+  return authConfig;
+}
+
+async function mountTurnstile() {
+  const slot = document.getElementById('turnstileSlot');
+  if (!slot) return;
+  await loadAuthConfig();
+
+  if (!turnstileNeeded() || !authConfig.siteKey) {
+    slot.hidden = true;
+    return;
+  }
+  slot.hidden = false;
+  if (turnstileWidgetId !== null) return;
+
+  const failed = () => {
+    slot.textContent = 'Verification could not load. Check your connection and reload the page.';
+    slot.classList.add('bad');
+  };
+
+  const render = () => {
+    if (!window.turnstile || turnstileWidgetId !== null) return;
+    slot.textContent = '';
+    slot.classList.remove('bad');
+    try {
+      turnstileWidgetId = window.turnstile.render(slot, {
+        sitekey: authConfig.siteKey,
+        theme: 'dark',
+        callback: (token) => { turnstileToken = token; },
+        'expired-callback': () => { turnstileToken = ''; },
+        'error-callback': () => { turnstileToken = ''; },
+      });
+    } catch {}
+  };
+
+  if (window.turnstile) return render();
+
+  const existing = document.getElementById('cf-turnstile-script');
+  if (existing) {
+    existing.addEventListener('load', render, { once: true });
+    existing.addEventListener('error', failed, { once: true });
+    return;
+  }
+
+  const s = document.createElement('script');
+  s.id = 'cf-turnstile-script';
+  s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+  s.async = true;
+  s.defer = true;
+  s.onload = render;
+  s.onerror = () => { s.remove(); failed(); };
+  document.head.appendChild(s);
+}
+
+function resetTurnstile() {
+  turnstileToken = '';
+  if (turnstileWidgetId !== null && window.turnstile) {
+    try { window.turnstile.reset(turnstileWidgetId); } catch {}
+  }
+}
 
 // `/keys` is the signed-in page and `/login` is the form; `/` settles into one
 // of them once the session is known, so the address bar always says which.
@@ -70,10 +163,12 @@ document.querySelectorAll('.tabs .tab').forEach((t) => {
       x.setAttribute('aria-selected', on ? 'true' : 'false');
     });
     renderAuthFields();
+    mountTurnstile();
     authErr('');
   });
 });
 renderAuthFields();
+mountTurnstile();
 
 function signedIn(user, token) {
   TOKEN = token;
@@ -108,10 +203,18 @@ document.getElementById('authForm').addEventListener('submit', async (e) => {
   if (mode === 'code' && !codeSent) {
     const email = document.getElementById('auEmail').value.trim();
     if (!email) return authErr('Enter your email address.');
+    await loadAuthConfig();
+    if (turnstileNeeded() && !turnstileToken) {
+      mountTurnstile();
+      return authErr('Complete the verification challenge first.');
+    }
     busy(true, 'Sending…');
     try {
-      const r = await api(API, '/api/auth/email/start', { method: 'POST', body: { email } });
-      if (!r.ok) return authErr(r.data.error || 'Could not send the code.');
+      const r = await api(API, '/api/auth/email/start', { method: 'POST', body: { email, ...(turnstileToken ? { turnstileToken } : {}) } });
+      if (!r.ok) {
+        resetTurnstile();
+        return authErr(r.data.error || 'Could not send the code.');
+      }
       codeSent = true;
       codeEmail = email;
       authErr('');
@@ -146,6 +249,14 @@ document.getElementById('authForm').addEventListener('submit', async (e) => {
     if (password !== document.getElementById('auPass2').value) return authErr('The two passwords do not match.');
   }
 
+  if (mode === 'register') {
+    await loadAuthConfig();
+    if (turnstileNeeded() && !turnstileToken) {
+      mountTurnstile();
+      return authErr('Complete the verification challenge first.');
+    }
+  }
+
   busy(true, mode === 'register' ? 'Creating…' : 'Signing in…');
   try {
     const body = { username, password, token: true };
@@ -154,15 +265,23 @@ document.getElementById('authForm').addEventListener('submit', async (e) => {
       if (email) body.email = email;
       const invite = document.getElementById('auInvite').value.trim();
       if (invite) body.invite = invite;
+      if (turnstileToken) body.turnstileToken = turnstileToken;
     }
     const r = await api(API, `/api/auth/${mode === 'register' ? 'register' : 'login'}`, { method: 'POST', body });
     if (!r.ok) {
+      if (mode === 'register') resetTurnstile();
       if (/invite/i.test(r.data.error || '')) {
         regMode = 'invite';
         renderAuthFields();
         document.getElementById('auInvite').focus();
       }
       return authErr(r.data.error || 'Something went wrong.');
+    }
+    if (mode === 'register') resetTurnstile();
+    if (r.data.pending) {
+      document.querySelector('.tabs .tab[data-mode="login"]').click();
+      toast(`Account created. Check ${r.data.email || 'your email'} for the activation link.`);
+      return;
     }
     if (!r.data.token) return authErr('This server has no developer API yet — redeploy it.');
     signedIn(r.data.user, r.data.token);

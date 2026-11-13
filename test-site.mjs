@@ -27,6 +27,8 @@ const indexHtml = read('public/index.html');
 const downloadHtml = read('public/download.html');
 const appHtml = read('public/app.html');
 const termsHtml = read('public/terms.html');
+const portalHtml = read('portal/index.html');
+const portalJs = read('portal/js/portal.js');
 
 let failed = 0;
 const ok = (name, pass, detail = '') => {
@@ -162,6 +164,19 @@ ok('the homepage keeps its own title and canonical', /<title>Esmeringhoy/.test(i
   && /rel="canonical" href="https:\/\/esmeringhoy\.pages\.dev\/"/.test(indexHtml));
 ok('the skip link leads to the main content', /class="skip-link" href="#main"/.test(indexHtml) && /<main id="main">/.test(indexHtml));
 ok('the headings are still marked for the word reveal', (indexHtml.match(/data-split/g) || []).length >= 3);
+
+/* ── the portal takes the same bot check ────────────────────────────────── */
+
+ok('the portal has a Turnstile slot', /id="turnstileSlot"/.test(portalHtml));
+ok('the portal reads the site key from the API server',
+  /\/api\/auth\/config/.test(portalJs) && /turnstileSiteKey/.test(portalJs));
+ok('the portal sends the token on register and email code',
+  (portalJs.match(/turnstileToken/g) || []).length >= 4);
+ok('a failed challenge is surfaced, not silently skipped',
+  /mountTurnstile\(\);\s*\n\s*return authErr\('Complete the verification challenge first\.'\)/.test(portalJs));
+ok('the portal does not hard-code a Turnstile key', !/sitekey:\s*['"]/.test(portalJs));
+const portalParse = parse('portal/js/portal.js');
+ok('the portal module parses cleanly', portalParse.pass, portalParse.detail);
 
 /* ── the pointer glows stay gone ────────────────────────────────────────── */
 

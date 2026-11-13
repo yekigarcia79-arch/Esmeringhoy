@@ -16,3 +16,7 @@ REGISTRATION = "open"
 # Absolute origin used to build activation and reset links inside emails.
 # Change this if the site moves off pages.dev.
 PUBLIC_BASE_URL = "https://esmeringhoy.pages.dev"
+
+# Public Turnstile widget key (safe to commit). The matching secret lives in
+# the Pages project as an encrypted variable.
+TURNSTILE_SITE_KEY = "0x4AAAAAAF_xpKxKuDmGCU34"

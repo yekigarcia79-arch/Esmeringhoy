@@ -2840,7 +2840,7 @@ let resetToken = '';
 function loadAuthConfig() {
   if (!authConfigPromise) {
     authConfigPromise = fetch('/api/auth/config')
-      .then((r) => (r.ok ? r.json() : {}))
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('config unavailable'))))
       .then((cfg) => {
         authConfig = {
           turnstileSiteKey: String(cfg.turnstileSiteKey || ''),
@@ -2849,7 +2849,12 @@ function loadAuthConfig() {
         };
         return authConfig;
       })
-      .catch(() => authConfig);
+      .catch(() => {
+        // Do not cache a failed lookup: the next mount retries instead of
+        // leaving the form permanently without its widget.
+        authConfigPromise = null;
+        return authConfig;
+      });
   }
   return authConfigPromise;
 }
@@ -3276,6 +3281,13 @@ function stopResendCountdown() {
 
 async function resendCode() {
   if (!codeEmail) return;
+  await loadAuthConfig();
+  if (authConfig.turnstileRequired && !turnstileToken) {
+    mountTurnstile();
+    authError('Complete the verification challenge first.');
+    return;
+  }
+
   const btn = $('#resendCode');
   btn.disabled = true;
   btn.textContent = 'Sending…';
@@ -3284,11 +3296,12 @@ async function resendCode() {
     const res = await fetch('/api/auth/email/start', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ email: codeEmail }),
+      body: JSON.stringify({ email: codeEmail, ...(turnstileToken ? { turnstileToken } : {}) }),
     });
     const data = await res.json().catch(() => ({}));
 
     if (!res.ok) {
+      resetTurnstile();
       const wait = /Wait (\d+)s/.exec(data.error || '');
       authError(data.error || 'Could not resend the code.');
       if (wait) startResendCountdown(Number(wait[1]));
@@ -3296,6 +3309,7 @@ async function resendCode() {
       return;
     }
 
+    resetTurnstile();
     authError('');
     $('#hintCode').textContent = `Check ${codeEmail} — a sign-in code, or a link to create an account.`;
     $('#authCode').value = '';
@@ -3324,6 +3338,12 @@ async function submitCode() {
       return authError('Enter your email address.');
     }
 
+    await loadAuthConfig();
+    if (authConfig.turnstileRequired && !turnstileToken) {
+      mountTurnstile();
+      return authError('Complete the verification challenge first.');
+    }
+
     btn.disabled = true;
     btn.classList.add('is-loading');
     $('#authSubmit .btn-label').textContent = 'Sending…';
@@ -3331,13 +3351,15 @@ async function submitCode() {
       const res = await fetch('/api/auth/email/start', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email, ...(turnstileToken ? { turnstileToken } : {}) }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        resetTurnstile();
         authError(data.error || 'Could not send the code.');
         return;
       }
+      resetTurnstile();
       codeSent = true;
       codeEmail = email;
       authError('');
@@ -3475,6 +3497,12 @@ async function submitForgot() {
     return authError('Enter your email address.');
   }
 
+  await loadAuthConfig();
+  if (authConfig.turnstileRequired && !turnstileToken) {
+    mountTurnstile();
+    return authError('Complete the verification challenge first.');
+  }
+
   const btn = $('#authSubmit');
   btn.disabled = true;
   btn.classList.add('is-loading');
@@ -3491,6 +3519,7 @@ async function submitForgot() {
       resetTurnstile();
       return;
     }
+    resetTurnstile();
     authError('');
     authNotice(data.message || 'If that address has an account, a reset link is on its way.');
   } catch {
@@ -3591,6 +3620,14 @@ $('#authForm').addEventListener('submit', async (e) => {
 
   if (authMode === 'register' && password !== $('#authPass2').value) {
     return authError('The two passwords do not match.');
+  }
+
+  if (authMode === 'register') {
+    await loadAuthConfig();
+    if (authConfig.turnstileRequired && !turnstileToken) {
+      mountTurnstile();
+      return authError('Complete the verification challenge first.');
+    }
   }
 
   const btn = $('#authSubmit');
