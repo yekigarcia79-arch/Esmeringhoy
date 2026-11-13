@@ -333,8 +333,6 @@
   color: var(--home-ink-4);
 }
 
-.stage-hint { color: var(--home-ink-4); }
-
 /* ── section frame ─────────────────────────────────────────────────────── */
 
 .home-section {
@@ -861,7 +859,6 @@
   .home-page .lyr-art { width: 92px; flex: none; margin: 0; }
   .home-page .lyr-seek { display: none; }
   .stage-caption { font-size: 9px; letter-spacing: 0.12em; }
-  .stage-hint { display: none; }
   .download-card { padding: 26px 20px; border-radius: 22px; }
   .foot-grid { grid-template-columns: 1fr 1fr; }
   .foot-base { flex-direction: column; }
