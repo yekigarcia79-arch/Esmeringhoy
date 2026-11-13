@@ -17,6 +17,7 @@ const exists = (p) => fs.existsSync(path.join(root, p));
 const siteJs = read('public/js/site.js');
 const motionJs = read('public/js/motion.js');
 const vinylJs = read('public/js/vinyl.js');
+const wavesJs = read('public/js/waves.js');
 const siteCss = read('public/css/site.css');
 const homeCss = read('public/css/home.css');
 const indexHtml = read('public/index.html');
@@ -81,6 +82,20 @@ ok('the scene keeps turning under an OS reduce preference',
   !/matchMedia\(['"]\(prefers-reduced-motion/.test(vinylJs)
   && /shouldRun = \(\) => !document\.hidden && inView/.test(vinylJs));
 ok('the scene degrades to the CSS record without WebGL', /is-fallback/.test(vinylJs) && /\.stage\.is-fallback \.disc-fallback/.test(homeCss));
+
+/* ── the background sea ─────────────────────────────────────────────────── */
+
+ok('the background sea is a decorative real canvas',
+  /<canvas class="wave-bg" aria-hidden="true"><\/canvas>/.test(indexHtml));
+ok('the background sea loads three.js from the local vendor copy',
+  /import \* as THREE from '\.\.\/vendor\/three\.module\.min\.js'/.test(wavesJs)
+  && !/https?:\/\//.test(wavesJs));
+ok('the background sea pauses when the tab hides', /visibilitychange/.test(wavesJs));
+ok('the background sea keeps moving under an OS reduce preference',
+  !/matchMedia\(['"]\(prefers-reduced-motion/.test(wavesJs));
+ok('the background sea is a fixed homepage-only layer',
+  /\.wave-bg \{[\s\S]*?position: fixed/.test(homeCss)
+  && /waves\.js/.test(indexHtml) && !/waves\.js/.test(downloadHtml) && !/waves\.js/.test(appHtml));
 
 /* ── the homepage stays the homepage ────────────────────────────────────── */
 
