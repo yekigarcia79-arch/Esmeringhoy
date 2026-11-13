@@ -2,20 +2,27 @@
 //
 // The site is static, so most of it is only verifiable by eye. What can be
 // pinned down here is the wiring that has broken before: the recording's
-// play state, the motion layer's guard, and the absence of the pointer glows
-// that were removed on purpose.
+// play state, the motion layer's guard, the homepage-only boundary of the
+// redesign, and the absence of the pointer glows that were removed on purpose.
 
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
+import { spawnSync } from 'node:child_process';
 
 const root = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
+const exists = (p) => fs.existsSync(path.join(root, p));
 
 const siteJs = read('public/js/site.js');
 const motionJs = read('public/js/motion.js');
+const vinylJs = read('public/js/vinyl.js');
 const siteCss = read('public/css/site.css');
+const homeCss = read('public/css/home.css');
 const indexHtml = read('public/index.html');
 const downloadHtml = read('public/download.html');
+const appHtml = read('public/app.html');
+const termsHtml = read('public/terms.html');
 
 let failed = 0;
 const ok = (name, pass, detail = '') => {
@@ -29,18 +36,69 @@ ok('the video starts unmuted and falls back when refused',
   /film\.muted = false/.test(siteJs) && /NotAllowedError/.test(siteJs));
 ok('the video has no play control', !/filmToggle/.test(siteJs) && !/film-toggle/.test(siteCss));
 ok('the video plays when it scrolls into view', /IntersectionObserver/.test(siteJs));
+ok('the recording is referenced', /video\/esmeringhoy\.mp4/.test(indexHtml));
 
 /* ── the motion layer ───────────────────────────────────────────────────── */
 
-ok('motion.js bails out without a library', /if \(still \|\| !M \|\| !gsap \|\| !ScrollTrigger\)/.test(motionJs));
+ok('motion.js bails out without a library', /if \(still \|\| !gsap \|\| !ScrollTrigger\)/.test(motionJs));
 ok('motion.js releases the hero on that path', /root\.classList\.add\('hero-ready'\)/.test(motionJs));
-ok('no CDN dependency remains', !/unpkg\.com|cdn\.jsdelivr/.test(indexHtml) && !/unpkg\.com|cdn\.jsdelivr/.test(downloadHtml));
-ok('the libraries are vendored', fs.existsSync(path.join(root, 'public/vendor/motion.js'))
-  && fs.existsSync(path.join(root, 'public/vendor/gsap.min.js')));
+ok('motion.js still honours reduced motion', /prefers-reduced-motion: reduce/.test(motionJs));
+ok('the motion layer no longer loads a second animation library',
+  !/window\.Motion/.test(motionJs) && !/window\.Lenis/.test(motionJs));
+ok('no CDN dependency remains', !/unpkg\.com|cdn\.jsdelivr|cdnjs\.cloudflare\.com/.test(indexHtml) && !/unpkg\.com|cdn\.jsdelivr/.test(downloadHtml));
+ok('the libraries are vendored', exists('public/vendor/gsap.min.js')
+  && exists('public/vendor/ScrollTrigger.min.js')
+  && exists('public/vendor/three.module.min.js'));
+
+/* ── the 3D hero ────────────────────────────────────────────────────────── */
+
+const parse = (file) => {
+  const tmp = path.join(os.tmpdir(), `esmeringhoy-parse-${process.pid}-${path.basename(file)}.mjs`);
+  fs.copyFileSync(path.join(root, file), tmp);
+  const res = spawnSync(process.execPath, ['--check', tmp], { encoding: 'utf8' });
+  fs.rmSync(tmp, { force: true });
+  return {
+    pass: res.status === 0,
+    detail: res.status === 0 ? '' : (res.stderr || '').trim().split('\n').slice(0, 2).join(' '),
+  };
+};
+
+const vinylParse = parse('public/js/vinyl.js');
+ok('the 3D module parses cleanly', vinylParse.pass, vinylParse.detail);
+const motionParse = parse('public/js/motion.js');
+ok('the motion module parses cleanly', motionParse.pass, motionParse.detail);
+
+ok('the stage canvas is real, not a CSS mock',
+  /<canvas class="stage-canvas"[^>]*role="img"/.test(indexHtml) && /aria-label="A black vinyl record/.test(indexHtml));
+ok('the scene loads three.js from the local vendor copy',
+  /import \* as THREE from '\.\.\/vendor\/three\.module\.min\.js'/.test(vinylJs) && !/https?:\/\//.test(vinylJs));
+ok('three.js is preloaded on the homepage', /rel="modulepreload" href="\/vendor\/three\.module\.min\.js"/.test(indexHtml));
+ok('the scene disposes its own resources', /renderer\.dispose\(\)/.test(vinylJs) && /texture\.dispose\(\)/.test(vinylJs));
+ok('the scene pauses when hidden or off screen',
+  /visibilitychange/.test(vinylJs) && /IntersectionObserver/.test(vinylJs) && /webglcontextlost/.test(vinylJs));
+ok('the scene respects reduced motion', /prefers-reduced-motion: reduce/.test(vinylJs) && /shouldRun = \(\) => !reduce/.test(vinylJs));
+ok('the scene degrades to the CSS record without WebGL', /is-fallback/.test(vinylJs) && /\.stage\.is-fallback \.disc-fallback/.test(homeCss));
+
+/* ── the homepage stays the homepage ────────────────────────────────────── */
+
+ok('home.css is loaded by the landing page', /href="\/css\/home\.css\?v=/.test(indexHtml));
+ok('home.css is not loaded by the download page', !/home\.css/.test(downloadHtml));
+ok('home.css is not loaded by the app', !/home\.css/.test(appHtml));
+ok('home.css is not loaded by the terms page', !/home\.css/.test(termsHtml));
+ok('the 3D module is homepage-only', /vinyl\.js\?v=/.test(indexHtml)
+  && !/vinyl\.js/.test(downloadHtml) && !/vinyl\.js/.test(appHtml));
+ok('the shared stylesheet is untouched by the homepage tokens', !/--home-bg/.test(siteCss));
+ok('sign in still points at the app route', /class="nav-cta" href="\/login"/.test(indexHtml));
+ok('download still points at the download page',
+  /class="btn btn-primary is-magnetic" href="\/download"/.test(indexHtml));
+ok('the homepage keeps its own title and canonical', /<title>Esmeringhoy/.test(indexHtml)
+  && /rel="canonical" href="https:\/\/esmeringhoy\.pages\.dev\/"/.test(indexHtml));
+ok('the skip link leads to the main content', /class="skip-link" href="#main"/.test(indexHtml) && /<main id="main">/.test(indexHtml));
+ok('the headings are still marked for the word reveal', (indexHtml.match(/data-split/g) || []).length >= 3);
 
 /* ── the pointer glows stay gone ────────────────────────────────────────── */
 
-ok('no card spotlight', !/--mx|--my/.test(siteCss) && !/--mx|--my/.test(motionJs));
+ok('no card spotlight', !/--mx|--my/.test(siteCss) && !/--mx|--my/.test(motionJs) && !/--mx|--my/.test(homeCss));
 ok('no glow over the hero window', !/\.preview::before/.test(siteCss));
 ok('no radial wash on ghost buttons', !/\.btn-ghost::after/.test(siteCss));
 ok('no tilt wrapper left behind', !/preview-3d/.test(indexHtml) && !/preview-3d/.test(siteCss) && !/preview-3d/.test(siteJs));
@@ -48,17 +106,14 @@ ok('no ambient glow layer', !/class="ambient"/.test(indexHtml) && !/class="ambie
 ok('no sheen over the hero window', !/\.preview::after/.test(siteCss));
 ok('cards are solid, not glass', !/\.card \{[^}]*backdrop-filter/.test(siteCss));
 
-/* ── the page still holds together ──────────────────────────────────────── */
+/* ── the download page still holds together ─────────────────────────────── */
 
-ok('the hero window is a direct grid child', /<div class="preview" data-reveal/.test(indexHtml));
-ok('the headings are still marked for the word reveal', (indexHtml.match(/data-split/g) || []).length >= 3);
 ok('the download button points at a real asset', /releases\/download\/v[\d.]+\/Esmeringhoy_[\d._a-z-]+\.exe/.test(downloadHtml));
 
 const dlVersion = (/data-dl-version>([\d.]+)</.exec(downloadHtml) || [])[1];
 ok('the download page version matches its link',
   !!dlVersion && downloadHtml.includes(`releases/download/v${dlVersion}/`),
   dlVersion ? `v${dlVersion}` : 'no version found');
-ok('the recording is referenced', /video\/esmeringhoy\.mp4/.test(indexHtml));
 ok('the nav links to the repository', /class="nav-github"[\s\S]{0,200}github\.com\/yekigarcia79-arch\/Esmeringhoy-Exe/.test(indexHtml)
   && /class="nav-github"[\s\S]{0,200}github\.com\/yekigarcia79-arch\/Esmeringhoy-Exe/.test(downloadHtml));
 ok('the repository link opens safely', /class="nav-github"[\s\S]{0,200}rel="noopener"/.test(indexHtml));

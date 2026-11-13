@@ -6,19 +6,27 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Esmeringhoy — a player with no colour of its own</title>
 <meta name="description" content="A monochrome music player for Windows and the web. Every account keeps its own queue, playlists and mix, with synchronized lyrics from several sources.">
-<meta name="theme-color" content="#060606">
+<meta name="theme-color" content="#050505">
+<link rel="canonical" href="https://esmeringhoy.pages.dev/">
 <meta property="og:title" content="Esmeringhoy — a player with no colour of its own">
 <meta property="og:description" content="Every account keeps its own queue, playlists and mix. Monochrome by design.">
 <meta property="og:type" content="website">
+<meta property="og:url" content="https://esmeringhoy.pages.dev/">
+<meta property="og:image" content="https://esmeringhoy.pages.dev/img/logo.jpg">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/css/site.css?v=20261109i">
+<link rel="stylesheet" href="/css/home.css?v=20261113a">
+<link rel="modulepreload" href="/vendor/three.module.min.js">
 <link rel="icon" type="image/png" sizes="64x64" href="/img/icon.png">
 <link rel="apple-touch-icon" href="/img/icon-180.png">
 </head>
-<body>
+<body class="home-page">
 
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="atmos" aria-hidden="true"></div>
 <div class="progress" aria-hidden="true"><i></i></div>
 
 <header class="nav" id="nav">
@@ -27,8 +35,9 @@
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2 5h12M2 11h12"/></svg>
   </button>
   <nav class="nav-links" id="navLinks" aria-label="Main">
-    <a href="/">Home</a>
+    <a href="/" aria-current="page">Home</a>
     <a href="#features">Features</a>
+    <a href="#player">The player</a>
     <a href="/download">Download</a>
     <a class="nav-github" href="https://github.com/yekigarcia79-arch/Esmeringhoy-Exe"
        target="_blank" rel="noopener" aria-label="Esmeringhoy on GitHub" title="Source on GitHub">
@@ -38,18 +47,21 @@
   </nav>
 </header>
 
-<main>
+<main id="main">
 
-  <section class="hero">
+  <section class="home-hero">
     <div class="shell hero-grid">
       <div class="hero-copy">
-        <p class="eyebrow">Windows · Web</p>
-        <h1>A player with no colour of its own.</h1>
+        <p class="eyebrow home-eyebrow"><span class="dot" aria-hidden="true"></span>Windows · Web</p>
+        <h1 class="home-title" data-split>A player with no colour of its own.</h1>
         <p class="lede">Every account keeps its own queue, playlists and mix. The interface stays out of the way in black and white, so the only thing in the room with a colour is the artwork.</p>
         <div class="hero-actions">
-          <a class="btn btn-primary" href="#features">Explore features</a>
-          <a class="btn btn-ghost" href="/download">Download</a>
-          <a class="btn btn-quiet" href="/login">Sign in</a>
+          <a class="btn btn-primary is-magnetic" href="/download">
+            Download for Windows
+            <svg class="arrow" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 8h10M8.5 4l4 4-4 4"/></svg>
+          </a>
+          <a class="btn btn-ghost is-magnetic" href="/login">Sign in</a>
+          <a class="btn btn-quiet" href="#features">Explore features</a>
         </div>
         <p class="hero-note">
           <span><i></i>Free to use</span>
@@ -58,107 +70,139 @@
         </p>
       </div>
 
-      <div class="preview" data-reveal aria-hidden="true">
-        <div class="win">
-          <div class="win-top">
-            <span class="win-dot"></span><span class="win-dot"></span><span class="win-dot"></span>
-            <span class="win-search"></span>
-            <span class="win-user"></span>
-          </div>
+      <div class="stage-wrap">
+        <div class="stage" data-stage>
+          <span class="stage-ring" aria-hidden="true"></span>
+          <div class="disc-fallback" aria-hidden="true"></div>
+          <canvas class="stage-canvas" width="620" height="640" role="img"
+                  aria-label="A black vinyl record with the Esmeringhoy portrait label, floating on a turntable."></canvas>
+        </div>
+        <p class="stage-caption">
+          <span>Esmeringhoy · 33⅓ RPM</span>
+          <span class="stage-hint" aria-hidden="true">Move to tilt</span>
+        </p>
+      </div>
+    </div>
+  </section>
 
-          <div class="win-side">
-            <b class="on"><span></span>Home</b>
-            <b><span></span>Mix</b>
-            <b><span></span>Playlists</b>
-            <b><span></span>Queue</b>
-            <b><span></span>Lyrics</b>
-          </div>
-
-          <div class="win-main">
-            <p class="win-h">Now playing</p>
-            <div class="win-now">
-              <div class="win-art" style="background-image:url('/img/logo.jpg')"></div>
-              <div class="win-now-meta">
-                <strong>The Cure</strong>
-                <span>Olivia Rodrigo</span>
-                <div class="win-seek"><i></i></div>
-              </div>
-            </div>
-            <p class="win-sub">Up next</p>
-            <ul class="win-list">
-              <li><img src="/img/mark.jpg" alt=""><div><strong>vampire</strong><span>Olivia Rodrigo</span></div><em>3:39</em></li>
-              <li><div class="win-tile">D</div><div><strong>drivers license</strong><span>Olivia Rodrigo</span></div><em>4:02</em></li>
-              <li><div class="win-tile">G</div><div><strong>good 4 u</strong><span>Olivia Rodrigo</span></div><em>2:58</em></li>
-            </ul>
-          </div>
-
-          <div class="win-bar">
-            <div class="np">
-              <img src="/img/logo.jpg" alt="">
-              <div><strong>The Cure</strong><span>Olivia Rodrigo</span></div>
-            </div>
-            <div class="seek"></div>
-            <div class="tp"><i></i><i class="play"></i><i></i></div>
-          </div>
+  <section class="home-section player" id="player">
+    <div class="shell">
+      <div class="section-head">
+        <div class="head-copy">
+          <p class="eyebrow">The player</p>
+          <h2 data-split>Running, not a render.</h2>
+          <p class="lede">A recording of the desktop app: the queue, the transport and the lyrics view, at the speed they actually move.</p>
+        </div>
+        <div class="head-meta" aria-label="Platform">
+          <span><b>Platform</b><em>Windows 10 / 11 x64</em></span>
+          <span><b>Engine</b><em>Rust audio core</em></span>
+          <span><b>Interface</b><em>WebView2</em></span>
+          <span><b>Installer</b><em>4.66 MiB</em></span>
         </div>
       </div>
-    </div>
-  </section>
 
-  <section class="section features" id="features">
-    <div class="shell">
-      <div class="section-head">
-        <p class="eyebrow">What it does</p>
-        <h2 data-split>Built around listening, not browsing.</h2>
-        <p class="lede">Four things the player does, and does quietly. No feeds, no recommendations you did not ask for, no colour anywhere except the covers.</p>
-      </div>
-
-      <div class="cards">
-        <article class="card" data-reveal data-delay="1">
-          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l8 10h5M4 17h3l8-10h5"/><path d="M17 4l3 3-3 3M17 14l3 3-3 3"/></svg></div>
-          <h3>Mixes from your artists</h3>
-          <p>Pick the artists you listen to and the player interleaves them, one track each, so no artist runs twice in a row.</p>
-        </article>
-
-        <article class="card" data-reveal data-delay="2">
-          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 11h11M4 16h13M4 21h7"/></svg></div>
-          <h3>Synchronized lyrics</h3>
-          <p>Timed lines from several lyric sources, with a per-track offset when a source runs early or late. If one has nothing, the next is tried automatically.</p>
-        </article>
-
-        <article class="card" data-reveal data-delay="3">
-          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M8 4v16M11 9h6M11 13h4"/></svg></div>
-          <h3>Playlists that stay yours</h3>
-          <p>Saved to your account, ordered by you, and waiting on the next device you sign in from.</p>
-        </article>
-
-        <article class="card" data-reveal data-delay="4">
-          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.4"/><path d="M5 20c0-3.6 3.1-6 7-6s7 2.4 7 6"/></svg></div>
-          <h3>One account, your own room</h3>
-          <p>Queue, playlists, mix and volume belong to the account, not the machine. Sign in anywhere and carry on where you stopped.</p>
-        </article>
-      </div>
-    </div>
-  </section>
-
-  <section class="section film">
-    <div class="shell">
-      <div class="section-head">
-        <p class="eyebrow">In motion</p>
-        <h2 data-split>The player, running.</h2>
-        <p class="lede">A recording of the desktop app: the queue, the transport and the lyrics view, at the speed they actually move.</p>
-      </div>
-
-      <figure class="film-frame" data-reveal data-delay="1">
+      <figure class="film-frame" data-reveal>
         <video id="film" src="/video/esmeringhoy.mp4" muted loop playsinline preload="metadata"
                aria-label="Screen recording of the Esmeringhoy desktop application, with sound"></video>
       </figure>
+
+      <div class="player-notes" data-reveal>
+        <article>
+          <span class="n">01</span>
+          <strong>Queue pre-downloading</strong>
+          <p>With about 40 seconds left on the current track, the next ones download in queue order, so playback continues without a gap.</p>
+        </article>
+        <article>
+          <span class="n">02</span>
+          <strong>Cached, so replays are instant</strong>
+          <p>Audio is streamed through the app and kept locally. Recent tracks play again offline, and the cache is trimmed by least-recent play.</p>
+        </article>
+        <article>
+          <span class="n">03</span>
+          <strong>Lyrics from several sources</strong>
+          <p>Timed lines with a per-track offset. When one lyric source has nothing, the next is asked without you touching anything.</p>
+        </article>
+      </div>
     </div>
   </section>
 
-  <section class="section showcase">
-    <div class="shell showcase-grid">
-      <div class="showcase-copy">
+  <section class="home-section features" id="features">
+    <div class="shell">
+      <div class="section-head">
+        <div class="head-copy">
+          <p class="eyebrow">What it does</p>
+          <h2 data-split>Built around listening, not browsing.</h2>
+          <p class="lede">Four things the player does, and does quietly. No feeds, no recommendations you did not ask for, no colour anywhere except the covers.</p>
+        </div>
+      </div>
+
+      <div class="feature-grid">
+        <article class="feature feature--wide" data-num="01">
+          <header class="feature-top">
+            <span class="feature-num">01</span>
+            <span class="feature-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l8 10h5M4 17h3l8-10h5"/><path d="M17 4l3 3-3 3M17 14l3 3-3 3"/></svg></span>
+          </header>
+          <div>
+            <h3>Mixes from your artists</h3>
+            <p>Pick the artists you listen to and the player interleaves them, one track each, so no artist runs twice in a row.</p>
+          </div>
+          <footer class="feature-foot">
+            <span>Interleaved</span>
+            <span>No artist twice in a row</span>
+          </footer>
+        </article>
+
+        <article class="feature feature--narrow" data-num="02">
+          <header class="feature-top">
+            <span class="feature-num">02</span>
+            <span class="feature-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 11h11M4 16h13M4 21h7"/></svg></span>
+          </header>
+          <div>
+            <h3>Synchronized lyrics</h3>
+            <p>Timed lines from several lyric sources, with a per-track offset when a source runs early or late. If one has nothing, the next is tried automatically.</p>
+          </div>
+          <footer class="feature-foot">
+            <span>Multi-source</span>
+            <span>Per-track offset</span>
+          </footer>
+        </article>
+
+        <article class="feature feature--narrow" data-num="03">
+          <header class="feature-top">
+            <span class="feature-num">03</span>
+            <span class="feature-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M8 4v16M11 9h6M11 13h4"/></svg></span>
+          </header>
+          <div>
+            <h3>Playlists that stay yours</h3>
+            <p>Saved to your account, ordered by you, and waiting on the next device you sign in from.</p>
+          </div>
+          <footer class="feature-foot">
+            <span>Saved to account</span>
+            <span>Any device</span>
+          </footer>
+        </article>
+
+        <article class="feature feature--wide" data-num="04">
+          <header class="feature-top">
+            <span class="feature-num">04</span>
+            <span class="feature-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.4"/><path d="M5 20c0-3.6 3.1-6 7-6s7 2.4 7 6"/></svg></span>
+          </header>
+          <div>
+            <h3>One account, your own room</h3>
+            <p>Queue, playlists, mix and volume belong to the account, not the machine. Sign in anywhere and carry on where you stopped.</p>
+          </div>
+          <footer class="feature-foot">
+            <span>Queue · playlists · mix</span>
+            <span>Volume follows you</span>
+          </footer>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="home-section lyrics-section" id="lyrics">
+    <div class="shell lyrics-grid">
+      <div class="lyrics-copy">
         <p class="eyebrow">The lyrics view</p>
         <h2 data-split>Words that keep time.</h2>
         <p class="lede">Lyrics open over the whole window: the cover and its transport on the left, the lines on the right, the current one lit and the rest fading back.</p>
@@ -169,7 +213,7 @@
         </ul>
       </div>
 
-      <div class="lyr" data-reveal data-delay="2" aria-hidden="true">
+      <div class="lyr" data-reveal aria-hidden="true">
         <div class="lyr-side">
           <div class="lyr-art" style="background-image:url('/img/logo.jpg')"></div>
           <div class="lyr-meta">
@@ -196,13 +240,29 @@
     </div>
   </section>
 
-  <section class="closing">
+  <section class="download" id="download">
     <div class="shell">
-      <h2 data-reveal>Two minutes to install. Nothing to sign up for to try it.</h2>
-      <p data-reveal data-delay="1">The installer is 4.66 MiB and needs no account until you want your queue to follow you.</p>
-      <div class="hero-actions" data-reveal data-delay="2">
-        <a class="btn btn-primary" href="/download">Download for Windows</a>
-        <a class="btn btn-ghost" href="/login">Sign in</a>
+      <div class="download-card" data-reveal>
+        <div>
+          <p class="eyebrow">Download</p>
+          <h2 data-split>Two minutes to install. Nothing to sign up for.</h2>
+          <p class="lede">The installer is 4.66 MiB and needs no account until you want your queue to follow you. Updates arrive inside the app, verified before they run.</p>
+          <div class="hero-actions">
+            <a class="btn btn-primary is-magnetic" href="/download">
+              Download for Windows
+              <svg class="arrow" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v8M4.5 7l3.5 3.5L11.5 7M3 13.5h10"/></svg>
+            </a>
+            <a class="btn btn-ghost is-magnetic" href="/login">Sign in</a>
+          </div>
+          <p class="dl-note">Windows 10 or 11 · 64-bit · WebView2</p>
+        </div>
+        <dl class="dl-facts">
+          <div><dt>Installer</dt><dd>NSIS · per-user</dd></div>
+          <div><dt>Size</dt><dd>4.66 MiB</dd></div>
+          <div><dt>Release</dt><dd>Latest on GitHub</dd></div>
+          <div><dt>Updates</dt><dd>In-app · SHA-256 verified</dd></div>
+          <div><dt>Source</dt><dd>GitHub Releases</dd></div>
+        </dl>
       </div>
     </div>
   </section>
@@ -210,23 +270,40 @@
 </main>
 
 <footer class="foot">
-  <div class="shell foot-row">
-    <a class="brand" href="/"><img src="/img/mark.jpg" alt="" width="24" height="24"><span>Esmeringhoy</span></a>
-    <nav aria-label="Footer">
-      <a href="/">Home</a>
-      <a href="#features">Features</a>
-      <a href="/download">Download</a>
-      <a href="/terms">Terms</a>
-      <a href="/login">Sign in</a>
-    </nav>
+  <div class="shell">
+    <div class="foot-grid">
+      <div class="foot-brand">
+        <a class="brand" href="/"><img src="/img/mark.jpg" alt="" width="28" height="28"><span>Esmeringhoy</span></a>
+        <p>A monochrome player for Windows and the web. Your queue, playlists and mix follow the account, not the machine.</p>
+      </div>
+      <nav class="foot-col" aria-label="Product">
+        <b>Product</b>
+        <a href="#features">Features</a>
+        <a href="#player">The player</a>
+        <a href="/download">Download</a>
+      </nav>
+      <nav class="foot-col" aria-label="Account">
+        <b>Account</b>
+        <a href="/login">Sign in</a>
+        <a href="/terms">Terms</a>
+      </nav>
+      <nav class="foot-col" aria-label="Elsewhere">
+        <b>Elsewhere</b>
+        <a href="https://github.com/yekigarcia79-arch/Esmeringhoy-Exe" target="_blank" rel="noopener">Source</a>
+        <a href="https://github.com/yekigarcia79-arch/Esmeringhoy-Exe/releases" target="_blank" rel="noopener">Releases</a>
+      </nav>
+    </div>
+    <div class="foot-base">
+      <span>© 2026 Esmeringhoy</span>
+      <span>Monochrome by design</span>
+    </div>
   </div>
 </footer>
 
 <script src="/js/site.js?v=20261109p" defer></script>
-<script src="/vendor/motion.js" defer></script>
 <script src="/vendor/gsap.min.js" defer></script>
 <script src="/vendor/ScrollTrigger.min.js" defer></script>
-<script src="/vendor/lenis.min.js" defer></script>
-<script src="/js/motion.js?v=20261109g" defer></script>
+<script src="/js/motion.js?v=20261113a" defer></script>
+<script type="module" src="/js/vinyl.js?v=20261113a"></script>
 </body>
 </html>
