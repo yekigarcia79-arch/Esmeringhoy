@@ -321,6 +321,9 @@ if (stage && canvas) {
       labelMat.map = texture;
       labelMat.color.set(0xc9c9c9);
       labelMat.needsUpdate = true;
+      /* With reduced motion there is no loop, and the still frame was drawn
+         before this texture arrived. Draw it again now that it has. */
+      if (!raf && !disposed) renderer.render(scene, camera);
     });
 
     /* ── shadow floor ─────────────────────────────────────────────────── */
