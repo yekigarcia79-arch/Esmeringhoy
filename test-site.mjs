@@ -18,6 +18,7 @@ const siteJs = read('public/js/site.js');
 const motionJs = read('public/js/motion.js');
 const vinylJs = read('public/js/vinyl.js');
 const wavesJs = read('public/js/waves.js');
+const lyricsJs = read('public/js/lyrics3d.js');
 const siteCss = read('public/css/site.css');
 const homeCss = read('public/css/home.css');
 const wavesCss = read('public/css/waves.css');
@@ -102,6 +103,24 @@ ok('the background sea is a shared fixed layer behind the content',
   && /waves\.css/.test(downloadHtml) && /waves\.js/.test(downloadHtml));
 ok('the background sea stays off the app and terms pages',
   !/waves\.(js|css)/.test(appHtml) && !/waves\.(js|css)/.test(termsHtml));
+
+/* ── the lyrics view in 3D ──────────────────────────────────────────────── */
+
+ok('the lyrics view is a decorative real canvas',
+  /<canvas class="lyr-canvas" aria-hidden="true"><\/canvas>/.test(indexHtml));
+ok('the lyrics scene loads three.js from the local vendor copy',
+  /import \* as THREE from '\.\.\/vendor\/three\.module\.min\.js'/.test(lyricsJs)
+  && !/https?:\/\//.test(lyricsJs));
+ok('the lyrics scene keeps moving under an OS reduce preference',
+  !/matchMedia\(['"]\(prefers-reduced-motion/.test(lyricsJs));
+ok('the lyrics scene pauses off screen and when the tab hides',
+  /IntersectionObserver/.test(lyricsJs) && /visibilitychange/.test(lyricsJs));
+ok('the lyrics mockup stays as the fallback until a frame exists',
+  /\.lyr\.is-live \.lyr-side,/.test(homeCss)
+  && /class="lyr-side"/.test(indexHtml) && /class="lyr-rows"/.test(indexHtml));
+ok('the lyrics scene is homepage-only',
+  /lyrics3d\.js/.test(indexHtml)
+  && !/lyrics3d\.js/.test(downloadHtml) && !/lyrics3d\.js/.test(appHtml) && !/lyrics3d\.js/.test(termsHtml));
 
 /* ── the homepage stays the homepage ────────────────────────────────────── */
 

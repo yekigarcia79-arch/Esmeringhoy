@@ -640,6 +640,37 @@
   background: var(--home-ink);
 }
 
+/* The same view as a real object: a floating slab drawn by lyrics3d.js.
+   The DOM mockup above stays as the fallback until a WebGL frame exists,
+   and becomes the fallback again if the context is ever lost. */
+
+.lyr-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  touch-action: pan-y;
+  transition: opacity 900ms var(--ease-out);
+}
+
+.lyr.is-live .lyr-canvas { opacity: 1; }
+
+.lyr.is-live {
+  display: block;
+  padding: 0;
+  aspect-ratio: 710 / 450;
+  background: transparent;
+  border-color: transparent;
+}
+
+.lyr.is-live::before { display: none; }
+
+.lyr.is-live .lyr-side,
+.lyr.is-live .lyr-rows { display: none; }
+
 /* ── download ──────────────────────────────────────────────────────────── */
 
 .download {
