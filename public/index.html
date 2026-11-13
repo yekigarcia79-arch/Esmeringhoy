@@ -19,7 +19,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/css/site.css?v=20261109i">
 <link rel="stylesheet" href="/css/waves.css?v=20261113f">
-<link rel="stylesheet" href="/css/home.css?v=20261113h">
+<link rel="stylesheet" href="/css/home.css?v=20261113i">
 <link rel="modulepreload" href="/vendor/three.module.min.js">
 <link rel="icon" type="image/png" sizes="64x64" href="/img/icon.png">
 <link rel="apple-touch-icon" href="/img/icon-180.png">
@@ -137,8 +137,9 @@
         </div>
       </div>
 
-      <div class="feature-grid">
-        <article class="feature feature--wide" data-num="01">
+      <div class="feature-rail" data-feature-rail tabindex="0" role="region"
+           aria-label="Feature cards. Drag sideways with a mouse, or use the arrow keys.">
+        <article class="feature" data-num="01">
           <header class="feature-top">
             <span class="feature-num">01</span>
             <span class="feature-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l8 10h5M4 17h3l8-10h5"/><path d="M17 4l3 3-3 3M17 14l3 3-3 3"/></svg></span>
@@ -153,7 +154,7 @@
           </footer>
         </article>
 
-        <article class="feature feature--narrow" data-num="02">
+        <article class="feature" data-num="02">
           <header class="feature-top">
             <span class="feature-num">02</span>
             <span class="feature-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 11h11M4 16h13M4 21h7"/></svg></span>
@@ -168,7 +169,7 @@
           </footer>
         </article>
 
-        <article class="feature feature--narrow" data-num="03">
+        <article class="feature" data-num="03">
           <header class="feature-top">
             <span class="feature-num">03</span>
             <span class="feature-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M8 4v16M11 9h6M11 13h4"/></svg></span>
@@ -183,7 +184,7 @@
           </footer>
         </article>
 
-        <article class="feature feature--wide" data-num="04">
+        <article class="feature" data-num="04">
           <header class="feature-top">
             <span class="feature-num">04</span>
             <span class="feature-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.4"/><path d="M5 20c0-3.6 3.1-6 7-6s7 2.4 7 6"/></svg></span>
@@ -307,6 +308,7 @@
 <script src="/vendor/ScrollTrigger.min.js" defer></script>
 <script src="/js/motion.js?v=20261113d" defer></script>
 <script type="module" src="/js/waves.js?v=20261113f"></script>
+<script type="module" src="/js/feature-rail.js?v=20261113a"></script>
 <script type="module" src="/js/lyrics3d.js?v=20261113g"></script>
 <script type="module" src="/js/vinyl.js?v=20261113e"></script>
 </body>

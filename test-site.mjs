@@ -19,6 +19,7 @@ const motionJs = read('public/js/motion.js');
 const vinylJs = read('public/js/vinyl.js');
 const wavesJs = read('public/js/waves.js');
 const lyricsJs = read('public/js/lyrics3d.js');
+const featuresJs = read('public/js/feature-rail.js');
 const siteCss = read('public/css/site.css');
 const homeCss = read('public/css/home.css');
 const wavesCss = read('public/css/waves.css');
@@ -121,6 +122,29 @@ ok('the lyrics mockup stays as the fallback until a frame exists',
 ok('the lyrics scene is homepage-only',
   /lyrics3d\.js/.test(indexHtml)
   && !/lyrics3d\.js/.test(downloadHtml) && !/lyrics3d\.js/.test(appHtml) && !/lyrics3d\.js/.test(termsHtml));
+
+/* ── the feature rail ───────────────────────────────────────────────────── */
+
+ok('the four feature cards sit on a draggable rail',
+  /<div class="feature-rail" data-feature-rail tabindex="0" role="region"/.test(indexHtml)
+  && (indexHtml.match(/<article class="feature" data-num=/g) || []).length === 4
+  && /\.feature-rail \{[\s\S]*?overflow-x: auto/.test(homeCss));
+ok('the rail drags with the pointer and keeps momentum',
+  /pointerdown/.test(featuresJs) && /setPointerCapture/.test(featuresJs)
+  && /scrollLeft/.test(featuresJs) && /requestAnimationFrame/.test(featuresJs));
+ok('the jelly is a real spring, not a CSS transition',
+  /TILT_STIFF/.test(featuresJs) && /TILT_DAMP/.test(featuresJs)
+  && /step\(state\.zoom/.test(featuresJs) && /perspective\(1100px\)/.test(featuresJs));
+ok('the rail keeps wobbling under an OS reduce preference',
+  !/matchMedia\(['"]\(prefers-reduced-motion/.test(featuresJs));
+ok('the rail leaves native scrolling to touch and the keyboard',
+  /event\.pointerType !== 'mouse'/.test(featuresJs) && /tabindex="0"/.test(indexHtml));
+ok('the feature rail is homepage-only',
+  /feature-rail\.js/.test(indexHtml)
+  && !/feature-rail\.js/.test(downloadHtml) && !/feature-rail\.js/.test(appHtml)
+  && !/feature-rail\.js/.test(termsHtml));
+const featuresParse = parse('public/js/feature-rail.js');
+ok('the feature rail module parses cleanly', featuresParse.pass, featuresParse.detail);
 
 /* ── the homepage stays the homepage ────────────────────────────────────── */
 

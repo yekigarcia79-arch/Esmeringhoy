@@ -454,30 +454,54 @@
 
 /* ── features ──────────────────────────────────────────────────────────── */
 
-.feature-grid {
-  display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
+.feature-rail {
+  --rail-bleed: calc(clamp(36px, 8vw, 96px) / 2);
+  display: flex;
   gap: 12px;
+  /* The strip runs past the shell toward the window edges; the matching
+     padding keeps the first card on the shell's line. */
+  margin-inline: calc(var(--rail-bleed) * -1);
+  padding: 10px var(--rail-bleed) 34px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  /* html sets smooth scrolling; dragging needs the raw value back. */
+  scroll-behavior: auto;
+  scrollbar-width: none;
+  cursor: grab;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 clamp(14px, 3vw, 40px), #000 calc(100% - clamp(14px, 3vw, 40px)), transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 clamp(14px, 3vw, 40px), #000 calc(100% - clamp(14px, 3vw, 40px)), transparent 100%);
 }
+
+.feature-rail::-webkit-scrollbar { display: none; }
+
+.feature-rail:focus-visible {
+  outline: 1px solid var(--home-line-3);
+  outline-offset: 8px;
+  border-radius: 22px;
+}
+
+.feature-rail.is-dragging { cursor: grabbing; user-select: none; }
+.feature-rail.is-dragging .feature { pointer-events: none; }
 
 .feature {
   position: relative;
   display: flex;
   flex-direction: column;
-  grid-column: span 6;
-  gap: clamp(28px, 4vw, 52px);
-  min-height: 262px;
+  flex: 0 0 clamp(340px, 40vw, 520px);
+  gap: clamp(26px, 3.2vw, 46px);
+  min-height: clamp(288px, 26vw, 340px);
   padding: clamp(22px, 2.8vw, 34px);
   border: 1px solid var(--home-line);
   border-radius: 20px;
   background: var(--home-surface);
   overflow: hidden;
-  transition: transform 320ms var(--ease), border-color 320ms var(--ease),
-    background-color 320ms var(--ease), box-shadow 320ms var(--ease);
+  transform-origin: 50% 60%;
+  will-change: transform;
+  transition: border-color 320ms var(--ease), background-color 320ms var(--ease),
+    box-shadow 320ms var(--ease);
 }
-
-.feature--wide { grid-column: span 7; }
-.feature--narrow { grid-column: span 5; }
 
 .feature::before {
   content: attr(data-num);
@@ -491,7 +515,6 @@
 }
 
 .feature:hover {
-  transform: translateY(-3px);
   border-color: var(--home-line-2);
   background: var(--home-surface-2);
   box-shadow: 0 34px 70px -48px rgba(0, 0, 0, 0.9);
@@ -847,10 +870,7 @@
   .home-title { font-size: clamp(42px, 12vw, 64px); }
   .home-page .section-head { grid-template-columns: minmax(0, 1fr); align-items: start; }
   .home-page .head-meta { justify-items: start; padding-top: 2px; }
-  .feature,
-  .feature--wide,
-  .feature--narrow { grid-column: span 12; }
-  .feature { min-height: 0; gap: 28px; }
+  .feature { flex-basis: clamp(270px, 80vw, 430px); min-height: 0; gap: 28px; }
   .feature::before { font-size: 82px; bottom: -10px; }
   .player-notes { grid-template-columns: minmax(0, 1fr); }
   .player-notes article + article { border-left: 0; border-top: 1px solid var(--home-line); }
