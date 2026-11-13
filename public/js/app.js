@@ -1109,10 +1109,10 @@ async function loadDownloadInfo() {
   } catch {}
   if (!dlInfo) {
     dlInfo = {
-      version: '1.0.0',
-      name: 'Esmeringhoy_1.0.0_x64-setup.exe',
-      size: null,
-      url: 'https://github.com/yekigarcia79-arch/Esmeringhoy-Exe/releases/download/v1.0.0/Esmeringhoy_1.0.0_x64-setup.exe',
+      version: '1.0.2',
+      name: 'Esmeringhoy_1.0.2_x64-setup.exe',
+      size: 4891124,
+      url: 'https://github.com/yekigarcia79-arch/Esmeringhoy-Exe/releases/download/v1.0.2/Esmeringhoy_1.0.2_x64-setup.exe',
     };
   }
   return dlInfo;

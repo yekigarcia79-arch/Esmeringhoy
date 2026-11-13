@@ -684,10 +684,10 @@ async function handleV1(ctx, env, request, url, path, method) {
 }
 
 const INSTALLER_FALLBACK = {
-  version: '1.0.1',
-  name: 'Esmeringhoy_1.0.1_x64-setup.exe',
-  size: 4676502,
-  url: 'https://github.com/yekigarcia79-arch/Esmeringhoy-Exe/releases/download/v1.0.1/Esmeringhoy_1.0.1_x64-setup.exe',
+  version: '1.0.2',
+  name: 'Esmeringhoy_1.0.2_x64-setup.exe',
+  size: 4891124,
+  url: 'https://github.com/yekigarcia79-arch/Esmeringhoy-Exe/releases/download/v1.0.2/Esmeringhoy_1.0.2_x64-setup.exe',
 };
 
 // The Windows installer lives in the Esmeringhoy-Exe repo. The browser can
@@ -697,10 +697,9 @@ const INSTALLER_FALLBACK = {
 // therefore proxies the same asset through this Worker, same-origin,
 // so progress + blob save works.
 async function installerInfo(env) {
-  // Bumped from 'download-info' when 1.0.1 shipped: the old key was holding a
-  // fallback written during a GitHub outage, so the page kept announcing 1.0.0
-  // an hour after the release existed. A new key drops that entry on the spot.
-  const CACHE_KEY = 'download-info-v2';
+  // Bumped to v3 when 1.0.2 shipped: a cached entry can outlive the tag it
+  // names, so the key changes with each release the fallback mentions.
+  const CACHE_KEY = 'download-info-v3';
 
   const cached = await readCache(env, CACHE_KEY).catch(() => null);
   if (cached?.value?.url && Number(cached.expiresAt || 0) > Date.now() / 1000) {
