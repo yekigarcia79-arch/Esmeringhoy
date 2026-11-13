@@ -79,6 +79,13 @@ form.
 | Email verification | pending accounts cannot sign in or use OTP until the link is opened |
 | Bot protection | Cloudflare Turnstile, verified server-side; off when no secret is set |
 
+The desktop app cannot render the widget itself: its webview origin is
+`tauri.localhost`, which no site key can list. `public/captcha.html` (served at
+`/captcha`) hosts it for the app instead — it reads the site key from
+`/auth/config` and hands the token back to the app in a URL fragment. That page
+has to stay deployed with the API, and `esmeringhoy.pages.dev` has to be on the
+site key's domain list.
+
 Each account gets its own playlists, selected artists, taste profile and lyric
 settings — **shared by every device you sign in on**. What is playing, the
 queue, the history, the volume and the current view are **per device**: two
