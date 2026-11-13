@@ -20,6 +20,7 @@ const vinylJs = read('public/js/vinyl.js');
 const wavesJs = read('public/js/waves.js');
 const siteCss = read('public/css/site.css');
 const homeCss = read('public/css/home.css');
+const wavesCss = read('public/css/waves.css');
 const indexHtml = read('public/index.html');
 const downloadHtml = read('public/download.html');
 const appHtml = read('public/app.html');
@@ -85,17 +86,22 @@ ok('the scene degrades to the CSS record without WebGL', /is-fallback/.test(viny
 
 /* ── the background sea ─────────────────────────────────────────────────── */
 
-ok('the background sea is a decorative real canvas',
-  /<canvas class="wave-bg" aria-hidden="true"><\/canvas>/.test(indexHtml));
+ok('the background sea is a decorative real canvas on both pages',
+  /<canvas class="wave-bg" aria-hidden="true"><\/canvas>/.test(indexHtml)
+  && /<canvas class="wave-bg" aria-hidden="true"><\/canvas>/.test(downloadHtml));
 ok('the background sea loads three.js from the local vendor copy',
   /import \* as THREE from '\.\.\/vendor\/three\.module\.min\.js'/.test(wavesJs)
   && !/https?:\/\//.test(wavesJs));
 ok('the background sea pauses when the tab hides', /visibilitychange/.test(wavesJs));
 ok('the background sea keeps moving under an OS reduce preference',
   !/matchMedia\(['"]\(prefers-reduced-motion/.test(wavesJs));
-ok('the background sea is a fixed homepage-only layer',
-  /\.wave-bg \{[\s\S]*?position: fixed/.test(homeCss)
-  && /waves\.js/.test(indexHtml) && !/waves\.js/.test(downloadHtml) && !/waves\.js/.test(appHtml));
+ok('the background sea is a shared fixed layer behind the content',
+  /\.wave-bg \{[\s\S]*?position: fixed/.test(wavesCss)
+  && /body > main,\nbody > \.foot \{ position: relative; z-index: 1; \}/.test(wavesCss)
+  && /waves\.css/.test(indexHtml) && /waves\.js/.test(indexHtml)
+  && /waves\.css/.test(downloadHtml) && /waves\.js/.test(downloadHtml));
+ok('the background sea stays off the app and terms pages',
+  !/waves\.(js|css)/.test(appHtml) && !/waves\.(js|css)/.test(termsHtml));
 
 /* ── the homepage stays the homepage ────────────────────────────────────── */
 

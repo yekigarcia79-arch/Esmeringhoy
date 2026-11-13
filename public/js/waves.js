@@ -94,14 +94,15 @@ if (canvas) {
           float shade = 0.032 + pow(diff, 1.9) * 0.27;
           float crest = smoothstep(0.35, 1.0, vH) * 0.06;
 
-          /* Faint course lines along the height field. */
+          /* Course lines along the height field, thick enough to read as
+             lines rather than hairlines. */
           float f = vH * 2.4;
           float w = max(fwidth(f), 0.001);
-          float line = 1.0 - smoothstep(0.0, w * 2.0, abs(fract(f + 0.5) - 0.5));
+          float line = 1.0 - smoothstep(0.0, w * 6.0, abs(fract(f + 0.5) - 0.5));
 
           float fog = smoothstep(64.0, 10.0, vDepth);
 
-          vec3 col = vec3(shade + crest) + line * 0.06;
+          vec3 col = vec3(shade + crest) + line * 0.09;
           gl_FragColor = vec4(col, fog * 0.9);
         }
       `,

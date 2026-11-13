@@ -1,0 +1,22 @@
+/* Esmeringhoy — background sea layer.
+ *
+ * The WebGL canvas sits fixed behind everything and fades in once the first
+ * frame exists, so the page still reads as flat black if WebGL never starts.
+ * Shared by every page that loads waves.js. */
+
+.wave-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 1800ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.wave-bg.is-live { opacity: 1; }
+
+body > main,
+body > .foot { position: relative; z-index: 1; }
