@@ -358,20 +358,22 @@ if (stage && canvas) {
 
     /* ── interaction ──────────────────────────────────────────────────── */
 
-    const BASE_SPIN = 0.17;
-    const HOVER_SPIN = 0.3;
+    const BASE_SPIN = 0.85;
+    const HOVER_SPIN = 2.4;
     let spin = BASE_SPIN;
     let spinNow = BASE_SPIN;
     let tiltX = 0;
     let tiltZ = 0;
+    let scrollKick = 0;
+    let lastScrollY = window.scrollY;
 
     if (!reduce && fine) {
       stage.addEventListener('pointermove', (event) => {
         const box = stage.getBoundingClientRect();
         const px = ((event.clientX - box.left) / box.width) * 2 - 1;
         const py = ((event.clientY - box.top) / box.height) * 2 - 1;
-        tiltX = Math.max(-1, Math.min(1, py)) * 0.055;
-        tiltZ = Math.max(-1, Math.min(1, px)) * -0.07;
+        tiltX = Math.max(-1, Math.min(1, py)) * 0.06;
+        tiltZ = Math.max(-1, Math.min(1, px)) * -0.08;
       }, { passive: true });
 
       stage.addEventListener('pointerenter', () => { spin = HOVER_SPIN; });
@@ -381,6 +383,16 @@ if (stage && canvas) {
         tiltZ = 0;
         spin = BASE_SPIN;
       });
+    }
+
+    /* Scrolling gives the record a decaying kick, so movement reads even when
+       the pointer never touches the stage. */
+    if (!reduce) {
+      window.addEventListener('scroll', () => {
+        const delta = Math.abs(window.scrollY - lastScrollY);
+        lastScrollY = window.scrollY;
+        scrollKick = Math.min(6, scrollKick + delta * 0.006);
+      }, { passive: true });
     }
 
     /* ── loop, visibility, reduced motion ─────────────────────────────── */
@@ -395,11 +407,16 @@ if (stage && canvas) {
       const t = clock.elapsedTime;
 
       spinNow += (spin - spinNow) * Math.min(1, dt * 2.5);
-      spinner.rotation.y += spinNow * dt;
+      spinner.rotation.y += (spinNow + scrollKick) * dt;
+      scrollKick = Math.max(0, scrollKick - dt * 1.6);
 
-      recordPivot.position.y = 0.3 + Math.sin(t * 0.55) * 0.018;
-      recordPivot.rotation.x += (tiltX - recordPivot.rotation.x) * Math.min(1, dt * 5);
-      recordPivot.rotation.z += (tiltZ - recordPivot.rotation.z) * Math.min(1, dt * 5);
+      recordPivot.position.y = 0.3 + Math.sin(t * 0.7) * 0.04;
+
+      const swayX = Math.sin(t * 0.42) * 0.05;
+      const swayZ = Math.sin(t * 0.31 + 1.7) * 0.06;
+      const ease = Math.min(1, dt * 5);
+      recordPivot.rotation.x += (tiltX + swayX - recordPivot.rotation.x) * ease;
+      recordPivot.rotation.z += (tiltZ + swayZ - recordPivot.rotation.z) * ease;
 
       renderer.render(scene, camera);
     };

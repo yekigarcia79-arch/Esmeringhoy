@@ -100,9 +100,9 @@
     gsap.set(words, { yPercent: 118 });
     ScrollTrigger.create({
       trigger: heading,
-      start: 'top 88%',
+      start: 'top 84%',
       once: true,
-      onEnter: () => gsap.to(words, { yPercent: 0, duration: 0.95, stagger: 0.05 }),
+      onEnter: () => gsap.to(words, { yPercent: 0, duration: 1.05, stagger: 0.06 }),
     });
   });
 
@@ -113,12 +113,12 @@
 
   const fadeIn = (els, trigger) => {
     if (!els.length) return;
-    gsap.set(els, { y: 16, opacity: 0 });
+    gsap.set(els, { y: 26, opacity: 0 });
     ScrollTrigger.create({
       trigger,
-      start: 'top 86%',
+      start: 'top 84%',
       once: true,
-      onEnter: () => gsap.to(els, { y: 0, opacity: 1, duration: 0.85, stagger: 0.075 }),
+      onEnter: () => gsap.to(els, { y: 0, opacity: 1, duration: 0.95, stagger: 0.08 }),
     });
   };
 
@@ -132,15 +132,15 @@
 
   const cards = all('.feature');
   if (cards.length) {
-    gsap.set(cards, { y: 34, opacity: 0 });
+    gsap.set(cards, { y: 48, opacity: 0 });
     ScrollTrigger.batch(cards, {
-      start: 'top 88%',
+      start: 'top 85%',
       once: true,
       onEnter: (batch) => gsap.to(batch, {
         y: 0,
         opacity: 1,
-        duration: 0.9,
-        stagger: 0.09,
+        duration: 1.05,
+        stagger: 0.1,
         onComplete: () => gsap.set(batch, { clearProps: 'transform,opacity' }),
       }),
     });
@@ -151,15 +151,15 @@
      card. Same contract as the cards: hand the transform back to CSS. */
 
   all('[data-reveal]').forEach((el) => {
-    gsap.set(el, { y: 30, opacity: 0 });
+    gsap.set(el, { y: 44, opacity: 0 });
     ScrollTrigger.create({
       trigger: el,
-      start: 'top 90%',
+      start: 'top 86%',
       once: true,
       onEnter: () => gsap.to(el, {
         y: 0,
         opacity: 1,
-        duration: 1,
+        duration: 1.1,
         onComplete: () => gsap.set(el, { clearProps: 'transform,opacity' }),
       }),
     });
@@ -181,7 +181,7 @@
   const stage = document.querySelector('.stage');
   if (stage) {
     gsap.to(stage, {
-      yPercent: 6,
+      yPercent: 10,
       ease: 'none',
       scrollTrigger: { trigger: '.home-hero', start: 'top top', end: 'bottom top', scrub: true },
     });

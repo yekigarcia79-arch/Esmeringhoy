@@ -113,6 +113,13 @@
 
 .home-page .nav-links a[aria-current="page"] { color: var(--home-ink); }
 
+/* The homepage's link padding is more specific than the shared icon rule and
+   was pushing the mark 6px right and 2px down inside its circle. */
+.home-page .nav-links a.nav-github {
+  padding: 0;
+  color: var(--home-ink-2);
+}
+
 .home-page .nav-cta {
   height: 38px;
   padding: 0 17px;
