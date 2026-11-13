@@ -7,8 +7,9 @@
  *
  * The scene is deliberately cheap: one canvas, ~10 meshes, three lights, one
  * shadow map. It renders only while the hero is on screen and the tab is
- * visible, pauses entirely for `prefers-reduced-motion`, falls back to the
- * CSS record if WebGL is unavailable, and disposes itself on pagehide. */
+ * visible, falls back to the CSS record if WebGL is unavailable, and disposes
+ * itself on pagehide. The loop is not gated on `prefers-reduced-motion`: the
+ * sculpture is the product shot and always turns. */
 
 import * as THREE from '../vendor/three.module.min.js';
 
@@ -22,7 +23,6 @@ const fallback = () => {
 };
 
 if (stage && canvas) {
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const fine = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
 
   let renderer;
@@ -321,8 +321,8 @@ if (stage && canvas) {
       labelMat.map = texture;
       labelMat.color.set(0xc9c9c9);
       labelMat.needsUpdate = true;
-      /* With reduced motion there is no loop, and the still frame was drawn
-         before this texture arrived. Draw it again now that it has. */
+      /* Drawn before this texture arrived; draw it again whenever the loop
+         is not running (stage off screen, tab hidden). */
       if (!raf && !disposed) renderer.render(scene, camera);
     });
 
@@ -370,7 +370,7 @@ if (stage && canvas) {
     let scrollKick = 0;
     let lastScrollY = window.scrollY;
 
-    if (!reduce && fine) {
+    if (fine) {
       stage.addEventListener('pointermove', (event) => {
         const box = stage.getBoundingClientRect();
         const px = ((event.clientX - box.left) / box.width) * 2 - 1;
@@ -390,19 +390,17 @@ if (stage && canvas) {
 
     /* Scrolling gives the record a decaying kick, so movement reads even when
        the pointer never touches the stage. */
-    if (!reduce) {
-      window.addEventListener('scroll', () => {
-        const delta = Math.abs(window.scrollY - lastScrollY);
-        lastScrollY = window.scrollY;
-        scrollKick = Math.min(6, scrollKick + delta * 0.006);
-      }, { passive: true });
-    }
+    window.addEventListener('scroll', () => {
+      const delta = Math.abs(window.scrollY - lastScrollY);
+      lastScrollY = window.scrollY;
+      scrollKick = Math.min(6, scrollKick + delta * 0.006);
+    }, { passive: true });
 
-    /* ── loop, visibility, reduced motion ─────────────────────────────── */
+    /* ── loop, visibility ─────────────────────────────────────────────── */
 
     const clock = new THREE.Clock();
 
-    const shouldRun = () => !reduce && !document.hidden && inView;
+    const shouldRun = () => !document.hidden && inView;
 
     const loop = () => {
       raf = requestAnimationFrame(loop);

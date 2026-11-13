@@ -11,15 +11,16 @@
  * before this file runs is the hero (and site.js releases that on a timer
  * whether or not this file ever arrives). Everything else is hidden here, at
  * the moment this file starts, and revealed by its own trigger — or right
- * away when reduced motion or a missing library asks us to stand down. */
+ * away when a missing library asks us to stand down. The OS-level
+ * `prefers-reduced-motion` preference is intentionally not consulted: this
+ * page is a showreel and keeps its motion. */
 
 (() => {
   const root = document.documentElement;
   const gsap = window.gsap;
   const ScrollTrigger = window.ScrollTrigger;
-  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  if (still || !gsap || !ScrollTrigger) {
+  if (!gsap || !ScrollTrigger) {
     root.classList.add('hero-ready');
     return;
   }
