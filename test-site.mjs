@@ -40,9 +40,9 @@ ok('the recording is referenced', /video\/esmeringhoy\.mp4/.test(indexHtml));
 
 /* ── the motion layer ───────────────────────────────────────────────────── */
 
-ok('motion.js bails out without a library', /if \(still \|\| !gsap \|\| !ScrollTrigger\)/.test(motionJs));
+ok('motion.js bails out without a library', /if \(!gsap \|\| !ScrollTrigger\)/.test(motionJs));
 ok('motion.js releases the hero on that path', /root\.classList\.add\('hero-ready'\)/.test(motionJs));
-ok('motion.js still honours reduced motion', /prefers-reduced-motion: reduce/.test(motionJs));
+ok('motion.js keeps moving under an OS reduce preference', !/prefers-reduced-motion/.test(motionJs));
 ok('the motion layer no longer loads a second animation library',
   !/window\.Motion/.test(motionJs) && !/window\.Lenis/.test(motionJs));
 ok('no CDN dependency remains', !/unpkg\.com|cdn\.jsdelivr|cdnjs\.cloudflare\.com/.test(indexHtml) && !/unpkg\.com|cdn\.jsdelivr/.test(downloadHtml));
@@ -76,7 +76,8 @@ ok('three.js is preloaded on the homepage', /rel="modulepreload" href="\/vendor\
 ok('the scene disposes its own resources', /renderer\.dispose\(\)/.test(vinylJs) && /texture\.dispose\(\)/.test(vinylJs));
 ok('the scene pauses when hidden or off screen',
   /visibilitychange/.test(vinylJs) && /IntersectionObserver/.test(vinylJs) && /webglcontextlost/.test(vinylJs));
-ok('the scene respects reduced motion', /prefers-reduced-motion: reduce/.test(vinylJs) && /shouldRun = \(\) => !reduce/.test(vinylJs));
+ok('the scene keeps turning under an OS reduce preference',
+  !/prefers-reduced-motion/.test(vinylJs) && /shouldRun = \(\) => !document\.hidden && inView/.test(vinylJs));
 ok('the scene degrades to the CSS record without WebGL', /is-fallback/.test(vinylJs) && /\.stage\.is-fallback \.disc-fallback/.test(homeCss));
 
 /* ── the homepage stays the homepage ────────────────────────────────────── */
