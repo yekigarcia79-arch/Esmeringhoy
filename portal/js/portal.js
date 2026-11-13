@@ -163,6 +163,7 @@ document.querySelectorAll('.tabs .tab').forEach((t) => {
       x.setAttribute('aria-selected', on ? 'true' : 'false');
     });
     renderAuthFields();
+    resetTurnstile();
     mountTurnstile();
     authErr('');
   });
@@ -215,10 +216,12 @@ document.getElementById('authForm').addEventListener('submit', async (e) => {
         resetTurnstile();
         return authErr(r.data.error || 'Could not send the code.');
       }
+      resetTurnstile();
       codeSent = true;
       codeEmail = email;
       authErr('');
       renderAuthFields();
+      mountTurnstile();
       document.getElementById('auCode').focus();
     } catch { authErr('Cannot reach the API. Check the API base.'); }
     finally { finish(); }

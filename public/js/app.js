@@ -2867,7 +2867,7 @@ async function mountTurnstile() {
   if (!slot) return;
   await loadAuthConfig();
 
-  if (!authConfig.turnstileSiteKey) {
+  if (!turnstileNeeded() || !authConfig.turnstileSiteKey) {
     slot.hidden = true;
     return;
   }
@@ -2907,6 +2907,13 @@ function resetTurnstile() {
   if (turnstileWidgetId !== null && window.turnstile) {
     try { window.turnstile.reset(turnstileWidgetId); } catch {}
   }
+}
+
+// The code screen keeps the widget even after a code is sent: Resend goes
+// through the same gated /auth/email/start endpoint.
+function turnstileNeeded() {
+  return authConfig.turnstileRequired
+    && (authMode === 'register' || authMode === 'forgot' || authMode === 'code');
 }
 
 function authNotice(msg) {
@@ -3006,6 +3013,7 @@ function setAuthMode(mode) {
     stopResendCountdown();
     authNotice('');
     hideActivationPending();
+    resetTurnstile();
   }
   authMode = mode;
   if (authOpen) setPath(AUTH_PATH[mode] || '/login', { replace: true });
@@ -3017,6 +3025,7 @@ function setAuthMode(mode) {
 
   // renderAuthFields owns the note copy, including the PBKDF2 line.
   renderAuthFields();
+  if (authMode === 'login' || authMode === 'reset') $('#turnstileSlot').hidden = true;
   authError('');
 }
 
@@ -3670,6 +3679,9 @@ $('#authForm').addEventListener('submit', async (e) => {
       resetTurnstile();
       return;
     }
+
+    // The register call consumed the token; the next challenge must be new.
+    resetTurnstile();
 
     // Registration no longer signs anyone in. The account exists but is inert
     // until the emailed link is opened.
