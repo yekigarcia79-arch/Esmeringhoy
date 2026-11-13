@@ -6,248 +6,160 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#060606">
 <title>Verification · Esmeringhoy</title>
-<link rel="icon" type="image/png" sizes="64x64" href="/img/icon.png">
 <style>
   :root {
     color-scheme: dark;
     --bg: #060606;
     --surface: #0b0b0b;
-    --surface-2: #111111;
     --line: rgba(255, 255, 255, 0.085);
-    --line-2: rgba(255, 255, 255, 0.16);
     --ink: #f7f7f7;
-    --ink-2: #b4b4b4;
     --ink-3: #8a8a8a;
     --ink-4: #616161;
-    --font-ui: "Inter", -apple-system, "Segoe UI", system-ui, sans-serif;
-    --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Consolas, monospace;
-    --r-lg: 14px;
   }
 
   * { box-sizing: border-box; }
-
   html, body { height: 100%; }
 
   body {
     margin: 0;
+    font: 400 14px/1.5 -apple-system, "Segoe UI", system-ui, sans-serif;
+    color: var(--ink);
+    background: var(--bg);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Embed mode: the desktop app frames this page inside its own auth panel
+     and paints the card itself, so the page contributes nothing but the
+     widget. Transparent, no scrollbars, no padding. */
+  body.embed {
+    background: transparent;
     display: grid;
     place-items: center;
-    padding: 22px;
-    background:
-      radial-gradient(120% 90% at 50% 0%, #131313 0%, #060606 62%);
-    color: var(--ink);
-    font: 400 14px/1.5 var(--font-ui);
-    -webkit-font-smoothing: antialiased;
-    text-rendering: optimizeLegibility;
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .widget {
+    width: 100%;
+    display: flex;
+    justify-content: center;
+    min-height: 65px;
+  }
+
+  /* Standalone mode, for opening the URL in a browser. */
+  .shell {
+    display: grid;
+    place-items: center;
+    min-height: 100%;
+    padding: 24px;
   }
 
   .card {
     width: 100%;
     max-width: 372px;
-    padding: 26px 24px 20px;
+    padding: 24px 22px 18px;
     border: 1px solid var(--line);
-    border-radius: var(--r-lg);
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.028), transparent 42%), var(--surface);
-    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6);
+    border-radius: 14px;
+    background: var(--surface);
   }
 
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    margin-bottom: 20px;
-    font-size: 12px;
-    font-weight: 500;
-    letter-spacing: 0.01em;
-    color: var(--ink-2);
-  }
+  .card h1 { margin: 0 0 6px; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+  .card p { margin: 0 0 18px; font-size: 12.5px; line-height: 1.6; color: var(--ink-3); }
+  .card footer { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-4); }
 
-  .brand img {
-    width: 24px;
-    height: 24px;
-    border-radius: 7px;
-    object-fit: cover;
-  }
+  body.embed .shell { display: none; }
+  body:not(.embed) .widget { display: none; }
 
-  .eyebrow {
-    margin: 0 0 8px;
-    font-family: var(--font-mono);
-    font-size: 10px;
-    letter-spacing: 0.16em;
-    text-transform: uppercase;
-    color: var(--ink-4);
-  }
-
-  h1 {
-    margin: 0 0 8px;
-    font-size: 21px;
-    font-weight: 600;
-    letter-spacing: -0.015em;
-    line-height: 1.2;
-  }
-
-  .lede {
-    margin: 0 0 22px;
-    font-size: 12.5px;
-    line-height: 1.6;
-    color: var(--ink-3);
-  }
-
-  .slot {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 68px;
-    padding: 2px 0;
-    border-radius: 10px;
-  }
-
-  .slot[hidden] { display: none; }
-
-  .slot:empty::after {
-    content: "";
-    width: 15px;
-    height: 15px;
-    border: 1.5px solid var(--line-2);
-    border-top-color: var(--ink-2);
-    border-radius: 50%;
-    animation: spin 800ms linear infinite;
-  }
-
-  @keyframes spin { to { transform: rotate(360deg); } }
-
-  .status {
-    min-height: 18px;
-    margin: 14px 0 0;
-    font-size: 11.5px;
-    line-height: 1.5;
-    color: var(--ink-4);
-  }
-
-  .status.bad { color: var(--ink-2); }
-
-  .retry {
-    margin-top: 12px;
-    padding: 8px 15px;
-    border: 1px solid var(--line-2);
-    border-radius: 999px;
-    background: transparent;
-    color: var(--ink-2);
-    font: 500 12px var(--font-ui);
-    cursor: pointer;
-    transition: color 130ms, border-color 130ms, background-color 130ms;
-  }
-
-  .retry:hover { color: var(--ink); border-color: var(--ink-3); background: rgba(255, 255, 255, 0.05); }
-  .retry[hidden] { display: none; }
-
-  footer {
-    margin-top: 22px;
-    padding-top: 14px;
-    border-top: 1px solid var(--line);
-    font-family: var(--font-mono);
-    font-size: 9.5px;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--ink-4);
-  }
+  .status { margin: 10px 0 0; font-size: 11.5px; line-height: 1.5; color: var(--ink-4); min-height: 16px; }
 </style>
 </head>
 <body>
 
-<main class="card">
-  <div class="brand">
-    <img src="/img/mark.jpg" alt="" width="24" height="24">
-    <span>Esmeringhoy</span>
+<!-- Embed: bare widget, nothing else. -->
+<div class="widget" id="widget"></div>
+
+<!-- Standalone: same widget, wrapped for a browser tab. -->
+<div class="shell">
+  <div class="card">
+    <h1>Confirm you're a person</h1>
+    <p>Cloudflare checks that this request is not automated. Nothing about you is stored.</p>
+    <div id="widgetInline"></div>
+    <p class="status" id="status"></p>
+    <footer>Protected by Cloudflare Turnstile</footer>
   </div>
-
-  <p class="eyebrow">One quick check</p>
-  <h1>Confirm you're a person</h1>
-  <p class="lede" id="lede">Cloudflare checks that this request is not automated. It takes a second, and nothing about you is stored.</p>
-
-  <div class="slot" id="slot" aria-live="polite"></div>
-  <p class="status" id="status" role="status"></p>
-  <button class="retry" id="retry" type="button" hidden>Try again</button>
-
-  <footer>Protected by Cloudflare Turnstile</footer>
-</main>
+</div>
 
 <script>
-  // This page is the only place the Turnstile widget can run for the desktop
-  // app: the widget is bound to the hostnames listed on the site key, and the
-  // app's own webview is http://tauri.localhost, which no site key can list.
+  // Turnstile is domain-bound: the widget only issues a token to a page served
+  // from a hostname on the site key's list. The desktop app's own document is
+  // http://tauri.localhost, which no site key can list — so the app frames
+  // this page instead, and the widget runs here, on the real domain.
   //
-  // The desktop opens this page with ?desktop=1 in a small native window and
-  // watches its navigations. On success the page navigates to
-  // /captcha/done#token=… — a fragment, so the token is never sent to a
-  // server — and the app cancels that navigation and reads the token.
+  // In embed mode the token goes to the app over postMessage. Nothing is sent
+  // to a server: the app holds it and passes it to /api/auth/register, which
+  // is the only place it is verified.
   const params = new URLSearchParams(location.search);
-  const desktop = params.get('desktop') === '1';
-  const HANDOFF = '/captcha/done';
+  const embed = params.get('embed') === '1';
+  const theme = params.get('theme') === 'light' ? 'light' : 'dark';
+  if (embed) document.body.classList.add('embed');
 
-  const slot = document.getElementById('slot');
+  const target = document.getElementById(embed ? 'widget' : 'widgetInline');
   const statusEl = document.getElementById('status');
-  const retry = document.getElementById('retry');
-  const lede = document.getElementById('lede');
 
   let widgetId = null;
-  let settled = false;
 
-  function say(text, bad) {
-    statusEl.textContent = text || '';
-    statusEl.classList.toggle('bad', Boolean(bad));
+  function post(message) {
+    if (!embed) return;
+    try { parent.postMessage({ source: 'esmeringhoy-captcha', ...message }, '*'); } catch {}
   }
 
-  function handOff(token) {
-    if (settled) return;
-    settled = true;
-    slot.hidden = true;
-    retry.hidden = true;
-
-    if (desktop) {
-      // A cancelled navigation leaves this document in place, so the status
-      // line stays readable for the moment before the app closes the window.
-      say('Verified. Returning to the app…');
-      location.replace(HANDOFF + '#token=' + encodeURIComponent(token));
-      return;
-    }
-
-    // Opened in a browser rather than by the app: there is nowhere to hand the
-    // token to, and inventing one would be worse than saying so.
-    say('Verified. You can close this tab and return to the app.');
-  }
-
-  function reset() {
-    settled = false;
-    slot.hidden = false;
-    retry.hidden = true;
-    say('');
-    if (widgetId !== null && window.turnstile) {
-      try { window.turnstile.reset(widgetId); } catch {}
-    }
+  function say(text) {
+    if (statusEl) statusEl.textContent = text || '';
   }
 
   function render(sitekey) {
     if (!window.turnstile) return;
     try {
-      widgetId = window.turnstile.render(slot, {
+      widgetId = window.turnstile.render(target, {
         sitekey,
-        theme: 'dark',
+        theme,
         size: 'normal',
         appearance: 'always',
-        callback: handOff,
-        'expired-callback': () => { settled = false; say('The check expired. Try again.'); },
-        'error-callback': () => {
-          settled = false;
-          say('Cloudflare could not run the check. Try again in a moment.', true);
-          retry.hidden = false;
+        callback: (value) => {
+          say(embed ? '' : 'Verified.');
+          post({ type: 'token', token: value });
+        },
+        'expired-callback': () => {
+          say('The check expired.');
+          post({ type: 'expired' });
+        },
+        'timeout-callback': () => {
+          say('The check timed out.');
+          post({ type: 'expired' });
+        },
+        'error-callback': (code) => {
+          say('Cloudflare could not run the check.');
+          post({ type: 'error', code });
+          return true;
         },
       });
+      post({ type: 'ready' });
     } catch (e) {
-      say('The check could not start. Try again.', true);
-      retry.hidden = false;
+      say('The check could not start.');
+      post({ type: 'error', code: 'render' });
     }
   }
+
+  // The app resets after every submit: a Turnstile token is single use, so a
+  // retry needs a fresh challenge rather than a stale token.
+  window.addEventListener('message', (event) => {
+    const data = event.data;
+    if (!data || data.source !== 'esmeringhoy-iframe' || data.type !== 'reset') return;
+    say('');
+    if (widgetId !== null && window.turnstile) {
+      try { window.turnstile.reset(widgetId); } catch {}
+    }
+  });
 
   async function boot() {
     let cfg;
@@ -256,22 +168,23 @@
       if (!res.ok) throw new Error('HTTP ' + res.status);
       cfg = await res.json();
     } catch (e) {
-      say('Could not reach Esmeringhoy. Check your connection and try again.', true);
-      retry.hidden = false;
+      say('Could not reach Esmeringhoy.');
+      post({ type: 'error', code: 'config' });
       return;
     }
 
     if (!cfg || cfg.turnstileRequired !== true) {
-      // The server has the check switched off. Say so plainly instead of
-      // rendering a widget the server would not verify.
-      lede.textContent = 'This server does not ask for a verification challenge.';
-      say('Nothing to do here — return to the app.');
+      // The server has the check switched off. Say so rather than rendering a
+      // widget the server would never verify.
+      say('This server does not ask for a verification challenge.');
+      post({ type: 'disabled' });
       return;
     }
 
     const sitekey = String(cfg.turnstileSiteKey || '').trim();
     if (!sitekey) {
-      say('The server asks for a challenge but has no site key configured.', true);
+      say('No site key is configured on the server.');
+      post({ type: 'error', code: 'sitekey' });
       return;
     }
 
@@ -283,16 +196,11 @@
     script.defer = true;
     script.onload = () => render(sitekey);
     script.onerror = () => {
-      say('Cloudflare could not be reached. Check your connection and try again.', true);
-      retry.hidden = false;
+      say('Cloudflare could not be reached.');
+      post({ type: 'error', code: 'network' });
     };
     document.head.appendChild(script);
   }
-
-  retry.addEventListener('click', () => {
-    if (widgetId !== null && window.turnstile) reset();
-    else location.reload();
-  });
 
   boot();
 </script>
