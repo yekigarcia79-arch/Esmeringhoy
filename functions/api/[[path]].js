@@ -333,6 +333,15 @@ async function handleLogin(ctx, env, request) {
   }
 
   const body = await readJson(request);
+
+  // The bot check runs before the password is even looked at. A token that was
+  // never issued for this origin is worthless, so a scripted login never
+  // reaches the comparison below. It deliberately does not count toward the
+  // per-IP attempt budget: a visitor whose widget failed to load should not be
+  // locked out of their own account for it.
+  const human = await verifyTurnstile(env, body.turnstileToken, ip);
+  if (!human.ok) return jsonAuth({ error: turnstileError(human.reason) }, 403);
+
   const username = String(body.username || '').trim();
   const password = String(body.password || '');
   if (!username || !password) return jsonAuth({ error: 'Enter a username and password.' }, 400);

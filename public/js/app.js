@@ -2913,7 +2913,7 @@ function resetTurnstile() {
 // through the same gated /auth/email/start endpoint.
 function turnstileNeeded() {
   return authConfig.turnstileRequired
-    && (authMode === 'register' || authMode === 'forgot' || authMode === 'code');
+    && (authMode === 'login' || authMode === 'register' || authMode === 'forgot' || authMode === 'code');
 }
 
 function authNotice(msg) {
@@ -3025,7 +3025,7 @@ function setAuthMode(mode) {
 
   // renderAuthFields owns the note copy, including the PBKDF2 line.
   renderAuthFields();
-  if (authMode === 'login' || authMode === 'reset') $('#turnstileSlot').hidden = true;
+  if (authMode === 'reset') $('#turnstileSlot').hidden = true;
   authError('');
 }
 
@@ -3631,7 +3631,7 @@ $('#authForm').addEventListener('submit', async (e) => {
     return authError('The two passwords do not match.');
   }
 
-  if (authMode === 'register') {
+  if (authMode === 'register' || authMode === 'login') {
     await loadAuthConfig();
     if (authConfig.turnstileRequired && !turnstileToken) {
       mountTurnstile();
@@ -3655,7 +3655,7 @@ $('#authForm').addEventListener('submit', async (e) => {
         ...(authMode === 'register' && $('#authEmail').value.trim()
           ? { email: $('#authEmail').value.trim() }
           : {}),
-        ...(authMode === 'register' && turnstileToken ? { turnstileToken } : {}),
+        ...(turnstileToken ? { turnstileToken } : {}),
         ...(authMode === 'register' ? { terms: $('#termsAgree').checked } : {}),
         ...(authMode === 'register' && $('#authInvite').value.trim()
           ? { invite: $('#authInvite').value.trim() }

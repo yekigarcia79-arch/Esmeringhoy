@@ -30,7 +30,8 @@ let codeEmail = '';
 let regMode = 'open';
 
 function turnstileNeeded() {
-  return authConfig.required && (mode === 'register' || (mode === 'code' && !codeSent));
+  return authConfig.required
+    && (mode === 'login' || mode === 'register' || (mode === 'code' && !codeSent));
 }
 
 async function loadAuthConfig() {
@@ -252,7 +253,7 @@ document.getElementById('authForm').addEventListener('submit', async (e) => {
     if (password !== document.getElementById('auPass2').value) return authErr('The two passwords do not match.');
   }
 
-  if (mode === 'register') {
+  if (mode === 'register' || mode === 'login') {
     await loadAuthConfig();
     if (turnstileNeeded() && !turnstileToken) {
       mountTurnstile();
@@ -268,11 +269,12 @@ document.getElementById('authForm').addEventListener('submit', async (e) => {
       if (email) body.email = email;
       const invite = document.getElementById('auInvite').value.trim();
       if (invite) body.invite = invite;
-      if (turnstileToken) body.turnstileToken = turnstileToken;
     }
+    // Login is gated too, so the token travels with either request.
+    if (turnstileToken) body.turnstileToken = turnstileToken;
     const r = await api(API, `/api/auth/${mode === 'register' ? 'register' : 'login'}`, { method: 'POST', body });
     if (!r.ok) {
-      if (mode === 'register') resetTurnstile();
+      resetTurnstile();
       if (/invite/i.test(r.data.error || '')) {
         regMode = 'invite';
         renderAuthFields();
@@ -280,7 +282,7 @@ document.getElementById('authForm').addEventListener('submit', async (e) => {
       }
       return authErr(r.data.error || 'Something went wrong.');
     }
-    if (mode === 'register') resetTurnstile();
+    resetTurnstile();
     if (r.data.pending) {
       document.querySelector('.tabs .tab[data-mode="login"]').click();
       toast(`Account created. Check ${r.data.email || 'your email'} for the activation link.`);
