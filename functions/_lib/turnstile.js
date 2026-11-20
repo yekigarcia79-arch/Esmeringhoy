@@ -13,8 +13,10 @@
 
 const SITEVERIFY = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 
-export function turnstileEnabled(env) {
-  return Boolean(String(env?.TURNSTILE_SECRET_KEY || '').trim());
+// Turnstile is not used. Kept as a function so /auth/config and the callers
+// keep working; it always reports "off", so no widget renders anywhere.
+export function turnstileEnabled(_env) {
+  return false;
 }
 
 export function turnstileSiteKey(env) {
@@ -25,6 +27,9 @@ export function turnstileSiteKey(env) {
 //   skipped:true — no secret configured, nothing to verify.
 //   ok:false     — the token was missing, invalid, reused, or the wrong host.
 export async function verifyTurnstile(env, token, ip) {
+  // No challenge, no token, no call to Cloudflare.
+  return { ok: true, skipped: true };
+  // eslint-disable-next-line no-unreachable
   if (!turnstileEnabled(env)) return { ok: true, skipped: true };
 
   const response = String(token || '').trim();
