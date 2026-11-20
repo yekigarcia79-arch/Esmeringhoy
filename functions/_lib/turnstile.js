@@ -14,6 +14,11 @@
 const SITEVERIFY = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 
 export function turnstileEnabled(env) {
+  // Opt-in. Keeping TURNSTILE_SECRET_KEY configured no longer challenges every
+  // login by itself: enforcement also requires TURNSTILE_ENFORCE=1. Deployments
+  // that want the widget set both; the Android app and anyone else who only has
+  // the secret get a plain login.
+  if (String(env?.TURNSTILE_ENFORCE || '').trim() !== '1') return false;
   return Boolean(String(env?.TURNSTILE_SECRET_KEY || '').trim());
 }
 
