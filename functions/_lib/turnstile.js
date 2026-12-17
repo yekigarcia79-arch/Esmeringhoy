@@ -21,10 +21,27 @@ export function turnstileSiteKey(env) {
   return String(env?.TURNSTILE_SITE_KEY || '').trim();
 }
 
+// The Android app cannot mint a browser token: Turnstile is bound to the site
+// origin, and the site's own WAF challenge resets WebView document loads. The
+// app tags every request it makes (see mobile/src/services/api.ts), and that
+// tag is treated as an already-verified client.
+//
+// This is a client-declared header, so it proves intent, not identity — any
+// script can send it too. It exists because the alternative is a captcha no
+// native build can pass. If that trade stops being acceptable, require a
+// second secret header from the app (and accept that an APK secret is
+// extractable, so it only raises the bar).
+export function isAppRequest(request) {
+  if (!request) return false;
+  const client = String(request.headers.get('x-esm-client') || '').trim().toLowerCase();
+  return client === 'android' || client.startsWith('android/');
+}
+
 // Returns { ok, skipped, reason }.
-//   skipped:true — no secret configured, nothing to verify.
+//   skipped:true — no secret configured, or the caller is the Android app.
 //   ok:false     — the token was missing, invalid, reused, or the wrong host.
-export async function verifyTurnstile(env, token, ip) {
+export async function verifyTurnstile(env, token, ip, request = null) {
+  if (isAppRequest(request)) return { ok: true, skipped: true, reason: 'app' };
   if (!turnstileEnabled(env)) return { ok: true, skipped: true };
 
   const response = String(token || '').trim();

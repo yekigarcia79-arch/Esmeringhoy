@@ -252,7 +252,7 @@ async function handleRegister(ctx, env, request) {
   if (refused) return jsonAuth({ error: refused }, 403);
 
   // Server-side bot check. The widget on the page is a hint; this is the gate.
-  const human = await verifyTurnstile(env, body.turnstileToken, ip);
+  const human = await verifyTurnstile(env, body.turnstileToken, ip, request);
   if (!human.ok) {
     await auth.noteAttempt(env, ip, false);
     return jsonAuth({ error: turnstileError(human.reason) }, 403);
@@ -339,7 +339,7 @@ async function handleLogin(ctx, env, request) {
   // reaches the comparison below. It deliberately does not count toward the
   // per-IP attempt budget: a visitor whose widget failed to load should not be
   // locked out of their own account for it.
-  const human = await verifyTurnstile(env, body.turnstileToken, ip);
+  const human = await verifyTurnstile(env, body.turnstileToken, ip, request);
   if (!human.ok) return jsonAuth({ error: turnstileError(human.reason) }, 403);
 
   const username = String(body.username || '').trim();
@@ -472,7 +472,7 @@ async function handleForgot(env, request) {
 
   const generic = { ok: true, message: 'If that address has an account, a reset link is on its way.' };
 
-  const human = await verifyTurnstile(env, body.turnstileToken, ip);
+  const human = await verifyTurnstile(env, body.turnstileToken, ip, request);
   if (!human.ok) return jsonAuth({ error: turnstileError(human.reason) }, 403);
 
   const perIp = await limits.hit(env, `forgot:${ip}`, 10, 3600);
@@ -832,7 +832,7 @@ export async function onRequest(ctx) {
 
     if (path === '/auth/email/start' && method === 'POST') {
       const body = await readJson(request);
-      const human = await verifyTurnstile(env, body.turnstileToken, auth.clientIp(request));
+      const human = await verifyTurnstile(env, body.turnstileToken, auth.clientIp(request), request);
       if (!human.ok) return jsonAuth({ error: turnstileError(human.reason) }, 403);
 
       const r = await startOtp(env, String(body.email || ''), auth.clientIp(request));
