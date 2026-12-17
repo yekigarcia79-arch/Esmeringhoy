@@ -16,7 +16,7 @@ import { createPlayer } from '../_lib/player.js';
 import { search as itSearch, setRegion, artistPage, albumPage, findMusicVideo, findSongVersion } from '../_lib/innertube.js';
 import { getCatalog, warmCatalog, resolveArtistThumb } from '../_lib/catalog.js';
 import { getLyrics, peekLyrics, forgetLyrics } from '../_lib/lyrics.js';
-import { proxyAudio, proxyVideo, proxyVideoLow } from '../_lib/stream.js';
+import { resolve as resolveStream, proxyAudio, proxyVideo, proxyVideoLow } from '../_lib/stream.js';
 import { fetchSpotifyPlaylist } from '../_lib/spotify-embed.js';
 import * as keys from '../_lib/keys.js';
 import * as limits from '../_lib/limits.js';
@@ -1115,6 +1115,37 @@ export async function onRequest(ctx) {
       }
 
       return proxyAudio(request, videoId, env, { preferOpus });
+    }
+
+    // The phone fetches the audio itself. Cloudflare's egress IP is refused by
+    // the CDN after the first megabyte of a track (403 upstream on every later
+    // range) while a handset on a normal connection pulls all of it, so the
+    // bytes must not travel through the Worker: resolve the signed URL here and
+    // let the app download from the CDN directly.
+    //
+    // shortcut: the bytes are no longer metered by STREAM_MAX_BYTES, because
+    // the Worker never sees them. The per-user request budget below still
+    // caps how often a URL can be minted.
+    if (path.startsWith('/stream-url/') && method === 'GET') {
+      const videoId = path.slice('/stream-url/'.length).split('/')[0];
+      const preferOpus = url.searchParams.get('codec') !== 'aac';
+
+      if (!/^[A-Za-z0-9_-]{5,20}$/.test(videoId)) return json({ error: 'bad id' }, 400);
+
+      if (!(await streamAllowed(env, userId, device, videoId))) {
+        return json({ error: 'That track is not in this device’s player.' }, 403);
+      }
+      if ((await limits.hit(env, `sr:${userId}`, SITE_STREAM_MAX, SITE_STREAM_WINDOW_SEC)).over) {
+        return streamRefusal('requests');
+      }
+
+      try {
+        const entry = await resolveStream(videoId, { env, preferOpus });
+        return json({ url: entry.url, mime: entry.mime, expiresAt: entry.expiresAt });
+      } catch (e) {
+        console.error('[stream-url]', videoId, e?.message || e);
+        return json({ error: 'Could not resolve that track.' }, 502);
+      }
     }
 
     // The other direction: the song behind a music video, for when Audio is
