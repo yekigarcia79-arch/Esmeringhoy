@@ -13,15 +13,15 @@ const ID = /^[A-Za-z0-9_-]{11}$/;
 
 export const isTrackId = (id) => ID.test(String(id || ''));
 
-// hqdefault, not maxresdefault: many uploads have no maxres at all, and a
-// 404 is a broken picture in a preview card and a letter tile in the app. The
-// app's own ladder climbs from this path when a bigger file does exist.
-export const thumbFor = (videoId) => `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+// mqdefault: the one rendition every upload has, and 16:9. hqdefault is 4:3
+// with the frame letterboxed inside it, which puts black bars across the top
+// and bottom of the app's full-screen artwork.
+export const thumbFor = (videoId) => `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`;
 
 export async function sharedTrack(env, videoId) {
   if (!isTrackId(videoId)) return null;
 
-  const cached = await readCache(env, `share2:${videoId}`).catch(() => null);
+  const cached = await readCache(env, `share3:${videoId}`).catch(() => null);
   if (cached?.value?.title) return cached.value;
 
   const info = await player(videoId).catch(() => null);
@@ -34,6 +34,6 @@ export async function sharedTrack(env, videoId) {
     duration: Number(info.durationSec || 0),
     thumb: thumbFor(videoId),
   };
-  await writeCache(env, `share2:${videoId}`, track, Math.floor(Date.now() / 1000) + 86400).catch(() => {});
+  await writeCache(env, `share3:${videoId}`, track, Math.floor(Date.now() / 1000) + 86400).catch(() => {});
   return track;
 }
