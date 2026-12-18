@@ -921,7 +921,7 @@ export async function onRequest(ctx) {
     // Public: what a shared link needs to render — title, artist, picture —
     // from a track id alone. No session, because the whole point of a shared
     // link is that somebody without an account can open it.
-    if (path.startsWith('/track/') && method === 'GET') {
+    if (path.startsWith('/track/') && (method === 'GET' || method === 'HEAD')) {
       const videoId = path.slice('/track/'.length).split('/')[0];
       if (!isTrackId(videoId)) return json({ error: 'Not a track id.' }, 400, CORS_H);
 
@@ -932,7 +932,9 @@ export async function onRequest(ctx) {
 
       const track = await sharedTrack(env, videoId);
       if (!track) return json({ error: 'That track could not be read.' }, 404, CORS_H);
-      return json({ track }, 200, { ...CORS_H, 'cache-control': 'public, max-age=3600' });
+      // no-store: the answer is cheap and already cached in D1, and a cached
+      // copy is how a wrong picture survives a fix.
+      return json({ track }, 200, { ...CORS_H, 'cache-control': 'no-store' });
     }
 
     // Same-origin proxy for the installer binary (see installerInfo above).
