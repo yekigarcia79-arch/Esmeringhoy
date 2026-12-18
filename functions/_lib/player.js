@@ -989,7 +989,9 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
         break;
 
       case 'playlistCreate': playlistCreate(String(msg.name || '')); break;
-      case 'playlistImport': playlistImport(String(msg.name || ''), msg.tracks); break;
+      case 'playlistImport':
+        playlistImport(String(msg.name || ''), msg.tracks, msg.cover);
+        break;
       case 'playlistDelete': playlistDelete(String(msg.id || '')); break;
       case 'playlistRename': playlistRename(String(msg.id || ''), String(msg.name || '')); break;
       case 'playlistAdd': {
