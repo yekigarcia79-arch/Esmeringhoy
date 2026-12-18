@@ -545,7 +545,10 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
   function queuePlayAt(index) {
     if (index < 0 || index >= S.queue.length) return;
     const [t] = S.queue.splice(index, 1);
-    play(t);
+    // A queued track played while a playlist owns the queue is still that
+    // playlist playing: dropping the context here left the queue stale and the
+    // next track free to come from the library.
+    play(t, { keepPlaylist: S.playlistCtx.active });
   }
 
   async function startRadio(seed, { autoplay = false } = {}) {
