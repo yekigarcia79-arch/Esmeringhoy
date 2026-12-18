@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "dev.esmeringhoy.mobile",
+      "sha256_cert_fingerprints": [
+        "8F:66:C5:80:E1:E0:C5:AB:FC:8F:4A:D3:B7:3A:F8:CA:E2:54:C5:8F:B3:78:73:0B:FE:0D:64:AE:E7:FD:23:DC"
+      ]
+    }
+  }
+]
