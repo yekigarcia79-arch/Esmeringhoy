@@ -21,6 +21,7 @@ import { fetchSpotifyPlaylist } from '../_lib/spotify-embed.js';
 import * as keys from '../_lib/keys.js';
 import * as limits from '../_lib/limits.js';
 import { mayStream, registrationRefusal, registrationMode } from '../_lib/access.js';
+import { sharedTrack, isTrackId } from '../_lib/share.js';
 
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
 
@@ -915,6 +916,23 @@ export async function onRequest(ctx) {
     // pinned fallback keeps the button working if GitHub is unreachable.
     if (path === '/download-info' && method === 'GET') {
       return json(await installerInfo(env), 200, CORS_H);
+    }
+
+    // Public: what a shared link needs to render — title, artist, picture —
+    // from a track id alone. No session, because the whole point of a shared
+    // link is that somebody without an account can open it.
+    if (path.startsWith('/track/') && method === 'GET') {
+      const videoId = path.slice('/track/'.length).split('/')[0];
+      if (!isTrackId(videoId)) return json({ error: 'Not a track id.' }, 400, CORS_H);
+
+      const ip = auth.clientIp(request);
+      if ((await limits.hit(env, `tr:${ip}`, 120, 600)).over) {
+        return json({ error: 'Too many requests. Wait a moment.' }, 429, CORS_H);
+      }
+
+      const track = await sharedTrack(env, videoId);
+      if (!track) return json({ error: 'That track could not be read.' }, 404, CORS_H);
+      return json({ track }, 200, { ...CORS_H, 'cache-control': 'public, max-age=3600' });
     }
 
     // Same-origin proxy for the installer binary (see installerInfo above).
