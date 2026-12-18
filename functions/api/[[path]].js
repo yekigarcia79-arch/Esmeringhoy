@@ -1239,7 +1239,7 @@ export async function onRequest(ctx) {
       }
       try {
         const fetched = await fetchSpotifyPlaylist(link);
-        return json({ name: fetched.name, rows: fetched.rows });
+        return json({ name: fetched.name, rows: fetched.rows, cover: fetched.cover || '' });
       } catch (e) {
         return json({ error: e.message || 'could not read that playlist' }, 400);
       }

@@ -73,9 +73,20 @@ export function parseSpotifyEmbed(html) {
   }
   if (!rows.length) throw new Error('no tracks found in that playlist');
 
+  // The playlist's own picture, so an import looks like the thing it came
+  // from instead of a generic list icon. Spotify nests it two different ways
+  // depending on which page shape the embed served.
+  const cover = String(
+    entity?.coverArt?.sources?.[0]?.url ||
+      entity?.visualIdentity?.image?.[0]?.url ||
+      entity?.images?.[0]?.url ||
+      '',
+  ).trim();
+
   return {
     name: String(entity?.title || entity?.name || 'From Spotify').trim().slice(0, 60) || 'From Spotify',
     rows,
+    cover: /^https:\/\//.test(cover) ? cover.slice(0, 500) : '',
   };
 }
 

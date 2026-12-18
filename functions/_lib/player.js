@@ -184,6 +184,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       name: p.name,
       createdAt: p.createdAt,
       count: p.tracks.length,
+      cover: p.cover || '',
       duration,
       thumbs: p.tracks.slice(0, 4).map((t) => t.thumb || ''),
     };
@@ -594,7 +595,12 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     }
   }
 
-  function playlistCreate(rawName) {
+  function cleanCover(raw) {
+    const url = String(raw || '').trim();
+    return /^https:\/\//.test(url) ? url.slice(0, 500) : '';
+  }
+
+  function playlistCreate(rawName, rawCover) {
     const base = core.cleanPlaylistName(rawName);
     let name = base;
     for (let n = 2; ; n++) {
@@ -602,7 +608,13 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       name = `${base} (${n})`;
       if (name.length > 64) { name = name.slice(0, 64); break; }
     }
-    const p = { id: core.newPlaylistId(), name, createdAt: Math.floor(Date.now() / 1000), tracks: [] };
+    const p = {
+      id: core.newPlaylistId(),
+      name,
+      createdAt: Math.floor(Date.now() / 1000),
+      cover: cleanCover(rawCover),
+      tracks: [],
+    };
     S.playlists.push(p);
     S.status = 'Playlist created';
     S.lastPlaylistId = p.id;
@@ -612,12 +624,12 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
   // A whole playlist arriving at once, from a file. Rows that failed to match
   // are dropped by the caller, so this only has to be careful about duplicates
   // and the same 1000-track ceiling playlistAdd enforces.
-  function playlistImport(rawName, tracks) {
+  function playlistImport(rawName, tracks, rawCover) {
     S.lastPlaylistId = '';
     const list = (Array.isArray(tracks) ? tracks : []).filter(validTrack).slice(0, 1000);
     if (!list.length) return '';
 
-    const id = playlistCreate(rawName || 'Imported playlist');
+    const id = playlistCreate(rawName || 'Imported playlist', rawCover);
     const p = findPlaylist(id);
     if (!p) return '';
 
@@ -675,15 +687,23 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     return true;
   }
 
-  function playlistStart(id, index) {
+  function playlistStart(id, index, shuffle = false) {
     const p = findPlaylist(id);
-    if (!p || index < 0 || index >= p.tracks.length) return false;
-    const t = p.tracks[index];
+    if (!p || !p.tracks.length) return false;
+
+    // Play and Shuffle both mean "this playlist and nothing else": the queue is
+    // cleared and the playlist context drives next/prev. Shuffle picks its
+    // first track here and deals the rest of the pass in peekPlaylistNext, so
+    // the order stays inside this playlist and never reaches the library.
+    S.shuffle = !!shuffle;
+    const start = shuffle
+      ? Math.floor(Math.random() * p.tracks.length)
+      : Math.max(0, Math.min(index, p.tracks.length - 1));
+
+    const t = p.tracks[start];
     if (!validTrack(t)) return false;
-    // Starting a playlist replaces everything that was queued: while it
-    // plays, nothing outside the playlist may play.
     S.queue = [];
-    S.playlistCtx = { active: true, id, index, shuffleLeft: [], shufflePassLive: false };
+    S.playlistCtx = { active: true, id, index: start, shuffleLeft: [], shufflePassLive: false };
     play(t, { keepPlaylist: true });
     return true;
   }
@@ -925,7 +945,9 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
         break;
 
       case 'shuffle':
-        S.shuffle = !S.shuffle;
+        // A playlist's Shuffle button sets the mode instead of flipping it, so
+        // pressing it twice cannot leave the list playing in order.
+        S.shuffle = msg.on === undefined ? !S.shuffle : !!msg.on;
         // Shuffle the list once, on the way in. Picking a random index at play
         // time left the queue view showing an order that was not the order
         // anything played in.
@@ -978,7 +1000,9 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       }
       case 'playlistRemove': playlistRemoveAt(String(msg.id || ''), Number(msg.index) || 0); break;
       case 'playlistMove': playlistMove(String(msg.id || ''), Number(msg.index) || 0, Number(msg.delta) || 0); break;
-      case 'playlistPlay': playlistStart(String(msg.id || ''), Number(msg.index) || 0); break;
+      case 'playlistPlay':
+        playlistStart(String(msg.id || ''), Number(msg.index) || 0, Boolean(msg.shuffle));
+        break;
 
       case 'lyricsOffset': setLyricOffset(Number(msg.sec) || 0); break;
       case 'lyricsCycle': cycleLyricsSource(String(msg.from || '')); break;
