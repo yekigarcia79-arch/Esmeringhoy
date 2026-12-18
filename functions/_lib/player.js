@@ -376,10 +376,30 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     // radio, no history spill-over. The playlist decides what comes next,
     // and when it is over the player stops.
     if (S.playlistCtx.active) {
-      const pl = peekPlaylistNext(true);
-      if (pl) {
-        play(pl.track, { keepPlaylist: true });
+      if (S.queue.length) {
+        play(S.queue.shift(), { keepPlaylist: true });
         return;
+      }
+      // Repeat all loops the playlist rather than the library: the queue is
+      // refilled from the same playlist, minus whatever is playing.
+      if (S.repeat === REPEAT_ALL) {
+        const p = findPlaylist(S.playlistCtx.id);
+        if (p && p.tracks.length) {
+          const order = p.tracks.map((_, i) => i);
+          if (S.shuffle) {
+            for (let i = order.length - 1; i > 0; i--) {
+              const j = Math.floor(Math.random() * (i + 1));
+              [order[i], order[j]] = [order[j], order[i]];
+            }
+          }
+          const playing = S.current?.videoId;
+          const rest = order.map((i) => p.tracks[i]).filter((t) => validTrack(t) && t.videoId !== playing);
+          if (rest.length) {
+            S.queue = rest;
+            play(S.queue.shift(), { keepPlaylist: true });
+            return;
+          }
+        }
       }
       S.transport = 'idle';
       S.status = 'Playlist finished';
@@ -429,18 +449,16 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
   function previous() {
     const cx = S.playlistCtx;
     if (cx.active) {
-      const p = findPlaylist(cx.id);
-      if (p && p.tracks.length) {
-        const idx = cx.index < p.tracks.length ? cx.index : p.tracks.length - 1;
-        const pi = idx > 0 ? idx - 1 : 0;
-        const t = p.tracks[pi];
-        if (validTrack(t)) {
-          cx.index = pi;
-          play(t, { keepPlaylist: true, pushHistory: false });
-          return;
-        }
+      // Going back puts the track that was playing at the front of the queue,
+      // so the queue keeps matching what will play next.
+      if (S.history.length) {
+        const back = S.history.pop();
+        if (S.current) S.queue.unshift(S.current);
+        play(back, { keepPlaylist: true, pushHistory: false });
+        return;
       }
-      clearPlaylistMode();
+      S.status = 'Start of the playlist';
+      return;
     }
 
     if (S.history.length) {
@@ -483,12 +501,23 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     return true;
   }
 
+  // While a playlist plays, the queue is the playlist: a track from somewhere
+  // else would be the first thing next() played, which is exactly what the
+  // playlist is supposed to prevent.
   function queueAppend(t) {
+    if (S.playlistCtx.active) {
+      S.status = 'The queue is this playlist while it plays';
+      return;
+    }
     if (!queueInsert(t, false)) return;
     S.status = 'Queued';
   }
 
   function queuePlayNext(t) {
+    if (S.playlistCtx.active) {
+      S.status = 'The queue is this playlist while it plays';
+      return;
+    }
     if (!queueInsert(t, true)) return;
     S.status = 'Up next';
   }
@@ -504,6 +533,12 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
   }
 
   function queueClear() {
+    // The queue is the playlist while one plays; emptying it would stop the
+    // playlist dead at the next track.
+    if (S.playlistCtx.active) {
+      S.status = 'The queue is this playlist while it plays';
+      return;
+    }
     S.queue = [];
   }
 
@@ -687,22 +722,39 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     return true;
   }
 
+  /** The playlist's remaining tracks, in the order they will play. */
+  function playlistOrder(p, fromIndex, shuffle) {
+    const n = p.tracks.length;
+    const order = [];
+    for (let i = 0; i < n; i++) order.push(i);
+    if (shuffle) {
+      for (let i = n - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [order[i], order[j]] = [order[j], order[i]];
+      }
+    }
+    const start = shuffle ? order[0] : Math.max(0, Math.min(fromIndex, n - 1));
+    const rest = (shuffle ? order.slice(1) : order.slice(start + 1))
+      .map((i) => p.tracks[i])
+      .filter(validTrack);
+    return { start, rest };
+  }
+
   function playlistStart(id, index, shuffle = false) {
     const p = findPlaylist(id);
     if (!p || !p.tracks.length) return false;
 
-    // Play and Shuffle both mean "this playlist and nothing else": the queue is
-    // cleared and the playlist context drives next/prev. Shuffle picks its
-    // first track here and deals the rest of the pass in peekPlaylistNext, so
-    // the order stays inside this playlist and never reaches the library.
+    // Play and Shuffle both mean "this playlist and nothing else", and the
+    // playlist becomes the queue: every remaining track is listed in the order
+    // it will play, so the queue screen shows the playlist instead of claiming
+    // to be empty while a playlist is playing. Play keeps the playlist's order,
+    // Shuffle deals a shuffled one.
     S.shuffle = !!shuffle;
-    const start = shuffle
-      ? Math.floor(Math.random() * p.tracks.length)
-      : Math.max(0, Math.min(index, p.tracks.length - 1));
+    const { start, rest } = playlistOrder(p, index, shuffle);
 
     const t = p.tracks[start];
     if (!validTrack(t)) return false;
-    S.queue = [];
+    S.queue = rest;
     S.playlistCtx = { active: true, id, index: start, shuffleLeft: [], shufflePassLive: false };
     play(t, { keepPlaylist: true });
     return true;
