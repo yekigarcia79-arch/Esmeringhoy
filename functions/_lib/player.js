@@ -6,8 +6,23 @@ export const REPEAT_OFF = 0;
 export const REPEAT_ALL = 1;
 export const REPEAT_ONE = 2;
 
+// A place is only worth showing if the track behind it can be drawn: the
+// four fields the shelf needs, nothing else.
+function lightTrack(t) {
+  if (!t || typeof t !== 'object') return null;
+  if (typeof t.videoId !== 'string' || !t.videoId) return null;
+  return {
+    videoId: t.videoId,
+    title: String(t.title || ''),
+    artist: String(t.artist || ''),
+    thumb: String(t.thumb || ''),
+    duration: Math.round(Number(t.duration) || 0),
+  };
+}
+
 // Positions come back from a stored row, so nothing in them is trusted:
-// only the two numbers that describe a place are kept.
+// only the two numbers that describe a place are kept, and the track
+// underneath them.
 function cleanPositions(raw) {
   const out = {};
   if (!raw || typeof raw !== 'object') return out;
@@ -16,7 +31,10 @@ function cleanPositions(raw) {
     const p = Math.round(Number(row.p) || 0);
     const d = Math.round(Number(row.d) || 0);
     if (p < 1 || d <= 0 || p >= d) continue;
-    out[id] = { p, d, at: Math.round(Number(row.at) || 0) };
+    const track = lightTrack(row.track);
+    out[id] = track
+      ? { p, d, at: Math.round(Number(row.at) || 0), track }
+      : { p, d, at: Math.round(Number(row.at) || 0) };
   }
   return out;
 }
@@ -263,6 +281,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       lyricsPending: false,
       lyOffset: S.hasCurrent ? S.lyricOffsets[S.current.videoId] || 0 : 0,
       resume: S.hasCurrent && S.current ? resumeFor(S.current.videoId) : null,
+      continue: continueList(),
       lyricSources: S.lyricSources,
       lyricSourceMeta: SOURCES,
       gain: 1,
@@ -954,7 +973,19 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
   const POSITION_END_SEC = 5;
   const POSITION_MAX = 300;
 
-  function savePosition(videoId, pos, dur) {
+  // The track behind an id: whichever list this track is in right now.
+  function trackById(id) {
+    if (!id) return null;
+    if (S.current && S.current.videoId === id) return S.current;
+    const queued = S.queue.find((t) => t.videoId === id);
+    if (queued) return queued;
+    for (let i = S.history.length - 1; i >= 0; i -= 1) {
+      if (S.history[i].videoId === id) return S.history[i];
+    }
+    return S.mix.find((t) => t.videoId === id) || null;
+  }
+
+  function savePosition(videoId, pos, dur, track) {
     const id = String(videoId || '');
     if (!id) return;
     const p = Math.round(Number(pos) || 0);
@@ -963,7 +994,9 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       delete S.positions[id];
       return;
     }
-    S.positions[id] = { p, d, at: Math.floor(Date.now() / 1000) };
+    const known = lightTrack(track) || lightTrack(trackById(id));
+    const at = Math.floor(Date.now() / 1000);
+    S.positions[id] = known ? { p, d, at, track: known } : { p, d, at };
     const ids = Object.keys(S.positions);
     if (ids.length <= POSITION_MAX) return;
     // The map has no other order, so the least recently touched goes.
@@ -978,6 +1011,16 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
   function resumeFor(videoId) {
     const row = S.positions[String(videoId || '')];
     return row ? { p: row.p, d: row.d } : null;
+  }
+
+  // Newest place first: 'continue listening' is about where the listener
+  // just was, not about the oldest thing left behind.
+  function continueList() {
+    return Object.values(S.positions)
+      .filter((row) => row && row.track && row.track.videoId)
+      .sort((a, b) => (b.at || 0) - (a.at || 0))
+      .slice(0, 12)
+      .map((row) => ({ track: row.track, p: row.p, d: row.d, at: row.at || 0 }));
   }
 
   function setLyricOffset(sec) {
@@ -1186,7 +1229,12 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
 
       case 'lyricsOffset': setLyricOffset(Number(msg.sec) || 0); break;
       case 'savePosition':
-        savePosition(msg.videoId || S.current?.videoId, msg.pos, msg.dur);
+        savePosition(
+          msg.videoId || S.current?.videoId,
+          msg.pos,
+          msg.dur,
+          validTrack(msg.track) ? msg.track : null,
+        );
         break;
       case 'lyricsCycle': cycleLyricsSource(String(msg.from || '')); break;
       case 'setLyricSources':
