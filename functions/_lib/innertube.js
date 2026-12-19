@@ -278,15 +278,24 @@ function relevance(track, wanted, phrase, artistHint) {
   const album = normalize(track.album);
   if (!clean && !title) return 0;
 
+  // The title as typed, versus the title plus decorations. "(Lullaby
+  // Version)" is the same words and a different recording, so it must not
+  // score as the track that was named — otherwise a cover sits where the
+  // song belongs and the radio never gets a look in.
+  const exact = title === phrase;
+  const variant = !exact && clean === phrase;
+
   // "the cure by olivia rodrigo" names both halves; that pair is the answer.
   if (artistHint) {
-    if (clean === phrase && artist.includes(artistHint)) return 140;
-    if (clean === phrase && album.includes(artistHint)) return 135;
-    if (clean === phrase) return 120;
+    if (exact && artist.includes(artistHint)) return 140;
+    if (variant && artist.includes(artistHint)) return 120;
+    if (exact && album.includes(artistHint)) return 135;
+    if (exact) return 115;
+    if (variant) return 100;
   }
-  if (clean === phrase) return 110;
-  if (title === phrase) return 105;
-  if (clean.startsWith(`${phrase} `)) return 95;
+  if (exact) return 110;
+  if (variant) return 100;
+  if (clean.startsWith(`${phrase} `)) return 90;
   if (artist === phrase) return 85;
   if (clean.includes(phrase)) return 75;
   if (phrase.includes(clean) && clean.length > 2) return 70;
