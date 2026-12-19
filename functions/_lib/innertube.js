@@ -379,8 +379,10 @@ export async function searchSimilar(query, limit = 50) {
     out.push(track);
   };
 
-  // What was typed, first and unmissable.
-  scored.filter((entry) => entry.score >= 75).slice(0, 3).forEach((entry) => push(entry.track));
+  // What was typed, first and unmissable — but only the real thing. A
+  // "lullaby version" of the title shares its words and none of its mood, and
+  // this block exists so the named track is on top, not so covers of it are.
+  scored.filter((entry) => entry.score >= 105).slice(0, 3).forEach((entry) => push(entry.track));
 
   const seed = scored[0];
   if (seed && seed.score >= 50) {
