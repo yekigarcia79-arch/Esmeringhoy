@@ -301,6 +301,12 @@ function relevance(track, wanted, phrase, artistHint) {
   if (phrase.includes(clean) && clean.length > 2) return 70;
   if (artist.includes(phrase)) return 65;
 
+  // "hongkong" and "Hong Kong" are the same two words with the space missing,
+  // and the popular recordings are filed with it. Compared with the spaces
+  // gone only once the query is long enough that a match means something.
+  const squash = phrase.replace(/ /g, '');
+  if (squash.length >= 4 && `${clean} ${artist}`.replace(/ /g, '').includes(squash)) return 60;
+
   const hay = `${clean} ${artist} ${album}`;
   let hits = 0;
   for (const token of wanted) if (hay.includes(token)) hits += 1;
@@ -429,26 +435,111 @@ export async function searchSimilar(query, limit = 50) {
  * belong to. The artist lookup runs alongside the radio, not after it, so the
  * card costs nothing extra.
  */
+/** Title and artist with the decorations off, so a song row and the video row
+ *  of the same recording compare equal even though YouTube files them under
+ *  different ids. */
+function trackKey(track) {
+  const title = tidyTitle(track?.title);
+  if (!title) return '';
+  return `${title}|${normalize(primaryArtist(track?.artist))}`;
+}
+
+/**
+ * What the radio should be built from: the popular one, not merely the first
+ * one. "hongkong" has an exact title match by an ambient artist with no views
+ * behind it; seeding the radio from that is how a search for a place came back
+ * with one relevant track and twenty-five that sounded like nothing asked for.
+ */
+function seedTracks(scored) {
+  const usable = scored.filter((entry) => entry.score >= 60);
+  const ranked = [...usable].sort(
+    (a, b) =>
+      (Number(b.track.views) || 0) - (Number(a.track.views) || 0) ||
+      b.score - a.score,
+  );
+
+  const out = [];
+  const artists = new Set();
+  for (const entry of ranked) {
+    const artist = normalize(primaryArtist(entry.track.artist));
+    if (artists.has(artist)) continue;
+    artists.add(artist);
+    out.push(entry.track);
+    if (out.length === 2) break;
+  }
+  if (out.length) return out;
+
+  const first = scored[0];
+  return first && first.score >= 50 ? [first.track] : [];
+}
+
 export async function searchFeed(query, limit = 50) {
-  const scored = scoreSearch(query, await search(query));
-  const seed = scored[0];
-  const usable = Boolean(seed) && seed.score >= 50;
+  // Song rows are art tracks: album audio carrying no view count, so the
+  // popularity YouTube already knows never reached the ranking and a query
+  // that is not a song title led with whichever obscure track shared the
+  // spelling. The video rows for the same query do carry views; they are
+  // fetched alongside the songs, their counts joined on title and artist, and
+  // any popular track the song index never offered is added from there.
+  const [songRows, videoRows] = await Promise.all([
+    search(query),
+    searchVideos(query).catch(() => []),
+  ]);
+
+  const views = new Map();
+  for (const row of videoRows) {
+    const key = trackKey(row);
+    if (!key) continue;
+    if ((Number(row.views) || 0) > (views.get(key) || 0)) views.set(key, Number(row.views) || 0);
+  }
+
+  const pool = [];
+  const byKey = new Map();
+  const seen = new Set();
+  for (const row of songRows) {
+    if (!row.videoId || seen.has(row.videoId)) continue;
+    seen.add(row.videoId);
+    const key = trackKey(row);
+    if (key && byKey.has(key)) continue;
+    if (key) byKey.set(key, pool.length);
+    pool.push({ ...row, views: Number(row.views) || views.get(key) || 0 });
+  }
+  for (const row of videoRows) {
+    if (!row.videoId) continue;
+    const key = trackKey(row);
+    const at = key ? byKey.get(key) : undefined;
+    if (at !== undefined) {
+      // The song entry plays the album audio and stays; the video only lends
+      // it the count that says how popular it is.
+      if (!pool[at].views) pool[at].views = Number(row.views) || 0;
+      continue;
+    }
+    if (seen.has(row.videoId)) continue;
+    seen.add(row.videoId);
+    if (key) byKey.set(key, pool.length);
+    pool.push(row);
+  }
+
+  const scored = scoreSearch(query, pool);
+  const seeds = seedTracks(scored);
 
   const [similar, artist] = await Promise.all([
-    usable ? radio(seed.track.videoId).catch(() => []) : Promise.resolve([]),
-    usable ? artistFor(seed.track) : Promise.resolve(null),
+    Promise.all(seeds.map((track) => radio(track.videoId).catch(() => []))),
+    seeds.length ? artistFor(seeds[0]) : Promise.resolve(null),
   ]);
 
   const out = [];
-  const seen = new Set();
+  const added = new Set();
   const push = (track) => {
-    if (!track || !track.videoId || seen.has(track.videoId)) return;
-    seen.add(track.videoId);
+    if (!track || !track.videoId || added.has(track.videoId)) return;
+    added.add(track.videoId);
     out.push(track);
   };
 
+  // The popular matches first — the one that set the mood, then the rest of
+  // the titles that are really the query — then the songs in the same lane.
+  seeds.forEach(push);
   scored.filter((entry) => entry.score >= 105).slice(0, 3).forEach((entry) => push(entry.track));
-  similar.forEach(push);
+  similar.flat().forEach(push);
   scored.forEach((entry) => push(entry.track));
 
   return { tracks: out.slice(0, limit), artist: artist || null };
