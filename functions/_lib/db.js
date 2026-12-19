@@ -275,7 +275,7 @@ export async function purgeExpiredSessions(env) {
 //
 //   library — the account's own data. Same on every device, changes rarely.
 //   session — what this device is doing. Never shared.
-const LIBRARY_KEYS = new Set(['playlists', 'taste', 'artists', 'searches', 'lyricOffsets', 'lyricSources', 'positions']);
+const LIBRARY_KEYS = new Set(['playlists', 'taste', 'artists', 'searches', 'lyricOffsets', 'lyricSources']);
 
 export function splitDoc(doc) {
   const library = {};

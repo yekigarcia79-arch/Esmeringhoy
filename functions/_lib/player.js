@@ -20,23 +20,28 @@ function lightTrack(t) {
   };
 }
 
-// Positions come back from a stored row, so nothing in them is trusted:
-// only the two numbers that describe a place are kept, and the track
-// underneath them.
-function cleanPositions(raw) {
-  const out = {};
-  if (!raw || typeof raw !== 'object') return out;
-  for (const [id, row] of Object.entries(raw)) {
-    if (!id || !row || typeof row !== 'object') continue;
-    const p = Math.round(Number(row.p) || 0);
-    const d = Math.round(Number(row.d) || 0);
-    if (p < 1 || d <= 0 || p >= d) continue;
-    const track = lightTrack(row.track);
-    out[id] = track
-      ? { p, d, at: Math.round(Number(row.at) || 0), track }
-      : { p, d, at: Math.round(Number(row.at) || 0) };
+// A stored place comes back from a row a client could have written, so none
+// of it is trusted: two numbers and a drawable track, or nothing.
+function cleanPlace(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const p = Math.round(Number(raw.p) || 0);
+  const d = Math.round(Number(raw.d) || 0);
+  const track = lightTrack(raw.track);
+  if (!track || p < 1 || d <= 0 || p >= d) return null;
+  return { track, p, d, at: Math.round(Number(raw.at) || 0) };
+}
+
+// Rows written by the earlier per-track map collapse to the newest one: the
+// app keeps a single place now.
+function newestOf(map) {
+  if (!map || typeof map !== 'object') return null;
+  const rows = Object.values(map).filter(Boolean);
+  rows.sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
+  for (const row of rows) {
+    const place = cleanPlace(row);
+    if (place) return place;
   }
-  return out;
+  return null;
 }
 
 function freshState() {
@@ -75,8 +80,9 @@ function freshState() {
     homePicksSource: 0,
 
     lyricOffsets: {},
-    // Where an unfinished track was left: { p, d, at } per videoId.
-    positions: {},
+    // The one place left behind: the current track's position and length
+    // when the listener stopped. { track, p, d, at } — never a history.
+    place: null,
     lyricSources: DEFAULT_ORDER.slice(),
     taste: {},
     playlistCtx: { active: false, id: '', index: 0, shuffleLeft: [], shufflePassLive: false },
@@ -141,7 +147,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     if (Array.isArray(blob.playlists)) S.playlists = blob.playlists.filter(validPlaylist).slice(0, 200);
     if (Array.isArray(blob.searches)) S.searches = blob.searches.filter((x) => typeof x === 'string').slice(0, 8);
     if (blob.lyricOffsets && typeof blob.lyricOffsets === 'object') S.lyricOffsets = blob.lyricOffsets;
-    if (blob.positions && typeof blob.positions === 'object') S.positions = cleanPositions(blob.positions);
+    S.place = cleanPlace(blob.place) || newestOf(blob.positions);
     if (Array.isArray(blob.lyricSources)) S.lyricSources = sanitizeSources(blob.lyricSources);
     if (blob.taste && typeof blob.taste === 'object') S.taste = blob.taste;
     S.gateSkipped = !!blob.gateSkipped;
@@ -198,7 +204,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       playlists: S.playlists,
       searches: S.searches,
       lyricOffsets: S.lyricOffsets,
-      positions: S.positions,
+      place: S.place,
       lyricSources: S.lyricSources,
       taste: S.taste,
       gateSkipped: S.gateSkipped,
@@ -281,7 +287,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       lyricsPending: false,
       lyOffset: S.hasCurrent ? S.lyricOffsets[S.current.videoId] || 0 : 0,
       resume: S.hasCurrent && S.current ? resumeFor(S.current.videoId) : null,
-      continue: continueList(),
+      saved: savedPlace(),
       lyricSources: S.lyricSources,
       lyricSourceMeta: SOURCES,
       gain: 1,
@@ -390,6 +396,9 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     }
 
     userPaused = false;
+    // A different track takes the deck, so the place left on the old one is
+    // no longer "the song you were playing".
+    if (S.hasCurrent && S.current && S.current.videoId !== track.videoId) S.place = null;
     S.current = { ...track };
     S.hasCurrent = true;
     S.transport = 'loading';
@@ -967,60 +976,42 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     if (!fresh) background(buildMix(S.selectedArtists));
   }
 
-  // A saved place has to be somewhere worth returning to: a few seconds in
-  // is not, and the last few seconds are the end of the song.
+  // Where the listener stopped. One track, one place: whatever is playing now.
+  // Skipping past a song is not a place to return to, so only the current
+  // track is ever written, and the track that was left behind loses its
+  // place the moment something else becomes current.
   const POSITION_MIN_SEC = 3;
   const POSITION_END_SEC = 5;
-  const POSITION_MAX = 300;
 
-  // The track behind an id: whichever list this track is in right now.
-  function trackById(id) {
-    if (!id) return null;
-    if (S.current && S.current.videoId === id) return S.current;
-    const queued = S.queue.find((t) => t.videoId === id);
-    if (queued) return queued;
-    for (let i = S.history.length - 1; i >= 0; i -= 1) {
-      if (S.history[i].videoId === id) return S.history[i];
-    }
-    return S.mix.find((t) => t.videoId === id) || null;
+  function forgetPlace() {
+    S.place = null;
   }
 
   function savePosition(videoId, pos, dur, track) {
     const id = String(videoId || '');
     if (!id) return;
+    // Only the track on the deck can be "the song you were playing".
+    if (!S.hasCurrent || !S.current || S.current.videoId !== id) return;
     const p = Math.round(Number(pos) || 0);
     const d = Math.round(Number(dur) || 0);
     if (p < POSITION_MIN_SEC || d <= 0 || p >= d - POSITION_END_SEC) {
-      delete S.positions[id];
+      S.place = null;
       return;
     }
-    const known = lightTrack(track) || lightTrack(trackById(id));
-    const at = Math.floor(Date.now() / 1000);
-    S.positions[id] = known ? { p, d, at, track: known } : { p, d, at };
-    const ids = Object.keys(S.positions);
-    if (ids.length <= POSITION_MAX) return;
-    // The map has no other order, so the least recently touched goes.
-    ids.sort((a, b) => (S.positions[a].at || 0) - (S.positions[b].at || 0));
-    for (const old of ids.slice(0, ids.length - POSITION_MAX)) delete S.positions[old];
-  }
-
-  function forgetPosition(videoId) {
-    delete S.positions[String(videoId || '')];
+    const known = lightTrack(track) || lightTrack(S.current);
+    if (!known) return;
+    S.place = { track: known, p, d, at: Math.floor(Date.now() / 1000) };
   }
 
   function resumeFor(videoId) {
-    const row = S.positions[String(videoId || '')];
-    return row ? { p: row.p, d: row.d } : null;
+    if (!S.place || !S.place.track || S.place.track.videoId !== String(videoId || '')) return null;
+    return { p: S.place.p, d: S.place.d };
   }
 
-  // Newest place first: 'continue listening' is about where the listener
-  // just was, not about the oldest thing left behind.
-  function continueList() {
-    return Object.values(S.positions)
-      .filter((row) => row && row.track && row.track.videoId)
-      .sort((a, b) => (b.at || 0) - (a.at || 0))
-      .slice(0, 12)
-      .map((row) => ({ track: row.track, p: row.p, d: row.d, at: row.at || 0 }));
+  // What the app shows on launch: the one track that was left unfinished.
+  function savedPlace() {
+    if (!S.place || !S.place.track) return null;
+    return { track: S.place.track, p: S.place.p, d: S.place.d };
   }
 
   function setLyricOffset(sec) {
@@ -1145,7 +1136,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
         break;
       }
       case 'ended':
-        if (S.hasCurrent && S.current) forgetPosition(S.current.videoId);
+        forgetPlace();
         if (S.repeat === REPEAT_ONE && S.hasCurrent) {
           play(S.current, { pushHistory: false, keepPlaylist: S.playlistCtx.active });
         } else {
