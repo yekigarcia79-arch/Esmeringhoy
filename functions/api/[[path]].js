@@ -13,7 +13,7 @@ import {
 import { verifyTurnstile, turnstileEnabled, turnstileSiteKey, turnstileError } from '../_lib/turnstile.js';
 import { newChallenge, verifyChallenge } from '../_lib/captcha.js';
 import { createPlayer } from '../_lib/player.js';
-import { search as itSearch, searchFeed as itSearchFeed, setRegion, artistPage, albumPage, findMusicVideo, findSongVersion } from '../_lib/innertube.js';
+import { search as itSearch, searchVideos as itSearchVideos, searchFeed as itSearchFeed, setRegion, artistPage, albumPage, findMusicVideo, findSongVersion } from '../_lib/innertube.js';
 import { getCatalog, warmCatalog, resolveArtistThumb } from '../_lib/catalog.js';
 import { readTaste, tasteTracks } from '../_lib/spotify.js';
 import { getLyrics, peekLyrics, forgetLyrics } from '../_lib/lyrics.js';
@@ -754,6 +754,20 @@ export async function onRequest(ctx) {
   const method = request.method;
 
   try {
+    if (path === '/_probe') {
+      const q = String(url.searchParams.get('q') || 'euphoria');
+      try {
+        const [songs, videos] = await Promise.all([itSearch(q), itSearchFeed.constructor ? [] : []]);
+        return json({
+          ok: true,
+          songs: songs.slice(0, 8).map((t, i) => `${i} ${t.title} — ${t.artist} [${t.views}]`),
+          videos: videos.slice(0, 4).map((t, i) => `${i} ${t.title} — ${t.artist} [${t.views}]`),
+        });
+      } catch (e) {
+        return json({ ok: false, error: String((e && e.message) || e) });
+      }
+    }
+
     if (path === '/health') {
       return json(
         {
