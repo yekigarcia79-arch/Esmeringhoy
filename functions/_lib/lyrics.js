@@ -261,7 +261,28 @@ const skipKey = (track) => {
   return s.length ? `:s=${[...s].sort().join('+')}` : '';
 };
 
-const lyricsKey = (videoId, order, track) => `lyrics:${videoId}:${orderKey(order)}${skipKey(track)}`;
+/**
+ * A synced payload has to behave like a song: several lines, in time order,
+ * with no minute-long gap in the middle. One "Sumpa man-" line held for the
+ * whole track means the provider matched the wrong recording — its timestamps
+ * are real, they just belong to another edit — and a later source with the
+ * right timing must get the chance instead.
+ */
+function usableSynced(lines) {
+  if (!Array.isArray(lines) || lines.length < 5) return false;
+  let previous = -1;
+  for (const line of lines) {
+    if (!(line.t >= 0) || line.t < previous) return false;
+    previous = line.t;
+  }
+  const gaps = [];
+  for (let i = 1; i < lines.length; i += 1) gaps.push(lines[i].t - lines[i - 1].t);
+  gaps.sort((a, b) => a - b);
+  const median = gaps[Math.floor(gaps.length / 2)];
+  return median <= 15;
+}
+
+const lyricsKey = (videoId, order, track) => `lyrics:v2:${videoId}:${orderKey(order)}${skipKey(track)}`;
 
 // One row per provider per track, holding what that provider actually said.
 // The combined `lyrics:` key answers "what do I show now"; this answers "what
@@ -412,7 +433,7 @@ async function runChain(env, track, key, order) {
       await cachePut(env, key, out, HIT_TTL_SEC);
       return out;
     }
-    if (r.kind === 2 && r.lines?.length) {
+    if (r.kind === 2 && usableSynced(r.lines)) {
       const out = {
         ...empty(),
         synced: true,
