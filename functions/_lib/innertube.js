@@ -600,34 +600,15 @@ export async function searchFeed(query, limit = 50, taste = [], played = []) {
     out.push(track);
   };
 
-  // The tracks the words actually name, most streamed first — "hongkong"
-  // leads with the songs called Hong Kong, not with whatever a market is
-  // playing. What this listener already plays lifts the rest of the list:
-  // an artist that is in their history outranks a bigger stranger, which is
-  // the part of a recommendation that is about them rather than the words.
-  const named = scored.length > 0 && scored[0].score >= 105;
-  const ordered = [...scored];
-  const known = new Set(
-    (Array.isArray(played) ? played : [])
-      .map((name) => normalize(primaryArtist(name)))
-      .filter(Boolean),
-  );
-  if (known.size) {
-    const [head] = ordered;
-    const rest = ordered.slice(1).sort((a, b) => {
-      const aHit = known.has(normalize(primaryArtist(a.track.artist))) ? 1 : 0;
-      const bHit = known.has(normalize(primaryArtist(b.track.artist))) ? 1 : 0;
-      return (
-        bHit - aHit ||
-        (Number(b.track.views) || 0) - (Number(a.track.views) || 0) ||
-        b.score - a.score
-      );
-    });
-    ordered.splice(0, ordered.length, ...(head ? [head] : []), ...rest);
-  }
-  ordered.forEach((entry) => push(entry.track));
-  taste.forEach(push);
+  // Two rows that carry the name — the one being asked about, and the next
+  // most streamed recording of it — and then the music it belongs to. Fifty
+  // uploads that all spell the word is not an answer to "play me this"; the
+  // rest of the page is what that track sounds like, from its own radio, with
+  // the market's chart closing the list.
+  const named = scored.length > 0 && scored[0].score >= 50;
+  scored.slice(0, 2).forEach((entry) => push(entry.track));
   similar.forEach(push);
+  taste.forEach(push);
 
   const tracks = out.slice(0, limit).map((track) => ({
     ...track,
