@@ -70,6 +70,10 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
 
   const inflight = new Set();
   let autoplayArmed = false;
+  // True while the listener has paused: the phone pauses in the native player,
+  // so without this the server keeps arming auto-advance and starts a track
+  // after one that was already finished and paused.
+  let userPaused = false;
   let radioQueued = null;
 
   function background(promise) {
@@ -346,6 +350,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       if (S.history.length > 100) S.history.shift();
     }
 
+    userPaused = false;
     S.current = { ...track };
     S.hasCurrent = true;
     S.transport = 'loading';
@@ -628,7 +633,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       S.queue = filled;
       S.status = S.queue.length ? `Queue: ${S.queue.length} tracks` : 'Queue empty';
 
-      if (autoplay && autoplayArmed) {
+      if (autoplay && autoplayArmed && !userPaused) {
         autoplayArmed = false;
         const first = S.queue.shift();
         if (first) {
@@ -637,6 +642,11 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
         }
         S.transport = 'idle';
         S.status = 'Queue empty';
+      } else if (autoplay && userPaused) {
+        // Paused on purpose: the queue stays filled for when they come back.
+        autoplayArmed = false;
+        S.transport = 'paused';
+        S.status = 'Paused';
       }
     } finally {
       S.radioBusy = false;
@@ -984,6 +994,12 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       }
 
       case 'play': playFromUI(msg.track); break;
+      case 'transport': {
+        userPaused = Boolean(msg.paused);
+        // A pause settles the queue: nothing may start playing behind it.
+        if (userPaused) autoplayArmed = false;
+        break;
+      }
       // An album or a whole profile: queue the rest and start the first. No
       // radio here — the queue is already the thing you asked for.
       case 'playList': {
