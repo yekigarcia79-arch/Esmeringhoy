@@ -572,13 +572,19 @@ export async function searchFeed(query, limit = 50) {
 
   // Views first, then how well the words match: asked for "hongkong", the
   // answer people want is the recordings of it that are actually being
-  // streamed, not whichever obscure upload spells the name exactly.
-  const scored = scoreSearch(query, pool).sort(
-    (a, b) =>
-      (Number(b.track.views) || 0) - (Number(a.track.views) || 0) ||
-      b.score - a.score ||
-      a.index - b.index,
-  );
+  // streamed, not whichever obscure upload spells the name exactly. A query
+  // with nothing but grammar in it ("the") has no match to rank, so it keeps
+  // the order the catalogue sent.
+  const significant = normalize(query).split(' ').filter((word) => word && !NOISE.has(word));
+  const scored = scoreSearch(query, pool);
+  if (significant.length) {
+    scored.sort(
+      (a, b) =>
+        (Number(b.track.views) || 0) - (Number(a.track.views) || 0) ||
+        b.score - a.score ||
+        a.index - b.index,
+    );
+  }
   const seeds = seedTracks(scored);
 
   const [similar, artist] = await Promise.all([
