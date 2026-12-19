@@ -271,6 +271,33 @@ function tidyTitle(title) {
   );
 }
 
+/**
+ * A search row is a title, not a description: "HongKong1 | OFFICIAL VIDEO"
+ * and "Snooze (Official Audio)" are how YouTube files the upload, and the
+ * decoration is what the list was truncating to. Only suffixed noise goes —
+ * "(feat. 王菲)" and "- Part 2" are part of the name.
+ */
+const UPLOAD_NOISE = [
+  /\s*[|｜]\s*(?:official\s*(?:music\s*)?(?:video|audio)|lyric\s*video|music\s*video|visuali[sz]er|lyrics?|audio|mv|m\/v|video)\s*$/i,
+  /\s*[\(\[]\s*(?:official\s*(?:music\s*)?(?:video|audio)|lyric\s*video|music\s*video|visuali[sz]er|lyrics?|audio|mv|m\/v)\s*[\)\]]\s*$/i,
+  /\s+-\s+(?:official\s*(?:music\s*)?(?:video|audio)|lyric\s*video|music\s*video|visuali[sz]er|lyrics?)\s*$/i,
+  // "(4K)" sits after "(Official Video)" often enough that it hides the one
+  // in front of it.
+  /\s*[\(\[]\s*(?:4k|8k|uhd|hd|hq|1080p|720p)\s*[\)\]]\s*$/i,
+];
+
+export function displayTitle(title) {
+  const raw = String(title || '');
+  let out = raw;
+  for (let round = 0; round < 3; round++) {
+    const before = out;
+    for (const pattern of UPLOAD_NOISE) out = out.replace(pattern, '');
+    if (out === before) break;
+  }
+  out = out.replace(/\s{2,}/g, ' ').trim();
+  return out || raw.trim();
+}
+
 function relevance(track, wanted, phrase, artistHint) {
   const title = normalize(track.title);
   const clean = tidyTitle(track.title);
@@ -542,7 +569,8 @@ export async function searchFeed(query, limit = 50) {
   similar.flat().forEach(push);
   scored.forEach((entry) => push(entry.track));
 
-  return { tracks: out.slice(0, limit), artist: artist || null };
+  const tracks = out.slice(0, limit).map((track) => ({ ...track, title: displayTitle(track.title) }));
+  return { tracks, artist: artist || null };
 }
 
 export async function radio(videoId) {
