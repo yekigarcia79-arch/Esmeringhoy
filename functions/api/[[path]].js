@@ -15,7 +15,7 @@ import { newChallenge, verifyChallenge } from '../_lib/captcha.js';
 import { createPlayer } from '../_lib/player.js';
 import { search as itSearch, searchFeed as itSearchFeed, setRegion, artistPage, albumPage, findMusicVideo, findSongVersion } from '../_lib/innertube.js';
 import { getCatalog, warmCatalog, resolveArtistThumb } from '../_lib/catalog.js';
-import { tasteTracks } from '../_lib/spotify.js';
+import { readTaste, tasteTracks } from '../_lib/spotify.js';
 import { getLyrics, peekLyrics, forgetLyrics } from '../_lib/lyrics.js';
 import { resolve as resolveStream, proxyAudio, proxyVideo, proxyVideoLow } from '../_lib/stream.js';
 import { fetchSpotifyPlaylist } from '../_lib/spotify-embed.js';
@@ -1093,8 +1093,10 @@ export async function onRequest(ctx) {
       // music people there actually play instead of another upload that shares
       // the spelling.
       if (body && body.cmd === 'search') {
-        const taste = await tasteTracks(env, countryOf(request)).catch(() => []);
+        const market = countryOf(request);
+        const taste = await readTaste(env, market).catch(() => []);
         if (taste.length) body.taste = taste;
+        else ctx.waitUntil(tasteTracks(env, market).catch(() => []));
       }
 
       const snap = await player.dispatch(body);

@@ -113,9 +113,26 @@ async function resolve(rows, limit) {
   return out;
 }
 
-/** Playable tracks in the order that market is streaming them. */
+const tasteKey = (cc) => `taste:v2:${cc || 'GLOBAL'}`;
+
+/** What is already known about a market, without asking anybody anything. */
+export async function readTaste(env, cc, limit = MAX_TRACKS) {
+  const row = await readCache(env, tasteKey(cc));
+  if (row && row.expiresAt > Date.now() / 1000 && Array.isArray(row.value?.tracks)) {
+    return row.value.tracks.slice(0, limit);
+  }
+  return [];
+}
+
+/**
+ * Playable tracks in the order that market is streaming them.
+ *
+ * Resolving thirty chart rows is thirty searches, which is a background job
+ * and not something a person waits for: a search reads the cache through
+ * readTaste() and this fills it out of the way.
+ */
 export async function tasteTracks(env, cc, limit = MAX_TRACKS) {
-  const key = `taste:v2:${cc || 'GLOBAL'}`;
+  const key = tasteKey(cc);
   const now = Date.now() / 1000;
 
   const row = await readCache(env, key);
