@@ -960,6 +960,19 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     else S.status = 'Lyrics: searching again';
   }
 
+  // The id of the last skip that was acted on, and when. A repeat inside
+  // thirty seconds is the phone retrying the same request.
+  let lastSkip = { id: '', at: 0 };
+
+  function sameRequest(msg) {
+    const id = String(msg?.reqId || '');
+    if (!id) return false;
+    const now = Date.now();
+    if (id === lastSkip.id && now - lastSkip.at < 30000) return true;
+    lastSkip = { id, at: now };
+    return false;
+  }
+
   async function dispatch(msg) {
     const cmd = String(msg?.cmd || '');
 
@@ -1028,7 +1041,14 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       case 'queueMove': queueMove(Number(msg.index) || 0, Number(msg.delta) || 0); break;
       case 'queueClear': queueClear(); break;
 
-      case 'next': next({ pos: Number(msg.pos) || 0, dur: Number(msg.dur) || 0 }); break;
+      case 'next': {
+        // A skip that arrives twice is a retried request, not a second press:
+        // the phone retries when the radio link resets, and without this the
+        // queue moved two rows for one swipe.
+        if (sameRequest(msg)) break;
+        next({ pos: Number(msg.pos) || 0, dur: Number(msg.dur) || 0 });
+        break;
+      }
       case 'ended':
         if (S.repeat === REPEAT_ONE && S.hasCurrent) {
           play(S.current, { pushHistory: false, keepPlaylist: S.playlistCtx.active });
@@ -1036,7 +1056,11 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
           next({ naturalEnd: true });
         }
         break;
-      case 'prev': previous(); break;
+      case 'prev': {
+        if (sameRequest(msg)) break;
+        previous();
+        break;
+      }
       case 'togglePlay': togglePlay(); break;
       case 'transport':
         if (['idle', 'loading', 'playing', 'paused'].includes(msg.state)) setTransport(msg.state);
