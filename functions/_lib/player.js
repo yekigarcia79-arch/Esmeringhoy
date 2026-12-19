@@ -462,7 +462,13 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     }
 
     if (S.history.length) {
-      play(S.history.pop(), { pushHistory: false });
+      // The track being left goes to the front of the queue, so pressing next
+      // replays the one that was just skipped back from. Without it, going
+      // back and then forward again asked the radio for something new and the
+      // track that had been playing never came back.
+      const back = S.history.pop();
+      if (S.current) S.queue.unshift(S.current);
+      play(back, { pushHistory: false });
       return;
     }
     S.status = 'No previous track';
