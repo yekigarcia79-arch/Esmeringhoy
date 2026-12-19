@@ -541,12 +541,18 @@ export async function searchFeed(query, limit = 50) {
     if (key) byKey.set(key, pool.length);
     pool.push({ ...row, views: Number(row.views) || views.get(key) || 0 });
   }
-  // A video row is only a song most of the time: "Hong Kong 4K Drone" and
-  // "Hong Kong — A Symphony of Lights" are travel footage that happens to be
-  // filmed where somebody typed a word. They lend their counts to the songs
-  // that match them and are not added to the list, unless the songs barely
-  // answered and the videos are all there is.
-  const songsAnswered = pool.length >= 8;
+  // A video row is only a song some of the time: "Hong Kong 4K Drone" and
+  // "Hong Kong — A Symphony of Lights" are travel footage filmed where
+  // somebody typed a word. Every video lends its count to the song it matches,
+  // and one joins the list itself only when its title reads like the name of a
+  // track — which is how "HongKong1" gets in with its hundred million views
+  // while the drone film stays out.
+  const phrase = normalize(query).replace(/ /g, '');
+  const looksLikeTrack = (title) => {
+    const words = normalize(title).split(' ').filter(Boolean);
+    if (!words.length || words.length > 3) return false;
+    return words.join('').includes(phrase);
+  };
   for (const row of videoRows) {
     if (!row.videoId) continue;
     const key = trackKey(row);
@@ -557,7 +563,7 @@ export async function searchFeed(query, limit = 50) {
       if (!pool[at].views) pool[at].views = Number(row.views) || 0;
       continue;
     }
-    if (songsAnswered) continue;
+    if (!looksLikeTrack(displayTitle(row.title, row.artist))) continue;
     if (seen.has(row.videoId)) continue;
     seen.add(row.videoId);
     if (key) byKey.set(key, pool.length);
