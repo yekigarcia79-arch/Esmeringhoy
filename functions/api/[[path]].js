@@ -14,7 +14,7 @@ import { verifyTurnstile, turnstileEnabled, turnstileSiteKey, turnstileError } f
 import { newChallenge, verifyChallenge } from '../_lib/captcha.js';
 import { createPlayer } from '../_lib/player.js';
 import { search as itSearch, searchFeed as itSearchFeed, setRegion, artistPage, albumPage, findMusicVideo, findSongVersion } from '../_lib/innertube.js';
-import { getCatalog, warmCatalog, regionForQuery, resolveArtistThumb, trendingFor } from '../_lib/catalog.js';
+import { getCatalog, warmCatalog, resolveArtistThumb } from '../_lib/catalog.js';
 import { getLyrics, peekLyrics, forgetLyrics } from '../_lib/lyrics.js';
 import { resolve as resolveStream, proxyAudio, proxyVideo, proxyVideoLow } from '../_lib/stream.js';
 import { fetchSpotifyPlaylist } from '../_lib/spotify-embed.js';
@@ -1087,16 +1087,6 @@ export async function onRequest(ctx) {
     if (path === '/cmd' && method === 'POST') {
       const body = await readJson(request);
       const { player, libraryJson } = await loadPlayer(ctx, env, userId, device);
-
-      // "hongkong" is a question about a place, so it is answered with that
-      // market's own feed instead of the tracks that happen to share the word.
-      if (body && body.cmd === 'search') {
-        const region = regionForQuery(body.q);
-        if (region) {
-          const trending = await trendingFor(env, region).catch(() => []);
-          if (trending.length) body.regionTracks = trending;
-        }
-      }
 
       const snap = await player.dispatch(body);
       await persist(env, userId, device, player, libraryJson);
