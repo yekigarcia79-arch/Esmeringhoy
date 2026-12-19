@@ -511,7 +511,7 @@ function seedTracks(scored) {
   return [first.track];
 }
 
-export async function searchFeed(query, limit = 50, taste = []) {
+export async function searchFeed(query, limit = 50, taste = [], played = []) {
   // Song rows are art tracks: album audio carrying no view count, so the
   // popularity YouTube already knows never reached the ranking and a query
   // that is not a song title led with whichever obscure track shared the
@@ -600,19 +600,33 @@ export async function searchFeed(query, limit = 50, taste = []) {
     out.push(track);
   };
 
-  // A search for a name that is not a song ("hongkong") used to answer with
-  // fifty uploads that merely spell it. When the words do not name a track,
-  // the market's own chart leads and the spellings follow; when they do name
-  // one, that track leads and the chart fills the rest. The radio is last, for
-  // whatever room is left.
+  // The tracks the words actually name, most streamed first — "hongkong"
+  // leads with the songs called Hong Kong, not with whatever a market is
+  // playing. What this listener already plays lifts the rest of the list:
+  // an artist that is in their history outranks a bigger stranger, which is
+  // the part of a recommendation that is about them rather than the words.
   const named = scored.length > 0 && scored[0].score >= 105;
-  if (named) {
-    scored.forEach((entry) => push(entry.track));
-    taste.forEach(push);
-  } else {
-    taste.forEach(push);
-    scored.forEach((entry) => push(entry.track));
+  const ordered = [...scored];
+  const known = new Set(
+    (Array.isArray(played) ? played : [])
+      .map((name) => normalize(primaryArtist(name)))
+      .filter(Boolean),
+  );
+  if (known.size) {
+    const [head] = ordered;
+    const rest = ordered.slice(1).sort((a, b) => {
+      const aHit = known.has(normalize(primaryArtist(a.track.artist))) ? 1 : 0;
+      const bHit = known.has(normalize(primaryArtist(b.track.artist))) ? 1 : 0;
+      return (
+        bHit - aHit ||
+        (Number(b.track.views) || 0) - (Number(a.track.views) || 0) ||
+        b.score - a.score
+      );
+    });
+    ordered.splice(0, ordered.length, ...(head ? [head] : []), ...rest);
   }
+  ordered.forEach((entry) => push(entry.track));
+  taste.forEach(push);
   similar.forEach(push);
 
   const tracks = out.slice(0, limit).map((track) => ({
