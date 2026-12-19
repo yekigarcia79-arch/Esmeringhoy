@@ -487,32 +487,18 @@ function trackKey(track) {
 }
 
 /**
- * What the radio should be built from: the popular one, not merely the first
- * one. "hongkong" has an exact title match by an ambient artist with no views
- * behind it; seeding the radio from that is how a search for a place came back
- * with one relevant track and twenty-five that sounded like nothing asked for.
+ * What the radio is built from: the match at the top of the list.
+ *
+ * It used to be the most-viewed match, which read as popularity until a
+ * search for "hongkong" found a Vietnamese upload with more views than the
+ * Hong Kong one and filled thirty rows with Vietnamese ballads. The list is
+ * already ordered by views within the same match, so the first entry is both
+ * the closest match and the popular one.
  */
 function seedTracks(scored) {
-  const usable = scored.filter((entry) => entry.score >= 60);
-  const ranked = [...usable].sort(
-    (a, b) =>
-      (Number(b.track.views) || 0) - (Number(a.track.views) || 0) ||
-      b.score - a.score,
-  );
-
-  const out = [];
-  const artists = new Set();
-  for (const entry of ranked) {
-    const artist = normalize(primaryArtist(entry.track.artist));
-    if (artists.has(artist)) continue;
-    artists.add(artist);
-    out.push(entry.track);
-    if (out.length === 2) break;
-  }
-  if (out.length) return out;
-
   const first = scored[0];
-  return first && first.score >= 50 ? [first.track] : [];
+  if (!first || first.score < 50) return [];
+  return [first.track];
 }
 
 export async function searchFeed(query, limit = 50) {
@@ -565,7 +551,7 @@ export async function searchFeed(query, limit = 50) {
   const seeds = seedTracks(scored);
 
   const [similar, artist] = await Promise.all([
-    Promise.all(seeds.map((track) => radio(track.videoId).catch(() => []))),
+    seeds.length ? radio(seeds[0].videoId).catch(() => []) : Promise.resolve([]),
     seeds.length ? artistFor(seeds[0]) : Promise.resolve(null),
   ]);
 
@@ -581,7 +567,7 @@ export async function searchFeed(query, limit = 50) {
   // the titles that are really the query — then the songs in the same lane.
   seeds.forEach(push);
   scored.filter((entry) => entry.score >= 105).slice(0, 3).forEach((entry) => push(entry.track));
-  similar.flat().forEach(push);
+  similar.forEach(push);
   scored.forEach((entry) => push(entry.track));
 
   const tracks = out
