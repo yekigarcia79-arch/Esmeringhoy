@@ -948,7 +948,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
           // Both halves at once: a name search should offer the artist as well
           // as their tracks, without paying for two round trips in a row.
           const [found, artists] = await Promise.all([
-            it.search(q),
+            it.searchSimilar(q),
             it.searchArtists(q).catch(() => []),
           ]);
           S.results = found;

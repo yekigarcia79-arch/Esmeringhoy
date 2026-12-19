@@ -13,7 +13,7 @@ import {
 import { verifyTurnstile, turnstileEnabled, turnstileSiteKey, turnstileError } from '../_lib/turnstile.js';
 import { newChallenge, verifyChallenge } from '../_lib/captcha.js';
 import { createPlayer } from '../_lib/player.js';
-import { search as itSearch, setRegion, artistPage, albumPage, findMusicVideo, findSongVersion } from '../_lib/innertube.js';
+import { search as itSearch, searchSimilar as itSearchSimilar, setRegion, artistPage, albumPage, findMusicVideo, findSongVersion } from '../_lib/innertube.js';
 import { getCatalog, warmCatalog, resolveArtistThumb } from '../_lib/catalog.js';
 import { getLyrics, peekLyrics, forgetLyrics } from '../_lib/lyrics.js';
 import { resolve as resolveStream, proxyAudio, proxyVideo, proxyVideoLow } from '../_lib/stream.js';
@@ -620,7 +620,7 @@ async function handleV1(ctx, env, request, url, path, method) {
     if (!q) return json({ error: 'Pass ?q= a search string.' }, 400, CORS_H);
     setRegion(countryOf(request));
     try {
-      return json({ tracks: await itSearch(q) }, 200, CORS_H);
+      return json({ tracks: await itSearchSimilar(q) }, 200, CORS_H);
     } catch (e) {
       return json({ error: 'Search failed', detail: e?.message || String(e) }, 502, CORS_H);
     }

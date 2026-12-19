@@ -236,6 +236,163 @@ export async function search(query) {
   return extractTracks(data);
 }
 
+// --------------------------------------------------------------- ranking
+// YouTube Music answers with what it thinks is relevant, which is not the same
+// as what was typed: a search for "the cure olivia rodrigo" comes back with an
+// unrelated track by a third artist in the top five. The ordering below is the
+// part the API leaves to the client.
+
+const NOISE = new Set([
+  'the', 'a', 'an', 'of', 'and', 'in', 'on', 'for', 'to', 'by', 'with', 'from',
+  'feat', 'ft', 'vs', 'remix', 'version', 'edit', 'live', 'official', 'audio',
+  'video', 'hd', 'lyrics', 'album',
+]);
+
+/** Case, accents and punctuation off, so "Beyoncé" and "beyonce" compare. */
+function normalize(text) {
+  return String(text || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+/**
+ * A title without its decorations: "(feat. X)", "[Remix]", "- Remastered".
+ * "The Cure (80s Mix)" has to compare equal to a search for "the cure".
+ */
+function tidyTitle(title) {
+  return normalize(
+    String(title || '')
+      .replace(/\([^)]*\)/g, ' ')
+      .replace(/\[[^\]]*\]/g, ' ')
+      .replace(/\s+-\s+.*$/, ' '),
+  );
+}
+
+function relevance(track, wanted, phrase, artistHint) {
+  const title = normalize(track.title);
+  const clean = tidyTitle(track.title);
+  const artist = normalize(track.artist);
+  const album = normalize(track.album);
+  if (!clean && !title) return 0;
+
+  // "the cure by olivia rodrigo" names both halves; that pair is the answer.
+  if (artistHint) {
+    if (clean === phrase && artist.includes(artistHint)) return 140;
+    if (clean === phrase && album.includes(artistHint)) return 135;
+    if (clean === phrase) return 120;
+  }
+  if (clean === phrase) return 110;
+  if (title === phrase) return 105;
+  if (clean.startsWith(`${phrase} `)) return 95;
+  if (artist === phrase) return 85;
+  if (clean.includes(phrase)) return 75;
+  if (phrase.includes(clean) && clean.length > 2) return 70;
+  if (artist.includes(phrase)) return 65;
+
+  const hay = `${clean} ${artist} ${album}`;
+  let hits = 0;
+  for (const token of wanted) if (hay.includes(token)) hits += 1;
+  const coverage = hits / wanted.length;
+  if (coverage === 1) return 50;
+  if (coverage >= 0.75) return 35;
+  if (coverage >= 0.5) return 20;
+  // A single word in common is how the unrelated ones used to get in.
+  return 0;
+}
+
+/**
+ * Exact match first, then tracks by that artist, then anything that shares the
+ * words that were typed. Results with nothing in common are dropped; the view
+ * count breaks ties when YouTube sends one (it does for videos, not songs, so
+ * otherwise the server's own order — which already leans popular — stands).
+ */
+export function rankSearch(query, tracks) {
+  return scoreSearch(query, tracks).map((entry) => entry.track);
+}
+
+/** The same ordering, with the score kept so callers can tell a real match
+ *  (the track that was named) from a track that merely shares a word. */
+export function scoreSearch(query, tracks) {
+  const list = Array.isArray(tracks) ? tracks : [];
+  if (list.length < 2) return list.map((track) => ({ track, score: 0 }));
+
+  const text = String(query || '').trim();
+  // "the cure by olivia rodrigo" and "the cure - olivia rodrigo" both name a
+  // song and who sings it; the title half is what has to match exactly.
+  let artistHint = '';
+  let phrase = normalize(text);
+  for (const pattern of [/\s+(?:by|from)\s+(\S.*)$/i, /\s+-\s+(\S.*)$/]) {
+    const hit = pattern.exec(text);
+    if (!hit) continue;
+    const head = normalize(text.slice(0, hit.index));
+    if (!head) continue;
+    artistHint = normalize(hit[1]);
+    phrase = head;
+    break;
+  }
+  if (!phrase) return list;
+
+  const words = phrase.split(' ').filter(Boolean);
+  const significant = words.filter((word) => !NOISE.has(word));
+  const wanted = significant.length ? significant : words;
+
+  const scored = list.map((track, index) => ({
+    track,
+    index,
+    score: relevance(track, wanted, phrase, artistHint),
+  }));
+  const relevant = scored.filter((entry) => entry.score > 0);
+  if (!relevant.length) return list.map((track) => ({ track, score: 0 }));
+
+  relevant.sort(
+    (a, b) =>
+      b.score - a.score ||
+      (Number(b.track.views) || 0) - (Number(a.track.views) || 0) ||
+      a.index - b.index,
+  );
+  return relevant;
+}
+
+export async function searchRanked(query) {
+  return rankSearch(query, await search(query));
+}
+
+/**
+ * Fifty tracks that sound like the one that was searched.
+ *
+ * A title search answers "which recordings are called this"; what people
+ * actually want is "play me more of this". The first two or three results are
+ * the ones that match what was typed, and the rest come from YouTube Music's
+ * own radio for the best of them — the same graph the desktop app's radio
+ * uses, so the mood and the era line up instead of the words.
+ */
+export async function searchSimilar(query, limit = 50) {
+  const scored = scoreSearch(query, await search(query));
+  const out = [];
+  const seen = new Set();
+  const push = (track) => {
+    if (!track || !track.videoId || seen.has(track.videoId)) return;
+    seen.add(track.videoId);
+    out.push(track);
+  };
+
+  // What was typed, first and unmissable.
+  scored.filter((entry) => entry.score >= 75).slice(0, 3).forEach((entry) => push(entry.track));
+
+  const seed = scored[0];
+  if (seed && seed.score >= 50) {
+    const similar = await radio(seed.track.videoId).catch(() => []);
+    similar.forEach(push);
+  }
+
+  // Whatever else matched stays at the end, behind the songs in the same lane.
+  scored.forEach((entry) => push(entry.track));
+  return out.slice(0, limit);
+}
+
 export async function radio(videoId) {
   const body = {
     context: context(WEB_REMIX),
