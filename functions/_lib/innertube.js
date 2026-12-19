@@ -30,6 +30,10 @@ export function setRegion(code) {
   if (code && /^[A-Z]{2}$/.test(code)) _gl = code;
 }
 
+export function getRegion() {
+  return _gl;
+}
+
 function context(client, extra = {}, gl = _gl) {
   return {
     client: {

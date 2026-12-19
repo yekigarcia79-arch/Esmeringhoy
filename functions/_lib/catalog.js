@@ -34,6 +34,61 @@ export function regionName(cc) {
   }
 }
 
+// Typing a place asks "what is playing there", not "which track is spelled
+// like this": "hongkong" answered with thirty recordings called Hongkong by
+// artists nobody there has heard of. A place name now opens that market's own
+// feed, where the tracks are the ones people are actually streaming.
+const REGION_ALIASES = {
+  hk: 'HK', hongkong: 'HK', kowloon: 'HK',
+  uk: 'GB', gb: 'GB', britain: 'GB', england: 'GB', scotland: 'GB', wales: 'GB',
+  uae: 'AE', dubai: 'AE', emirates: 'AE',
+  korea: 'KR', southkorea: 'KR', kpop: 'KR',
+  pinoy: 'PH', opm: 'PH',
+  macau: 'MO', macao: 'MO',
+};
+
+const squash = (text) => String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+
+let regionIndex = null;
+
+function regions() {
+  if (regionIndex) return regionIndex;
+  const map = new Map();
+  for (const [cc, name] of Object.entries(COUNTRY_NAMES)) {
+    // "Hong Kong, China" is typed "hongkong", and sometimes with the suffix.
+    map.set(squash(String(name).split(',')[0]), cc);
+    map.set(squash(name), cc);
+  }
+  for (const [alias, cc] of Object.entries(REGION_ALIASES)) map.set(alias, cc);
+  regionIndex = map;
+  return map;
+}
+
+/** The market a query names, or '' when it names anything else. */
+export function regionForQuery(query) {
+  const key = squash(query);
+  if (!key) return '';
+  return regions().get(key) || '';
+}
+
+/** What is playing in that market right now, filling the cache if it is cold. */
+export async function trendingFor(env, cc) {
+  const home = it.getRegion();
+  try {
+    const cat = await getCatalog(env, cc);
+    const cached = cat.trending?.tracks || [];
+    if (cached.length) return cached;
+
+    await warmCatalog(env, cat, cc);
+    const warmed = await getCatalog(env, cc);
+    return warmed.trending?.tracks || [];
+  } finally {
+    // The market is a module-level in the client; the next request in this
+    // isolate belongs to whoever is listening, not to the place just searched.
+    it.setRegion(home);
+  }
+}
+
 const cacheKey = (cc) => `catalog:v3:${cc}`;
 
 async function fetchArtists(cc = 'GLOBAL') {

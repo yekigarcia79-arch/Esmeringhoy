@@ -949,11 +949,20 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
           // and the artist those tracks belong to. The artist is looked up from
           // the winning track, not from the words typed — searching a song title
           // used to offer whichever artist shared its name.
-          const feed = await it.searchFeed(q);
-          const found = feed.tracks;
-          S.results = found;
-          S.artistHit = feed.artist || null;
-          S.status = found.length ? `${found.length} results` : `No results for “${q}”`;
+          // A place name was typed, so the answer is what is playing there —
+          // resolved by the caller, which is where the market cache lives.
+          const region = Array.isArray(msg.regionTracks) ? msg.regionTracks : [];
+          if (region.length) {
+            S.results = region.slice(0, 50);
+            S.artistHit = null;
+            S.status = `${S.results.length} results`;
+          } else {
+            const feed = await it.searchFeed(q);
+            const found = feed.tracks;
+            S.results = found;
+            S.artistHit = feed.artist || null;
+            S.status = found.length ? `${found.length} results` : `No results for “${q}”`;
+          }
         } catch (e) {
           S.status = 'Search failed';
           S.error = e.message;
