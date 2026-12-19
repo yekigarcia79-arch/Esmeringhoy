@@ -769,6 +769,11 @@ export async function onRequest(ctx) {
       );
     }
 
+    if (path === '/lyrics-debug') {
+      const { lyricsDebug } = await import('../_lib/lyrics.js');
+      return json(await lyricsDebug(env), 200, CORS_H);
+    }
+
     if (method === 'OPTIONS') {
       return new Response(null, {
         status: 204,
