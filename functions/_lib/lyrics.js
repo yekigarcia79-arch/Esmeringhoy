@@ -352,12 +352,31 @@ export async function forgetLyrics(env, track, order) {
 
 const running = new Set();
 
+// TEMPORARY: what the snapshot asked about and what the cache had for it.
+export async function rememberTrack(env, track, cached) {
+  try {
+    await writeCache(env, 'lyrics:dbg:state', {
+      current: track,
+      cached: cached
+        ? {
+            synced: Boolean(cached.synced),
+            lines: (cached.lines || []).length,
+            plain: (cached.plain || '').length,
+            notFound: Boolean(cached.notFound),
+            source: cached.source || '',
+          }
+        : null,
+    }, Date.now() / 1000 + 3600);
+  } catch {}
+}
+
 // TEMPORARY: what the last lookup was asked and what it answered, so a phone
 // that says "no timed lyrics" can be read from outside.
 export async function lyricsDebug(env) {
   const track = await cacheGet(env, 'lyrics:dbg:track').catch(() => null);
   const answer = await cacheGet(env, 'lyrics:dbg:out').catch(() => null);
-  return { track, answer };
+  const state = await cacheGet(env, 'lyrics:dbg:state').catch(() => null);
+  return { state, track, answer };
 }
 
 export async function getLyrics(env, track, order) {
