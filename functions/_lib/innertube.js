@@ -576,7 +576,18 @@ export async function searchFeed(query, limit = 50, taste = [], played = []) {
   // with nothing but grammar in it ("the") has no match to rank, so it keeps
   // the order the catalogue sent.
   const significant = normalize(query).split(' ').filter((word) => word && !NOISE.has(word));
-  const scored = scoreSearch(query, pool);
+
+  // A row whose "artist" is the track's own name is a channel wearing the
+  // title — "euphoria — euphoria", sixty million views and no song under it.
+  // YouTube's own page never lists those as a result, and they were taking
+  // the top spot and seeding the radio with their scene.
+  const isChannel = (track) => {
+    const name = normalize(primaryArtist(track?.artist));
+    if (!name) return true;
+    return name === tidyTitle(track?.title);
+  };
+
+  const scored = scoreSearch(query, pool).filter((entry) => !isChannel(entry.track));
   if (significant.length) {
     scored.sort(
       (a, b) =>
