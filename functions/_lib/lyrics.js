@@ -119,7 +119,20 @@ async function lrclib(t) {
     const idx = bestDurationIdx(t.durationSec, list.map((x) => Number(x?.duration ?? -1)));
     if (idx >= 0) {
       const hit = take(list[idx]);
-      if (hit) return hit;
+      if (hit && hit.kind === 2) return hit;
+    }
+    // The uploads of one song disagree about how long it is — a single edit
+    // runs 235 s, its remaster 268 s — and the exact-duration entry is often
+    // the one with no timecodes. Walk the rest by closeness and take the first
+    // entry that is actually timed.
+    const ordered = [...list].sort(
+      (a, b) =>
+        Math.abs(Number(a?.duration ?? -1) - t.durationSec) -
+        Math.abs(Number(b?.duration ?? -1) - t.durationSec),
+    );
+    for (const entry of ordered) {
+      const hit = take(entry);
+      if (hit && (hit.kind === 2 || hit.kind === 3)) return hit;
     }
   }
   return plain ? { kind: 1, plain } : { kind: 0 };
