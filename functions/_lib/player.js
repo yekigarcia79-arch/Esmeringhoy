@@ -949,7 +949,8 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
           // and the artist those tracks belong to. The artist is looked up from
           // the winning track, not from the words typed — searching a song title
           // used to offer whichever artist shared its name.
-          const feed = await it.searchFeed(q);
+          const taste = Array.isArray(msg.taste) ? msg.taste : [];
+          const feed = await it.searchFeed(q, 50, taste);
           const found = feed.tracks;
           S.results = found;
           S.artistHit = feed.artist || null;

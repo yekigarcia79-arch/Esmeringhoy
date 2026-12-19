@@ -511,7 +511,7 @@ function seedTracks(scored) {
   return [first.track];
 }
 
-export async function searchFeed(query, limit = 50) {
+export async function searchFeed(query, limit = 50, taste = []) {
   // Song rows are art tracks: album audio carrying no view count, so the
   // popularity YouTube already knows never reached the ranking and a query
   // that is not a song title led with whichever obscure track shared the
@@ -600,11 +600,19 @@ export async function searchFeed(query, limit = 50) {
     out.push(track);
   };
 
-  // The matches first, most streamed first — every one of them, because a
-  // query that already has fifty recordings of itself does not need a radio
-  // from somewhere else. The radio fills what is left at the bottom, which is
-  // where a vibe belongs when the names do not fill the page.
-  scored.forEach((entry) => push(entry.track));
+  // A search for a name that is not a song ("hongkong") used to answer with
+  // fifty uploads that merely spell it. When the words do not name a track,
+  // the market's own chart leads and the spellings follow; when they do name
+  // one, that track leads and the chart fills the rest. The radio is last, for
+  // whatever room is left.
+  const named = scored.length > 0 && scored[0].score >= 105;
+  if (named) {
+    scored.forEach((entry) => push(entry.track));
+    taste.forEach(push);
+  } else {
+    taste.forEach(push);
+    scored.forEach((entry) => push(entry.track));
+  }
   similar.forEach(push);
 
   const tracks = out.slice(0, limit).map((track) => ({
