@@ -286,7 +286,11 @@ const UPLOAD_NOISE = [
   /\s*[\(\[]\s*(?:4k|8k|uhd|hd|hq|1080p|720p)\s*[\)\]]\s*$/i,
 ];
 
-export function displayTitle(title) {
+// One pipe segment that is nothing but the upload's own label.
+const NOISE_SEGMENT =
+  /^(?:official\s*(?:music\s*)?(?:video|audio|mv|visuali[sz]er)|lyric\s*video|music\s*video|visuali[sz]er|lyrics?|audio|hd|hq|4k|8k|m\/v|mv)$/i;
+
+export function displayTitle(title, artist = '') {
   const raw = String(title || '');
   let out = raw;
   for (let round = 0; round < 3; round++) {
@@ -294,6 +298,17 @@ export function displayTitle(title) {
     for (const pattern of UPLOAD_NOISE) out = out.replace(pattern, '');
     if (out === before) break;
   }
+
+  // "HongKong1 | OFFICIAL MV | Plan B" is a title plus two labels; the row
+  // already prints the artist, so what is left of a piped title is the name.
+  if (/[|｜]/.test(out)) {
+    const parts = out.split(/[|｜]/).map((part) => part.trim()).filter(Boolean);
+    const keep = parts.filter((part) => !NOISE_SEGMENT.test(part));
+    const want = normalize(artist);
+    while (keep.length > 1 && want && normalize(keep[keep.length - 1]).includes(want)) keep.pop();
+    if (keep.length) out = keep[0];
+  }
+
   out = out.replace(/\s{2,}/g, ' ').trim();
   return out || raw.trim();
 }
@@ -569,7 +584,9 @@ export async function searchFeed(query, limit = 50) {
   similar.flat().forEach(push);
   scored.forEach((entry) => push(entry.track));
 
-  const tracks = out.slice(0, limit).map((track) => ({ ...track, title: displayTitle(track.title) }));
+  const tracks = out
+    .slice(0, limit)
+    .map((track) => ({ ...track, title: displayTitle(track.title, track.artist) }));
   return { tracks, artist: artist || null };
 }
 
