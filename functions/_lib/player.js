@@ -595,7 +595,18 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       }
 
       if (!up.length) {
-        // The radio said nothing. Only the seed's own artist may stand in for
+        // One retry: a radio call that comes back empty is usually a dropped
+        // request, not a track with no neighbours.
+        try {
+          await new Promise((resolve) => setTimeout(resolve, 250));
+          up = await it.radio(seed.videoId);
+        } catch {
+          up = [];
+        }
+      }
+
+      if (!up.length) {
+        // The radio said nothing twice. Only the seed's own artist may stand in for
         // it: topping the queue up with the whole home mix is what made Next
         // walk backwards through recent plays instead of the lane that was
         // asked for. An empty queue is the honest answer, and the next press
