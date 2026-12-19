@@ -595,16 +595,15 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       }
 
       if (!up.length) {
+        // The radio said nothing. Only the seed's own artist may stand in for
+        // it: topping the queue up with the whole home mix is what made Next
+        // walk backwards through recent plays instead of the lane that was
+        // asked for. An empty queue is the honest answer, and the next press
+        // of Next tries the radio again.
         const pool = S.mix.length ? S.mix : trending;
         for (const t of pool) {
           if (t.videoId === seed.videoId) continue;
           if (seed.artist && t.artist === seed.artist) up.push(t);
-        }
-        for (const t of pool) {
-          if (up.length >= 50) break;
-          if (t.videoId === seed.videoId) continue;
-          if (up.some((e) => e.videoId === t.videoId)) continue;
-          up.push(t);
         }
       }
 
