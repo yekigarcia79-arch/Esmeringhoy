@@ -945,14 +945,14 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
         S.view = 'search';
         S.artistHit = null;
         try {
-          // Both halves at once: a name search should offer the artist as well
-          // as their tracks, without paying for two round trips in a row.
-          const [found, artists] = await Promise.all([
-            it.searchSimilar(q),
-            it.searchArtists(q).catch(() => []),
-          ]);
+          // One answer, two halves: the tracks in the same lane as the match,
+          // and the artist those tracks belong to. The artist is looked up from
+          // the winning track, not from the words typed — searching a song title
+          // used to offer whichever artist shared its name.
+          const feed = await it.searchFeed(q);
+          const found = feed.tracks;
           S.results = found;
-          S.artistHit = artists[0] || null;
+          S.artistHit = feed.artist || null;
           S.status = found.length ? `${found.length} results` : `No results for “${q}”`;
         } catch (e) {
           S.status = 'Search failed';

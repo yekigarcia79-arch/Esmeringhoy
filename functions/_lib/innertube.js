@@ -378,6 +378,26 @@ export async function searchRanked(query) {
  * own radio for the best of them — the same graph the desktop app's radio
  * uses, so the mood and the era line up instead of the words.
  */
+/**
+ * The artist behind the track that was matched.
+ *
+ * The artist card used to be a second name search, so typing a song title
+ * offered whichever artist happened to share those words — "the cure" put the
+ * band at the top of a page whose first result is Olivia Rodrigo's song. The
+ * card now belongs to the track that won, which is who the listener is
+ * actually asking about.
+ */
+export async function artistFor(track) {
+  const raw = String(track?.artist || '')
+    .split(/\s*(?:&|,|feat\.?|ft\.?|x)\s*/i)[0]
+    .trim();
+  if (!raw) return null;
+  const found = await searchArtists(raw).catch(() => []);
+  if (!found.length) return null;
+  const want = normalize(raw);
+  return found.find((artist) => normalize(artist.name) === want) || found[0];
+}
+
 export async function searchSimilar(query, limit = 50) {
   const scored = scoreSearch(query, await search(query));
   const out = [];
@@ -402,6 +422,36 @@ export async function searchSimilar(query, limit = 50) {
   // Whatever else matched stays at the end, behind the songs in the same lane.
   scored.forEach((entry) => push(entry.track));
   return out.slice(0, limit);
+}
+
+/**
+ * The whole answer a search screen needs: the tracks and the artist they
+ * belong to. The artist lookup runs alongside the radio, not after it, so the
+ * card costs nothing extra.
+ */
+export async function searchFeed(query, limit = 50) {
+  const scored = scoreSearch(query, await search(query));
+  const seed = scored[0];
+  const usable = Boolean(seed) && seed.score >= 50;
+
+  const [similar, artist] = await Promise.all([
+    usable ? radio(seed.track.videoId).catch(() => []) : Promise.resolve([]),
+    usable ? artistFor(seed.track) : Promise.resolve(null),
+  ]);
+
+  const out = [];
+  const seen = new Set();
+  const push = (track) => {
+    if (!track || !track.videoId || seen.has(track.videoId)) return;
+    seen.add(track.videoId);
+    out.push(track);
+  };
+
+  scored.filter((entry) => entry.score >= 105).slice(0, 3).forEach((entry) => push(entry.track));
+  similar.forEach(push);
+  scored.forEach((entry) => push(entry.track));
+
+  return { tracks: out.slice(0, limit), artist: artist || null };
 }
 
 export async function radio(videoId) {
