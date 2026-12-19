@@ -1,4 +1,4 @@
-import { classifyLyrics, bestDurationIdx, cleanQueryTitle } from './core.js';
+import { classifyLyrics, bestDurationIdx, cleanQueryTitle, cleanQueryArtist } from './core.js';
 import { readCache, writeCache } from './db.js';
 
 const UA =
@@ -79,6 +79,24 @@ async function lyricsplus(t) {
   return { kind: 2, lines };
 }
 
+// A title-only search returns every singer who ever covered the song. Keep the
+// rows whose artist shares a word with ours, which is as much as two catalogues
+// ever agree on.
+function artistMatches(rows, artist) {
+  if (!Array.isArray(rows) || !rows.length) return [];
+  const words = new Set(
+    String(artist || '')
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((w) => w.length > 2),
+  );
+  if (!words.size) return [];
+  return rows.filter((row) => {
+    const have = String(row?.artistName || '').toLowerCase().split(/[^\p{L}\p{N}]+/u);
+    return have.some((w) => words.has(w));
+  });
+}
+
 async function lrclib(t) {
   const artist = encodeURIComponent(t.artist);
   const title = encodeURIComponent(t.title);
@@ -96,10 +114,12 @@ async function lrclib(t) {
     return { kind: 0 };
   };
 
-  const [exact, bare, list] = await Promise.all([
+  const [exact, bare, list, loose] = await Promise.all([
     json(`https://lrclib.net/api/get?artist_name=${artist}&track_name=${title}${dur}`),
     json(`https://lrclib.net/api/get?artist_name=${artist}&track_name=${title}`),
     json(`https://lrclib.net/api/search?track_name=${title}&artist_name=${artist}`),
+    // Last resort: the same title under a name the catalogue spells differently.
+    json(`https://lrclib.net/api/search?track_name=${title}`),
   ]);
 
   let plain = '';
@@ -115,17 +135,19 @@ async function lrclib(t) {
     if (hit) return hit;
   }
 
-  if (Array.isArray(list) && list.length) {
-    const idx = bestDurationIdx(t.durationSec, list.map((x) => Number(x?.duration ?? -1)));
+  const entries = Array.isArray(list) && list.length ? list : artistMatches(loose, t.artist);
+
+  if (Array.isArray(entries) && entries.length) {
+    const idx = bestDurationIdx(t.durationSec, entries.map((x) => Number(x?.duration ?? -1)));
     if (idx >= 0) {
-      const hit = take(list[idx]);
+      const hit = take(entries[idx]);
       if (hit && hit.kind === 2) return hit;
     }
     // The uploads of one song disagree about how long it is — a single edit
     // runs 235 s, its remaster 268 s — and the exact-duration entry is often
     // the one with no timecodes. Walk the rest by closeness and take the first
     // entry that is actually timed.
-    const ordered = [...list].sort(
+    const ordered = [...entries].sort(
       (a, b) =>
         Math.abs(Number(a?.duration ?? -1) - t.durationSec) -
         Math.abs(Number(b?.duration ?? -1) - t.durationSec),
@@ -302,7 +324,7 @@ function usableSynced(lines) {
 
 // A stored answer was produced by one particular rule. Bumping this is how a
 // better rule gets heard instead of being drowned out by 30-day-old replies.
-const RULE = 6;
+const RULE = 7;
 const lyricsKey = (videoId, order, track) => `lyrics:r${RULE}:${videoId}:${orderKey(order)}${skipKey(track)}`;
 
 // One row per provider per track, holding what that provider actually said.
@@ -382,6 +404,9 @@ const isAnswer = (r) => !!r && (r.kind === 3 || (r.kind === 2 && r.lines?.length
 
 async function runChain(env, track, key, order) {
   const skipped = new Set(track.skipSources || []);
+  // Providers are searched by name, not shown to anyone, so they get the name
+  // the catalogues know rather than the channel's own signature.
+  const q = { ...track, artist: cleanQueryArtist(track.artist) };
 
   // Ask every provider at once, then read the answers in preference order. The
   // winner is still the best-ranked one that replied — but the wait is the
@@ -406,7 +431,7 @@ async function runChain(env, track, key, order) {
     const jobs = new Map();
     for (const id of active) {
       if (known.has(id)) continue;
-      jobs.set(id, Promise.resolve().then(() => PROVIDERS[id](track)).catch(() => null));
+      jobs.set(id, Promise.resolve().then(() => PROVIDERS[id](q)).catch(() => null));
     }
 
     const remember = (id, r) =>

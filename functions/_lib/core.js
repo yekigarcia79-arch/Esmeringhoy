@@ -94,6 +94,18 @@ export function cleanQueryTitle(title) {
   return o || String(title || '');
 }
 
+// YouTube's auto-generated channels sign their uploads "The Boyfriends -
+// Topic", and every lyric catalogue indexes the band as "The Boyfriends". The
+// suffix is a channel artefact, never part of the name.
+export function cleanQueryArtist(artist) {
+  const o = String(artist || '')
+    .replace(/\s*[-–—]\s*topic\s*$/i, '')
+    .replace(/\s*-\s*vevo\s*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return o || String(artist || '');
+}
+
 export function parseLrc(text) {
   const lines = [];
   const re = /\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
