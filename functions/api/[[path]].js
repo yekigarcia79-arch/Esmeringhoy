@@ -1173,7 +1173,15 @@ export async function onRequest(ctx) {
 
       try {
         const entry = await resolveStream(videoId, { env, preferOpus });
-        return json({ url: entry.url, mime: entry.mime, expiresAt: entry.expiresAt });
+        // The picture, for a client that wants to watch rather than listen.
+        // Same signed entry, so it expires with the sound.
+        return json({
+          url: entry.url,
+          mime: entry.mime,
+          videoUrl: entry.videoUrl || '',
+          videoMime: entry.videoMime || '',
+          expiresAt: entry.expiresAt,
+        });
       } catch (e) {
         console.error('[stream-url]', videoId, e?.message || e);
         return json({ error: 'Could not resolve that track.' }, 502);
