@@ -358,6 +358,12 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
 
   function playFromUI(track) {
     if (!play(track)) return false;
+    // A track picked by hand starts its own line. Whatever was queued for the
+    // last one — the fill and the tracks queued after it — is not what comes
+    // after this, and a fill already in flight for the old seed must not land
+    // on top of the new queue.
+    radioGen += 1;
+    S.queue = [];
     background(startRadio(track));
     return true;
   }
@@ -557,8 +563,13 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     play(t, { keepPlaylist: S.playlistCtx.active });
   }
 
+  // Bumped every time a track is picked by hand; a fill that started under an
+  // older number is stale and may not touch the queue.
+  let radioGen = 0;
+
   async function startRadio(seed, { autoplay = false } = {}) {
     if (!seed?.videoId) return;
+    const gen = radioGen;
 
     // A fill is already running. Dropping the request is what left the player
     // sitting on the track that just ended: the queue arrived, but nothing ever
@@ -607,6 +618,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       // is the line that makes it true. Replacing the queue here is what wiped
       // it whenever a track was played, and what made Next look like it
       // refreshed the queue instead of walking down it.
+      if (gen !== radioGen) return;
       const kept = S.queue.filter((t) => !t.radio);
       const filled = kept.slice();
       for (const t of clean) {
