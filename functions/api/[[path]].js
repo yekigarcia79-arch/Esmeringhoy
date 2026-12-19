@@ -754,6 +754,22 @@ export async function onRequest(ctx) {
   const method = request.method;
 
   try {
+    if (path === '/_probe') {
+      const q = String(url.searchParams.get('q') || 'hongkong');
+      const started = Date.now();
+      try {
+        const feed = await itSearchFeed(q, 50, [], []);
+        return json({
+          ok: true,
+          ms: Date.now() - started,
+          count: feed.tracks.length,
+          first: feed.tracks.slice(0, 3).map((t) => `${t.title} — ${t.artist} (${t.plays})`),
+        });
+      } catch (e) {
+        return json({ ok: false, ms: Date.now() - started, error: String(e && e.message || e) });
+      }
+    }
+
     if (path === '/health') {
       return json(
         {
