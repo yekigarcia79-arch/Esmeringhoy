@@ -290,6 +290,16 @@ const UPLOAD_NOISE = [
 const NOISE_SEGMENT =
   /^(?:official\s*(?:music\s*)?(?:video|audio|mv|visuali[sz]er)|lyric\s*video|music\s*video|visuali[sz]er|lyrics?|audio|hd|hq|4k|8k|m\/v|mv)$/i;
 
+/** "1.2M views" — the count that makes a track's place in the list legible. */
+export function viewsLabel(n) {
+  const views = Number(n) || 0;
+  if (views <= 0) return '';
+  if (views >= 1e9) return `${(views / 1e9).toFixed(views >= 1e10 ? 0 : 1)}B views`;
+  if (views >= 1e6) return `${(views / 1e6).toFixed(views >= 1e7 ? 0 : 1)}M views`;
+  if (views >= 1e3) return `${Math.round(views / 1e3)}K views`;
+  return `${views} views`;
+}
+
 export function displayTitle(title, artist = '') {
   const raw = String(title || '');
   let out = raw;
@@ -547,7 +557,15 @@ export async function searchFeed(query, limit = 50) {
     pool.push(row);
   }
 
-  const scored = scoreSearch(query, pool);
+  // Views first, then how well the words match: asked for "hongkong", the
+  // answer people want is the recordings of it that are actually being
+  // streamed, not whichever obscure upload spells the name exactly.
+  const scored = scoreSearch(query, pool).sort(
+    (a, b) =>
+      (Number(b.track.views) || 0) - (Number(a.track.views) || 0) ||
+      b.score - a.score ||
+      a.index - b.index,
+  );
   const seeds = seedTracks(scored);
 
   const [similar, artist] = await Promise.all([
@@ -570,9 +588,11 @@ export async function searchFeed(query, limit = 50) {
   similar.forEach(push);
   scored.forEach((entry) => push(entry.track));
 
-  const tracks = out
-    .slice(0, limit)
-    .map((track) => ({ ...track, title: displayTitle(track.title, track.artist) }));
+  const tracks = out.slice(0, limit).map((track) => ({
+    ...track,
+    title: displayTitle(track.title, track.artist),
+    plays: viewsLabel(track.views),
+  }));
   return { tracks, artist: artist || null };
 }
 
