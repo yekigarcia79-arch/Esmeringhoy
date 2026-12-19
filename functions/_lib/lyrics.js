@@ -287,12 +287,12 @@ function usableSynced(lines) {
   return median <= 15;
 }
 
-const lyricsKey = (videoId, order, track) => `lyrics:v3:${videoId}:${orderKey(order)}${skipKey(track)}`;
+const lyricsKey = (videoId, order, track) => `lyrics:v4:${videoId}:${orderKey(order)}${skipKey(track)}`;
 
 // One row per provider per track, holding what that provider actually said.
 // The combined `lyrics:` key answers "what do I show now"; this answers "what
 // did each source say", which is what a second pass over the sources needs.
-const provKey = (videoId, id) => `lyrics:p:${videoId}:${id}`;
+const provKey = (videoId, id) => `lyrics:p:v2:${videoId}:${id}`;
 
 const empty = () => ({
   loaded: true, synced: false, instrumental: false, notFound: false,
