@@ -769,17 +769,6 @@ export async function onRequest(ctx) {
       );
     }
 
-    if (path === '/lyrics-probe') {
-      const { probeLyrics } = await import('../_lib/lyrics.js');
-      const r = await probeLyrics({
-        videoId: 'probe',
-        title: url.searchParams.get('title') || '',
-        artist: url.searchParams.get('artist') || '',
-        durationSec: Number(url.searchParams.get('duration') || 0),
-      });
-      return json({ track: url.searchParams.toString(), r }, 200, CORS_H);
-    }
-
     if (method === 'OPTIONS') {
       return new Response(null, {
         status: 204,

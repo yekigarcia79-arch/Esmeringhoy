@@ -300,12 +300,15 @@ function usableSynced(lines) {
   return median <= 15;
 }
 
-const lyricsKey = (videoId, order, track) => `lyrics:v5:${videoId}:${orderKey(order)}${skipKey(track)}`;
+// A stored answer was produced by one particular rule. Bumping this is how a
+// better rule gets heard instead of being drowned out by 30-day-old replies.
+const RULE = 6;
+const lyricsKey = (videoId, order, track) => `lyrics:r${RULE}:${videoId}:${orderKey(order)}${skipKey(track)}`;
 
 // One row per provider per track, holding what that provider actually said.
 // The combined `lyrics:` key answers "what do I show now"; this answers "what
 // did each source say", which is what a second pass over the sources needs.
-const provKey = (videoId, id) => `lyrics:p:v3:${videoId}:${id}`;
+const provKey = (videoId, id) => `lyrics:p:r${RULE}:${videoId}:${id}`;
 
 const empty = () => ({
   loaded: true, synced: false, instrumental: false, notFound: false,
@@ -482,27 +485,6 @@ async function runChain(env, track, key, order) {
   const miss = { ...empty(), notFound: true };
   await cachePut(env, key, miss, MISS_TTL_SEC);
   return miss;
-}
-
-// TEMPORARY diagnostic: what each source actually replies for one track.
-export async function probeLyrics(track) {
-  const out = {};
-  await Promise.all(DEFAULT_ORDER.map(async (id) => {
-    const t0 = Date.now();
-    try {
-      const r = await PROVIDERS[id](track);
-      out[id] = {
-        ms: Date.now() - t0,
-        kind: r && r.kind,
-        lines: (r && r.lines && r.lines.length) || 0,
-        plain: (r && r.plain && r.plain.length) || 0,
-        first: r && r.lines && r.lines[0] ? r.lines[0] : null,
-      };
-    } catch (e) {
-      out[id] = { ms: Date.now() - t0, error: String(e).slice(0, 160) };
-    }
-  }));
-  return out;
 }
 
 export function sourceName(id) {
