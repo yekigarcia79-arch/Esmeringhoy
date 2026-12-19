@@ -275,14 +275,19 @@ function usableSynced(lines) {
     if (!(line.t >= 0) || line.t < previous) return false;
     previous = line.t;
   }
+  // Distinct stamps, because providers do send a whole verse stamped 0:00 —
+  // the words are right and the timing is missing, and taking it puts the last
+  // of those lines on screen for the rest of the track.
+  const times = [...new Set(lines.map((line) => Math.round(line.t * 10) / 10))].sort((a, b) => a - b);
+  if (times.length < 6) return false;
   const gaps = [];
-  for (let i = 1; i < lines.length; i += 1) gaps.push(lines[i].t - lines[i - 1].t);
+  for (let i = 1; i < times.length; i += 1) gaps.push(times[i] - times[i - 1]);
   gaps.sort((a, b) => a - b);
   const median = gaps[Math.floor(gaps.length / 2)];
   return median <= 15;
 }
 
-const lyricsKey = (videoId, order, track) => `lyrics:v2:${videoId}:${orderKey(order)}${skipKey(track)}`;
+const lyricsKey = (videoId, order, track) => `lyrics:v3:${videoId}:${orderKey(order)}${skipKey(track)}`;
 
 // One row per provider per track, holding what that provider actually said.
 // The combined `lyrics:` key answers "what do I show now"; this answers "what
