@@ -484,6 +484,27 @@ async function runChain(env, track, key, order) {
   return miss;
 }
 
+// TEMPORARY diagnostic: what each source actually replies for one track.
+export async function probeLyrics(track) {
+  const out = {};
+  await Promise.all(DEFAULT_ORDER.map(async (id) => {
+    const t0 = Date.now();
+    try {
+      const r = await PROVIDERS[id](track);
+      out[id] = {
+        ms: Date.now() - t0,
+        kind: r && r.kind,
+        lines: (r && r.lines && r.lines.length) || 0,
+        plain: (r && r.plain && r.plain.length) || 0,
+        first: r && r.lines && r.lines[0] ? r.lines[0] : null,
+      };
+    } catch (e) {
+      out[id] = { ms: Date.now() - t0, error: String(e).slice(0, 160) };
+    }
+  }));
+  return out;
+}
+
 export function sourceName(id) {
   return NAMES[id] || id;
 }
