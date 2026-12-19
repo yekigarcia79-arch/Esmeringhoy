@@ -6,6 +6,21 @@ export const REPEAT_OFF = 0;
 export const REPEAT_ALL = 1;
 export const REPEAT_ONE = 2;
 
+// Positions come back from a stored row, so nothing in them is trusted:
+// only the two numbers that describe a place are kept.
+function cleanPositions(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [id, row] of Object.entries(raw)) {
+    if (!id || !row || typeof row !== 'object') continue;
+    const p = Math.round(Number(row.p) || 0);
+    const d = Math.round(Number(row.d) || 0);
+    if (p < 1 || d <= 0 || p >= d) continue;
+    out[id] = { p, d, at: Math.round(Number(row.at) || 0) };
+  }
+  return out;
+}
+
 function freshState() {
   return {
     rev: 0,
@@ -42,6 +57,8 @@ function freshState() {
     homePicksSource: 0,
 
     lyricOffsets: {},
+    // Where an unfinished track was left: { p, d, at } per videoId.
+    positions: {},
     lyricSources: DEFAULT_ORDER.slice(),
     taste: {},
     playlistCtx: { active: false, id: '', index: 0, shuffleLeft: [], shufflePassLive: false },
@@ -106,6 +123,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     if (Array.isArray(blob.playlists)) S.playlists = blob.playlists.filter(validPlaylist).slice(0, 200);
     if (Array.isArray(blob.searches)) S.searches = blob.searches.filter((x) => typeof x === 'string').slice(0, 8);
     if (blob.lyricOffsets && typeof blob.lyricOffsets === 'object') S.lyricOffsets = blob.lyricOffsets;
+    if (blob.positions && typeof blob.positions === 'object') S.positions = cleanPositions(blob.positions);
     if (Array.isArray(blob.lyricSources)) S.lyricSources = sanitizeSources(blob.lyricSources);
     if (blob.taste && typeof blob.taste === 'object') S.taste = blob.taste;
     S.gateSkipped = !!blob.gateSkipped;
@@ -162,6 +180,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       playlists: S.playlists,
       searches: S.searches,
       lyricOffsets: S.lyricOffsets,
+      positions: S.positions,
       lyricSources: S.lyricSources,
       taste: S.taste,
       gateSkipped: S.gateSkipped,
@@ -243,6 +262,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       lyrics: null,
       lyricsPending: false,
       lyOffset: S.hasCurrent ? S.lyricOffsets[S.current.videoId] || 0 : 0,
+      resume: S.hasCurrent && S.current ? resumeFor(S.current.videoId) : null,
       lyricSources: S.lyricSources,
       lyricSourceMeta: SOURCES,
       gain: 1,
@@ -928,6 +948,38 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     if (!fresh) background(buildMix(S.selectedArtists));
   }
 
+  // A saved place has to be somewhere worth returning to: a few seconds in
+  // is not, and the last few seconds are the end of the song.
+  const POSITION_MIN_SEC = 3;
+  const POSITION_END_SEC = 5;
+  const POSITION_MAX = 300;
+
+  function savePosition(videoId, pos, dur) {
+    const id = String(videoId || '');
+    if (!id) return;
+    const p = Math.round(Number(pos) || 0);
+    const d = Math.round(Number(dur) || 0);
+    if (p < POSITION_MIN_SEC || d <= 0 || p >= d - POSITION_END_SEC) {
+      delete S.positions[id];
+      return;
+    }
+    S.positions[id] = { p, d, at: Math.floor(Date.now() / 1000) };
+    const ids = Object.keys(S.positions);
+    if (ids.length <= POSITION_MAX) return;
+    // The map has no other order, so the least recently touched goes.
+    ids.sort((a, b) => (S.positions[a].at || 0) - (S.positions[b].at || 0));
+    for (const old of ids.slice(0, ids.length - POSITION_MAX)) delete S.positions[old];
+  }
+
+  function forgetPosition(videoId) {
+    delete S.positions[String(videoId || '')];
+  }
+
+  function resumeFor(videoId) {
+    const row = S.positions[String(videoId || '')];
+    return row ? { p: row.p, d: row.d } : null;
+  }
+
   function setLyricOffset(sec) {
     if (!S.hasCurrent) return;
     const v = Math.max(-60, Math.min(60, Number(sec) || 0));
@@ -1050,6 +1102,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
         break;
       }
       case 'ended':
+        if (S.hasCurrent && S.current) forgetPosition(S.current.videoId);
         if (S.repeat === REPEAT_ONE && S.hasCurrent) {
           play(S.current, { pushHistory: false, keepPlaylist: S.playlistCtx.active });
         } else {
@@ -1132,6 +1185,9 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
         break;
 
       case 'lyricsOffset': setLyricOffset(Number(msg.sec) || 0); break;
+      case 'savePosition':
+        savePosition(msg.videoId || S.current?.videoId, msg.pos, msg.dur);
+        break;
       case 'lyricsCycle': cycleLyricsSource(String(msg.from || '')); break;
       case 'setLyricSources':
         S.lyricSources = sanitizeSources(msg.sources);
