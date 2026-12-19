@@ -581,12 +581,12 @@ export async function searchFeed(query, limit = 50) {
     out.push(track);
   };
 
-  // The popular matches first — the one that set the mood, then the rest of
-  // the titles that are really the query — then the songs in the same lane.
-  seeds.forEach(push);
-  scored.filter((entry) => entry.score >= 105).slice(0, 3).forEach((entry) => push(entry.track));
-  similar.forEach(push);
+  // The matches first, most streamed first — every one of them, because a
+  // query that already has fifty recordings of itself does not need a radio
+  // from somewhere else. The radio fills what is left at the bottom, which is
+  // where a vibe belongs when the names do not fill the page.
   scored.forEach((entry) => push(entry.track));
+  similar.forEach(push);
 
   const tracks = out.slice(0, limit).map((track) => ({
     ...track,
