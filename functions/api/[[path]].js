@@ -16,7 +16,7 @@ import { createPlayer } from '../_lib/player.js';
 import { search as itSearch, searchFeed as itSearchFeed, setRegion, artistPage, albumPage, findMusicVideo, findSongVersion } from '../_lib/innertube.js';
 import { getCatalog, warmCatalog, resolveArtistThumb } from '../_lib/catalog.js';
 import { readTaste, tasteTracks } from '../_lib/spotify.js';
-import { getLyrics, peekLyrics, forgetLyrics, rememberTrack } from '../_lib/lyrics.js';
+import { getLyrics, peekLyrics, forgetLyrics } from '../_lib/lyrics.js';
 import { resolve as resolveStream, proxyAudio, proxyVideo, proxyVideoLow } from '../_lib/stream.js';
 import { fetchSpotifyPlaylist } from '../_lib/spotify-embed.js';
 import * as keys from '../_lib/keys.js';
@@ -78,7 +78,6 @@ async function decorate(ctx, env, snap, resolved = null) {
   if (!snap.hasCurrent || !snap.current?.videoId) return snap;
 
   const cached = resolved || await peekLyrics(env, snap.current, snap.lyricSources);
-  ctx.waitUntil(rememberTrack(env, snap.current, cached).catch(() => {}));
   snap.lyrics = cached || {
     loaded: false, synced: false, instrumental: false, notFound: false,
     plain: '', lines: [], source: '', sourceName: '',
@@ -768,11 +767,6 @@ export async function onRequest(ctx) {
         200,
         CORS_H,
       );
-    }
-
-    if (path === '/lyrics-debug') {
-      const { lyricsDebug } = await import('../_lib/lyrics.js');
-      return json(await lyricsDebug(env), 200, CORS_H);
     }
 
     if (method === 'OPTIONS') {
