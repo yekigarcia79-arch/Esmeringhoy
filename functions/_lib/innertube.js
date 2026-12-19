@@ -575,8 +575,6 @@ export async function searchFeed(query, limit = 50, taste = [], played = []) {
   // streamed, not whichever obscure upload spells the name exactly. A query
   // with nothing but grammar in it ("the") has no match to rank, so it keeps
   // the order the catalogue sent.
-  const significant = normalize(query).split(' ').filter((word) => word && !NOISE.has(word));
-
   // A row whose "artist" is the track's own name is a channel wearing the
   // title — "euphoria — euphoria", sixty million views and no song under it.
   // YouTube's own page never lists those as a result, and they were taking
@@ -587,15 +585,13 @@ export async function searchFeed(query, limit = 50, taste = [], played = []) {
     return name === tidyTitle(track?.title);
   };
 
-  const scored = scoreSearch(query, pool).filter((entry) => !isChannel(entry.track));
-  if (significant.length) {
-    scored.sort(
-      (a, b) =>
-        (Number(b.track.views) || 0) - (Number(a.track.views) || 0) ||
-        b.score - a.score ||
-        a.index - b.index,
-    );
-  }
+  // The order is YouTube's own, because that is the order its search page
+  // shows and the one people compare against: "euphoria" puts Kendrick Lamar
+  // first, and re-sorting by view count was what pushed him out of his own
+  // answer. Scoring decides which rows belong at all, not which comes first.
+  const scored = scoreSearch(query, pool)
+    .filter((entry) => !isChannel(entry.track))
+    .sort((a, b) => a.index - b.index);
   const seeds = seedTracks(scored);
 
   const [similar, artist] = await Promise.all([
