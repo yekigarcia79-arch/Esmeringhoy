@@ -6,44 +6,6 @@ export const REPEAT_OFF = 0;
 export const REPEAT_ALL = 1;
 export const REPEAT_ONE = 2;
 
-// A place is only worth showing if the track behind it can be drawn: the
-// four fields the shelf needs, nothing else.
-function lightTrack(t) {
-  if (!t || typeof t !== 'object') return null;
-  if (typeof t.videoId !== 'string' || !t.videoId) return null;
-  return {
-    videoId: t.videoId,
-    title: String(t.title || ''),
-    artist: String(t.artist || ''),
-    thumb: String(t.thumb || ''),
-    duration: Math.round(Number(t.duration) || 0),
-  };
-}
-
-// A stored place comes back from a row a client could have written, so none
-// of it is trusted: two numbers and a drawable track, or nothing.
-function cleanPlace(raw) {
-  if (!raw || typeof raw !== 'object') return null;
-  const p = Math.round(Number(raw.p) || 0);
-  const d = Math.round(Number(raw.d) || 0);
-  const track = lightTrack(raw.track);
-  if (!track || p < 1 || d <= 0 || p >= d) return null;
-  return { track, p, d, at: Math.round(Number(raw.at) || 0) };
-}
-
-// Rows written by the earlier per-track map collapse to the newest one: the
-// app keeps a single place now.
-function newestOf(map) {
-  if (!map || typeof map !== 'object') return null;
-  const rows = Object.values(map).filter(Boolean);
-  rows.sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
-  for (const row of rows) {
-    const place = cleanPlace(row);
-    if (place) return place;
-  }
-  return null;
-}
-
 function freshState() {
   return {
     rev: 0,
@@ -80,9 +42,6 @@ function freshState() {
     homePicksSource: 0,
 
     lyricOffsets: {},
-    // The one place left behind: the current track's position and length
-    // when the listener stopped. { track, p, d, at } — never a history.
-    place: null,
     lyricSources: DEFAULT_ORDER.slice(),
     taste: {},
     playlistCtx: { active: false, id: '', index: 0, shuffleLeft: [], shufflePassLive: false },
@@ -111,10 +70,6 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
 
   const inflight = new Set();
   let autoplayArmed = false;
-  // True while the listener has paused: the phone pauses in the native player,
-  // so without this the server keeps arming auto-advance and starts a track
-  // after one that was already finished and paused.
-  let userPaused = false;
   let radioQueued = null;
 
   function background(promise) {
@@ -147,7 +102,6 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     if (Array.isArray(blob.playlists)) S.playlists = blob.playlists.filter(validPlaylist).slice(0, 200);
     if (Array.isArray(blob.searches)) S.searches = blob.searches.filter((x) => typeof x === 'string').slice(0, 8);
     if (blob.lyricOffsets && typeof blob.lyricOffsets === 'object') S.lyricOffsets = blob.lyricOffsets;
-    S.place = cleanPlace(blob.place) || newestOf(blob.positions);
     if (Array.isArray(blob.lyricSources)) S.lyricSources = sanitizeSources(blob.lyricSources);
     if (blob.taste && typeof blob.taste === 'object') S.taste = blob.taste;
     S.gateSkipped = !!blob.gateSkipped;
@@ -204,7 +158,6 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       playlists: S.playlists,
       searches: S.searches,
       lyricOffsets: S.lyricOffsets,
-      place: S.place,
       lyricSources: S.lyricSources,
       taste: S.taste,
       gateSkipped: S.gateSkipped,
@@ -263,6 +216,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       busy: S.searchBusy || S.radioBusy || S.mixLoading,
       hasCurrent: S.hasCurrent,
       current: S.current,
+      videoOf: S.hasCurrent && S.current ? (S.videoPairs?.[S.current.videoId] || null) : null,
       results: S.view === 'search' ? S.results : [],
       artistHit: S.view === 'search' ? S.artistHit : null,
       queue: S.view === 'queue' ? S.queue : [],
@@ -286,8 +240,6 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       lyrics: null,
       lyricsPending: false,
       lyOffset: S.hasCurrent ? S.lyricOffsets[S.current.videoId] || 0 : 0,
-      resume: S.hasCurrent && S.current ? resumeFor(S.current.videoId) : null,
-      saved: savedPlace(),
       lyricSources: S.lyricSources,
       lyricSourceMeta: SOURCES,
       gain: 1,
@@ -395,10 +347,6 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       if (S.history.length > 100) S.history.shift();
     }
 
-    userPaused = false;
-    // A different track takes the deck, so the place left on the old one is
-    // no longer "the song you were playing".
-    if (S.hasCurrent && S.current && S.current.videoId !== track.videoId) S.place = null;
     S.current = { ...track };
     S.hasCurrent = true;
     S.transport = 'loading';
@@ -411,12 +359,6 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
 
   function playFromUI(track) {
     if (!play(track)) return false;
-    // A track picked by hand starts its own line. Whatever was queued for the
-    // last one — the fill and the tracks queued after it — is not what comes
-    // after this, and a fill already in flight for the old seed must not land
-    // on top of the new queue.
-    radioGen += 1;
-    S.queue = [];
     background(startRadio(track));
     return true;
   }
@@ -521,13 +463,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     }
 
     if (S.history.length) {
-      // The track being left goes to the front of the queue, so pressing next
-      // replays the one that was just skipped back from. Without it, going
-      // back and then forward again asked the radio for something new and the
-      // track that had been playing never came back.
-      const back = S.history.pop();
-      if (S.current) S.queue.unshift(S.current);
-      play(back, { pushHistory: false });
+      play(S.history.pop(), { pushHistory: false });
       return;
     }
     S.status = 'No previous track';
@@ -616,13 +552,8 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     play(t, { keepPlaylist: S.playlistCtx.active });
   }
 
-  // Bumped every time a track is picked by hand; a fill that started under an
-  // older number is stale and may not touch the queue.
-  let radioGen = 0;
-
   async function startRadio(seed, { autoplay = false } = {}) {
     if (!seed?.videoId) return;
-    const gen = radioGen;
 
     // A fill is already running. Dropping the request is what left the player
     // sitting on the track that just ended: the queue arrived, but nothing ever
@@ -643,26 +574,16 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       }
 
       if (!up.length) {
-        // One retry: a radio call that comes back empty is usually a dropped
-        // request, not a track with no neighbours.
-        try {
-          await new Promise((resolve) => setTimeout(resolve, 250));
-          up = await it.radio(seed.videoId);
-        } catch {
-          up = [];
-        }
-      }
-
-      if (!up.length) {
-        // The radio said nothing twice. Only the seed's own artist may stand in for
-        // it: topping the queue up with the whole home mix is what made Next
-        // walk backwards through recent plays instead of the lane that was
-        // asked for. An empty queue is the honest answer, and the next press
-        // of Next tries the radio again.
         const pool = S.mix.length ? S.mix : trending;
         for (const t of pool) {
           if (t.videoId === seed.videoId) continue;
           if (seed.artist && t.artist === seed.artist) up.push(t);
+        }
+        for (const t of pool) {
+          if (up.length >= 50) break;
+          if (t.videoId === seed.videoId) continue;
+          if (up.some((e) => e.videoId === t.videoId)) continue;
+          up.push(t);
         }
       }
 
@@ -681,7 +602,6 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       // is the line that makes it true. Replacing the queue here is what wiped
       // it whenever a track was played, and what made Next look like it
       // refreshed the queue instead of walking down it.
-      if (gen !== radioGen) return;
       const kept = S.queue.filter((t) => !t.radio);
       const filled = kept.slice();
       for (const t of clean) {
@@ -691,7 +611,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       S.queue = filled;
       S.status = S.queue.length ? `Queue: ${S.queue.length} tracks` : 'Queue empty';
 
-      if (autoplay && autoplayArmed && !userPaused) {
+      if (autoplay && autoplayArmed) {
         autoplayArmed = false;
         const first = S.queue.shift();
         if (first) {
@@ -700,11 +620,6 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
         }
         S.transport = 'idle';
         S.status = 'Queue empty';
-      } else if (autoplay && userPaused) {
-        // Paused on purpose: the queue stays filled for when they come back.
-        autoplayArmed = false;
-        S.transport = 'paused';
-        S.status = 'Paused';
       }
     } finally {
       S.radioBusy = false;
@@ -976,44 +891,6 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     if (!fresh) background(buildMix(S.selectedArtists));
   }
 
-  // Where the listener stopped. One track, one place: whatever is playing now.
-  // Skipping past a song is not a place to return to, so only the current
-  // track is ever written, and the track that was left behind loses its
-  // place the moment something else becomes current.
-  const POSITION_MIN_SEC = 3;
-  const POSITION_END_SEC = 5;
-
-  function forgetPlace() {
-    S.place = null;
-  }
-
-  function savePosition(videoId, pos, dur, track) {
-    const id = String(videoId || '');
-    if (!id) return;
-    // Only the track on the deck can be "the song you were playing".
-    if (!S.hasCurrent || !S.current || S.current.videoId !== id) return;
-    const p = Math.round(Number(pos) || 0);
-    const d = Math.round(Number(dur) || 0);
-    if (p < POSITION_MIN_SEC || d <= 0 || p >= d - POSITION_END_SEC) {
-      S.place = null;
-      return;
-    }
-    const known = lightTrack(track) || lightTrack(S.current);
-    if (!known) return;
-    S.place = { track: known, p, d, at: Math.floor(Date.now() / 1000) };
-  }
-
-  function resumeFor(videoId) {
-    if (!S.place || !S.place.track || S.place.track.videoId !== String(videoId || '')) return null;
-    return { p: S.place.p, d: S.place.d };
-  }
-
-  // What the app shows on launch: the one track that was left unfinished.
-  function savedPlace() {
-    if (!S.place || !S.place.track) return null;
-    return { track: S.place.track, p: S.place.p, d: S.place.d };
-  }
-
   function setLyricOffset(sec) {
     if (!S.hasCurrent) return;
     const v = Math.max(-60, Math.min(60, Number(sec) || 0));
@@ -1046,19 +923,6 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     else S.status = 'Lyrics: searching again';
   }
 
-  // The id of the last skip that was acted on, and when. A repeat inside
-  // thirty seconds is the phone retrying the same request.
-  let lastSkip = { id: '', at: 0 };
-
-  function sameRequest(msg) {
-    const id = String(msg?.reqId || '');
-    if (!id) return false;
-    const now = Date.now();
-    if (id === lastSkip.id && now - lastSkip.at < 30000) return true;
-    lastSkip = { id, at: now };
-    return false;
-  }
-
   async function dispatch(msg) {
     const cmd = String(msg?.cmd || '');
 
@@ -1082,16 +946,14 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
         S.view = 'search';
         S.artistHit = null;
         try {
-          // One answer, two halves: the tracks in the same lane as the match,
-          // and the artist those tracks belong to. The artist is looked up from
-          // the winning track, not from the words typed — searching a song title
-          // used to offer whichever artist shared its name.
-          const taste = Array.isArray(msg.taste) ? msg.taste : [];
-          const played = Array.from(new Set(S.history.slice(-40).map((track) => track.artist || '')));
-          const feed = await it.searchFeed(q, 50, taste, played);
-          const found = feed.tracks;
+          // Both halves at once: a name search should offer the artist as well
+          // as their tracks, without paying for two round trips in a row.
+          const [found, artists] = await Promise.all([
+            it.search(q),
+            it.searchArtists(q).catch(() => []),
+          ]);
           S.results = found;
-          S.artistHit = feed.artist || null;
+          S.artistHit = artists[0] || null;
           S.status = found.length ? `${found.length} results` : `No results for “${q}”`;
         } catch (e) {
           S.status = 'Search failed';
@@ -1103,12 +965,6 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       }
 
       case 'play': playFromUI(msg.track); break;
-      case 'transport': {
-        userPaused = Boolean(msg.paused);
-        // A pause settles the queue: nothing may start playing behind it.
-        if (userPaused) autoplayArmed = false;
-        break;
-      }
       // An album or a whole profile: queue the rest and start the first. No
       // radio here — the queue is already the thing you asked for.
       case 'playList': {
@@ -1127,27 +983,15 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       case 'queueMove': queueMove(Number(msg.index) || 0, Number(msg.delta) || 0); break;
       case 'queueClear': queueClear(); break;
 
-      case 'next': {
-        // A skip that arrives twice is a retried request, not a second press:
-        // the phone retries when the radio link resets, and without this the
-        // queue moved two rows for one swipe.
-        if (sameRequest(msg)) break;
-        next({ pos: Number(msg.pos) || 0, dur: Number(msg.dur) || 0 });
-        break;
-      }
+      case 'next': next({ pos: Number(msg.pos) || 0, dur: Number(msg.dur) || 0 }); break;
       case 'ended':
-        forgetPlace();
         if (S.repeat === REPEAT_ONE && S.hasCurrent) {
           play(S.current, { pushHistory: false, keepPlaylist: S.playlistCtx.active });
         } else {
           next({ naturalEnd: true });
         }
         break;
-      case 'prev': {
-        if (sameRequest(msg)) break;
-        previous();
-        break;
-      }
+      case 'prev': previous(); break;
       case 'togglePlay': togglePlay(); break;
       case 'transport':
         if (['idle', 'loading', 'playing', 'paused'].includes(msg.state)) setTransport(msg.state);
@@ -1218,15 +1062,19 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
         playlistStart(String(msg.id || ''), Number(msg.index) || 0, Boolean(msg.shuffle));
         break;
 
-      case 'lyricsOffset': setLyricOffset(Number(msg.sec) || 0); break;
-      case 'savePosition':
-        savePosition(
-          msg.videoId || S.current?.videoId,
-          msg.pos,
-          msg.dur,
-          validTrack(msg.track) ? msg.track : null,
-        );
+      case 'videoPair': {
+        const videoId = String(msg.videoId || '');
+        const song = msg.song;
+        if (videoId && song && song.videoId) {
+          S.videoPairs = S.videoPairs || {};
+          delete S.videoPairs[videoId];
+          S.videoPairs[videoId] = song;
+          const keys = Object.keys(S.videoPairs);
+          if (keys.length > 40) delete S.videoPairs[keys[0]];
+        }
         break;
+      }
+      case 'lyricsOffset': setLyricOffset(Number(msg.sec) || 0); break;
       case 'lyricsCycle': cycleLyricsSource(String(msg.from || '')); break;
       case 'setLyricSources':
         S.lyricSources = sanitizeSources(msg.sources);
