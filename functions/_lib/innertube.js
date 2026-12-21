@@ -796,6 +796,23 @@ function covers(want, got) {
 // video, even when the artist field looks right.
 const NOISY = /\b(lyrics?|sped\s*up|slowed|reverb|nightcore|8d|cover|remix|instrumental|karaoke|type\s*beat|reaction|tutorial|lesson|chords?|drum\s*cover|audio|live|acoustic|demo|extended|mashup|medley|hour|loop|bass\s*boosted|edit)\b/i;
 
+// The song's own name, with the upload's decorations taken off: "(Official
+// Video)", "[4K]", "| Lyric Video", "- Remastered". Two uploads of the same
+// song then compare equal, and "Sana All" no longer passes for "Sana".
+function coreTitle(title) {
+  let text = String(title || '');
+  for (const re of UPLOAD_NOISE) text = text.replace(re, ' ');
+  return tidyTitle(text).replace(/\s+/g, ' ').trim();
+}
+
+// The same title with its decorations gone but its words kept, so an
+// "Artist - Song" upload can still be recognised by what it ends with.
+function rawTitle(title) {
+  let text = String(title || '');
+  for (const re of UPLOAD_NOISE) text = text.replace(re, ' ');
+  return normalize(text).replace(/\s+/g, ' ').trim();
+}
+
 // A music video runs a little longer than the song — an intro, a spoken outro —
 // but not three times as long. Anything far outside that window is a loop, a
 // live medley or a different song wearing the title.
@@ -854,20 +871,22 @@ export function rankCandidate(t, title, artist, preferLonger, wantDur = 0) {
   const artistHit = wantA && ta && (ta.includes(wantA) || wantA.includes(ta))
     ? true
     : covers(words(artist), words(t.artist));
-  // The candidate has to carry the song's own title: either whole, or word for
-  // word. "Time" is not "Out of Time", and a lyric upload of the right song
-  // still passes because it carries every word.
-  const wantWords = words(title);
-  let titleHit = false;
-  if (wantT && tt) {
-    if (tt.includes(wantT)) titleHit = true;
-    else if (wantWords.size) {
-      const gotWords = words(t.title);
-      let hit = 0;
-      for (const w of wantWords) if (gotWords.has(w)) hit++;
-      titleHit = hit / wantWords.size >= 0.6;
-    }
-  }
+  // The candidate's own name has to be the song's name: equal once the
+  // decorations are off, or the song's name at the end of an "Artist - Song"
+  // title. "Time" is not "Out of Time", and "Sana All" is not "Sana".
+  const wantCore = coreTitle(title);
+  const gotCore = coreTitle(t.title);
+  // A multi-word name may sit at the end of an "Artist - Song" upload; a single
+  // word may not, or "Autumn Leaves" would pass for "Leaves".
+  const multiWord = wantCore.split(' ').length >= 2;
+  // A name in brackets is a subtitle: "Rawstarr 'Til I Die (Batang Pasaway)"
+  // is that song, while "Sana All" is not "Sana".
+  const bracketed = (String(t.title || '').match(/[(\[][^)\]]+[)\]]/g) || [])
+    .some((part) => coreTitle(part) === wantCore);
+  const titleHit = !!wantCore && !!gotCore
+    && (gotCore === wantCore
+      || bracketed
+      || (multiWord && rawTitle(t.title).endsWith(' ' + wantCore)));
 
   const duration = Number(t.durationSec) || 0;
   const want = Number(wantDur) || 0;

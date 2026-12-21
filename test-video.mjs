@@ -90,5 +90,22 @@ check('a different song does not match the title', otherSong.score === 2, String
 check('the real video beats the loop despite fewer views', outranks(realVideo, loop, true, 214));
 check('and beats the different song', outranks(realVideo, otherSong, true, 214));
 
+console.log('\n[6] the name has to be the name');
+
+const named = (t) => rankCandidate(t, 'Out of Time', 'The Weeknd', true, 214);
+check('a decorated official video still matches',
+  named({ title: 'Out of Time (Official Video)', artist: 'The Weeknd', durationSec: 234 }).score === 3);
+check('an artist-prefixed title matches',
+  named({ title: 'The Weeknd - Out of Time', artist: 'The Weeknd', durationSec: 234 }).score === 3);
+check('a 4K tag on the end does not hide it',
+  named({ title: 'Out of Time (Official Video) [4K]', artist: 'The Weeknd', durationSec: 234 }).score === 3);
+check('a longer title that only starts with the name does not',
+  rankCandidate({ title: 'Sana All', artist: 'The Weeknd', durationSec: 214 }, 'Sana', 'The Weeknd', true, 214).score === 2);
+check('a bracketed subtitle is the song',
+  rankCandidate({ title: "Rawstarr 'Til I Die (Batang Pasaway)", artist: 'Psychedelic Boyz', durationSec: 242 },
+    'Batang Pasaway', 'Psychedelic Boyz', true, 240).score === 3);
+check('a title that only ends with the name does not',
+  rankCandidate({ title: 'Autumn Leaves', artist: 'The Weeknd', durationSec: 214 }, 'Leaves', 'The Weeknd', true, 214).score === 2);
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
