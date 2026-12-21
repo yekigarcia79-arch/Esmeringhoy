@@ -756,29 +756,6 @@ export async function onRequest(ctx) {
 
   try {
     if (path === '/health') {
-      const probe = url.searchParams.get('probe');
-      const extra = {};
-      if (probe === 'last') {
-        const row = await readCache(env, 'lastvideofind');
-        extra.last = row?.value || null;
-      }
-      if (probe === 'videofind') {
-        const t = String(url.searchParams.get('title') || '');
-        const a = String(url.searchParams.get('artist') || '');
-        const id = String(url.searchParams.get('id') || '');
-        const dur = Number(url.searchParams.get('dur')) || 0;
-        const out = {};
-        let imv = null;
-        try { imv = await findOnImvdb(t, a); out.imvdb = imv?.videoId || null; } catch (e) { out.imvdb = 'err ' + (e?.message || e); }
-        if (imv?.videoId) {
-          try {
-            const p = await itPlayer(imv.videoId);
-            out.player = p?.error ? 'err ' + p.error : { duration: p.durationSec, title: p.title };
-          } catch (e) { out.player = 'err ' + (e?.message || e); }
-        }
-        try { out.matcher = (await findMusicVideo(t, a, id, dur))?.videoId || null; } catch (e) { out.matcher = 'err ' + (e?.message || e); }
-        extra.probe = out;
-      }
       return json(
         {
           ok: true,
@@ -787,7 +764,6 @@ export async function onRequest(ctx) {
           // Which deploy is answering. The only way to tell "my change is live"
           // from "my change is in the branch" from outside.
           commit: String(env.CF_PAGES_COMMIT_SHA || '').slice(0, 7),
-          ...extra,
         },
         200,
         CORS_H,
@@ -1299,13 +1275,6 @@ export async function onRequest(ctx) {
       const exclude = String(url.searchParams.get('id') || '');
       const dur = Number(url.searchParams.get('dur')) || 0;
       if (!title) return json({ error: 'Pass ?title=' }, 400);
-      const note = (track) => {
-        ctx.waitUntil(writeCache(env, 'lastvideofind', {
-          at: Date.now(), title, artist, id: exclude, dur,
-          got: track?.videoId || null, gotTitle: track?.title || '',
-        }, Date.now() + 3600_000).catch(() => {}));
-        return json({ track });
-      };
       try {
         // IMVDb knows which upload is the music video; YouTube search only
         // guesses, and ranks lyric re-uploads above the real thing.
@@ -1313,18 +1282,20 @@ export async function onRequest(ctx) {
         if (imv && imv.videoId !== exclude) {
           const p = await itPlayer(imv.videoId).catch(() => null);
           if (p && !p.error) {
-            return note({
-              videoId: imv.videoId,
-              title: p.title || imv.title,
-              artist: p.author || imv.artist,
-              album: '',
-              duration: p.durationSec || 0,
-              thumb: `https://i.ytimg.com/vi/${imv.videoId}/hqdefault.jpg`,
-              video: true,
+            return json({
+              track: {
+                videoId: imv.videoId,
+                title: p.title || imv.title,
+                artist: p.author || imv.artist,
+                album: '',
+                duration: p.durationSec || 0,
+                thumb: `https://i.ytimg.com/vi/${imv.videoId}/hqdefault.jpg`,
+                video: true,
+              },
             });
           }
         }
-        return note(await findMusicVideo(title, artist, exclude, dur));
+        return json({ track: await findMusicVideo(title, artist, exclude, dur) });
       } catch (e) {
         console.error('[videofind]', title, e?.message || e);
         return json({ track: null });
