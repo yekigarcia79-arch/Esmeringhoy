@@ -758,6 +758,10 @@ export async function onRequest(ctx) {
     if (path === '/health') {
       const probe = url.searchParams.get('probe');
       const extra = {};
+      if (probe === 'last') {
+        const row = await readCache(env, 'lastvideofind');
+        extra.last = row?.value || null;
+      }
       if (probe === 'videofind') {
         const t = String(url.searchParams.get('title') || '');
         const a = String(url.searchParams.get('artist') || '');
@@ -1295,6 +1299,13 @@ export async function onRequest(ctx) {
       const exclude = String(url.searchParams.get('id') || '');
       const dur = Number(url.searchParams.get('dur')) || 0;
       if (!title) return json({ error: 'Pass ?title=' }, 400);
+      const note = (track) => {
+        ctx.waitUntil(writeCache(env, 'lastvideofind', {
+          at: Date.now(), title, artist, id: exclude, dur,
+          got: track?.videoId || null, gotTitle: track?.title || '',
+        }, Date.now() + 3600_000).catch(() => {}));
+        return json({ track });
+      };
       try {
         // IMVDb knows which upload is the music video; YouTube search only
         // guesses, and ranks lyric re-uploads above the real thing.
@@ -1302,20 +1313,18 @@ export async function onRequest(ctx) {
         if (imv && imv.videoId !== exclude) {
           const p = await itPlayer(imv.videoId).catch(() => null);
           if (p && !p.error) {
-            return json({
-              track: {
-                videoId: imv.videoId,
-                title: p.title || imv.title,
-                artist: p.author || imv.artist,
-                album: '',
-                duration: p.durationSec || 0,
-                thumb: `https://i.ytimg.com/vi/${imv.videoId}/hqdefault.jpg`,
-                video: true,
-              },
+            return note({
+              videoId: imv.videoId,
+              title: p.title || imv.title,
+              artist: p.author || imv.artist,
+              album: '',
+              duration: p.durationSec || 0,
+              thumb: `https://i.ytimg.com/vi/${imv.videoId}/hqdefault.jpg`,
+              video: true,
             });
           }
         }
-        return json({ track: await findMusicVideo(title, artist, exclude, dur) });
+        return note(await findMusicVideo(title, artist, exclude, dur));
       } catch (e) {
         console.error('[videofind]', title, e?.message || e);
         return json({ track: null });
