@@ -761,9 +761,18 @@ export async function onRequest(ctx) {
       if (probe === 'videofind') {
         const t = String(url.searchParams.get('title') || '');
         const a = String(url.searchParams.get('artist') || '');
+        const id = String(url.searchParams.get('id') || '');
+        const dur = Number(url.searchParams.get('dur')) || 0;
         const out = {};
-        try { out.imvdb = (await findOnImvdb(t, a))?.videoId || null; } catch (e) { out.imvdb = 'err ' + (e?.message || e); }
-        try { out.matcher = (await findMusicVideo(t, a, '', 0))?.videoId || null; } catch (e) { out.matcher = 'err ' + (e?.message || e); }
+        let imv = null;
+        try { imv = await findOnImvdb(t, a); out.imvdb = imv?.videoId || null; } catch (e) { out.imvdb = 'err ' + (e?.message || e); }
+        if (imv?.videoId) {
+          try {
+            const p = await itPlayer(imv.videoId);
+            out.player = p?.error ? 'err ' + p.error : { duration: p.durationSec, title: p.title };
+          } catch (e) { out.player = 'err ' + (e?.message || e); }
+        }
+        try { out.matcher = (await findMusicVideo(t, a, id, dur))?.videoId || null; } catch (e) { out.matcher = 'err ' + (e?.message || e); }
         extra.probe = out;
       }
       return json(
