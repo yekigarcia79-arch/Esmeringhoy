@@ -904,7 +904,7 @@ export function rankCandidate(t, title, artist, preferLonger, wantDur = 0) {
   };
 }
 
-function bestMatch(found, title, artist, preferLonger, wantDur = 0) {
+export function bestMatch(found, title, artist, preferLonger, wantDur = 0) {
   const want = Number(wantDur) || 0;
 
   let best = null;
@@ -912,6 +912,11 @@ function bestMatch(found, title, artist, preferLonger, wantDur = 0) {
 
   for (const t of found) {
     const rank = rankCandidate(t, title, artist, preferLonger, want);
+
+    // A lyric re-upload, a sped-up edit or a piano tutorial is not the music
+    // video. When those are the only candidates, there is no video — which is
+    // better than handing back the wrong one.
+    if (preferLonger && !rank.clean) continue;
 
     if (!best || outranks(rank, bestRank, preferLonger, want)) {
       best = t;

@@ -1,4 +1,4 @@
-import { viewCount, outranks, rankCandidate } from './functions/_lib/innertube.js';
+import { viewCount, outranks, rankCandidate, bestMatch } from './functions/_lib/innertube.js';
 import { parseSearch, scoreResult, youTubeId, pickBest } from './functions/_lib/imvdb.js';
 
 let pass = 0;
@@ -158,6 +158,18 @@ const versions = [
 ];
 check('the unnumbered page is the main video',
   pickBest(versions, 'Birds of a Feather', 'Billie Eilish')?.url === 'https://imvdb.com/video/billie-eilish/birds-of-a-feather');
+
+console.log('\n[8] a lyric re-upload is not the video');
+
+const pool = [
+  { videoId: 'sped', title: 'Song [ sped up ] lyrics', artist: 'Channel', durationSec: 200 },
+  { videoId: 'cover', title: 'Song (Piano Tutorial)', artist: 'Channel', durationSec: 200 },
+];
+check('a pool of lyric uploads has no video', bestMatch(pool, 'Song', 'Artist', true, 200) === null);
+check('a clean upload in the same pool is the video',
+  bestMatch([...pool, { videoId: 'real', title: 'Song (Official Video)', artist: 'Artist', durationSec: 230 }], 'Song', 'Artist', true, 200)?.videoId === 'real');
+check('the reverse lookup still accepts an audio upload',
+  bestMatch([{ videoId: 'audio', title: 'Song (Audio)', artist: 'Artist', durationSec: 200 }], 'Song', 'Artist', false, 200)?.videoId === 'audio');
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
