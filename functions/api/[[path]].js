@@ -756,6 +756,16 @@ export async function onRequest(ctx) {
 
   try {
     if (path === '/health') {
+      const probe = url.searchParams.get('probe');
+      const extra = {};
+      if (probe === 'imvdb') {
+        try {
+          const hit = await findOnImvdb('Beauty And A Beat', 'Justin Bieber');
+          extra.imvdb = hit ? hit.videoId : 'none';
+        } catch (e) {
+          extra.imvdb = 'error: ' + (e?.message || e);
+        }
+      }
       return json(
         {
           ok: true,
@@ -764,6 +774,7 @@ export async function onRequest(ctx) {
           // Which deploy is answering. The only way to tell "my change is live"
           // from "my change is in the branch" from outside.
           commit: String(env.CF_PAGES_COMMIT_SHA || '').slice(0, 7),
+          ...extra,
         },
         200,
         CORS_H,
