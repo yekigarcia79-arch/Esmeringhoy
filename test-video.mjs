@@ -74,5 +74,21 @@ check('a song is never "video-ish"', right.videoish === false && live.videoish =
 check('the closest length wins', outranks(right, live, false, 178));
 check('an (Audio) title is not clean', pickSong({ title: 'Snooze (Audio)', artist: 'SZA', durationSec: 204 }).clean === false);
 
+console.log('\n[5] the wrong video, and the wrong length');
+
+const weeknd = (t) => rankCandidate(t, 'Out of Time', 'The Weeknd', true, 214);
+const realVideo = weeknd({ title: 'Out of Time (Official Video)', artist: 'The Weeknd', durationSec: 234, views: 172_000_000 });
+const loop = weeknd({ title: 'Out of Time (1 hour loop)', artist: 'The Weeknd', durationSec: 3600, views: 9_000_000 });
+const liveTake = weeknd({ title: 'Out of Time (Live at SoFi Stadium)', artist: 'The Weeknd', durationSec: 260, views: 4_000_000 });
+const otherSong = weeknd({ title: 'Time', artist: 'The Weeknd', durationSec: 210, views: 300_000_000 });
+
+check('the real video fits the song length', realVideo.fits === true);
+check('an hour-long loop does not fit', loop.fits === false);
+check('a loop is not a clean title', loop.clean === false);
+check('a live version is not clean', liveTake.clean === false);
+check('a different song does not match the title', otherSong.score === 2, String(otherSong.score));
+check('the real video beats the loop despite fewer views', outranks(realVideo, loop, true, 214));
+check('and beats the different song', outranks(realVideo, otherSong, true, 214));
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

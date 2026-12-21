@@ -236,401 +236,6 @@ export async function search(query) {
   return extractTracks(data);
 }
 
-// --------------------------------------------------------------- ranking
-// YouTube Music answers with what it thinks is relevant, which is not the same
-// as what was typed: a search for "the cure olivia rodrigo" comes back with an
-// unrelated track by a third artist in the top five. The ordering below is the
-// part the API leaves to the client.
-
-const NOISE = new Set([
-  'the', 'a', 'an', 'of', 'and', 'in', 'on', 'for', 'to', 'by', 'with', 'from',
-  'feat', 'ft', 'vs', 'remix', 'version', 'edit', 'live', 'official', 'audio',
-  'video', 'hd', 'lyrics', 'album',
-]);
-
-/** Case, accents and punctuation off, so "Beyoncé" and "beyonce" compare. */
-function normalize(text) {
-  return String(text || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
-}
-
-/**
- * A title without its decorations: "(feat. X)", "[Remix]", "- Remastered".
- * "The Cure (80s Mix)" has to compare equal to a search for "the cure".
- */
-function tidyTitle(title) {
-  return normalize(
-    String(title || '')
-      .replace(/\([^)]*\)/g, ' ')
-      .replace(/\[[^\]]*\]/g, ' ')
-      .replace(/\s+-\s+.*$/, ' '),
-  );
-}
-
-/**
- * A search row is a title, not a description: "HongKong1 | OFFICIAL VIDEO"
- * and "Snooze (Official Audio)" are how YouTube files the upload, and the
- * decoration is what the list was truncating to. Only suffixed noise goes —
- * "(feat. 王菲)" and "- Part 2" are part of the name.
- */
-const UPLOAD_NOISE = [
-  /\s*[|｜]\s*(?:official\s*(?:music\s*)?(?:video|audio)|lyric\s*video|music\s*video|visuali[sz]er|lyrics?|audio|mv|m\/v|video)\s*$/i,
-  /\s*[\(\[]\s*(?:official\s*(?:music\s*)?(?:video|audio)|lyric\s*video|music\s*video|visuali[sz]er|lyrics?|audio|mv|m\/v)\s*[\)\]]\s*$/i,
-  /\s+-\s+(?:official\s*(?:music\s*)?(?:video|audio)|lyric\s*video|music\s*video|visuali[sz]er|lyrics?)\s*$/i,
-  // "(4K)" sits after "(Official Video)" often enough that it hides the one
-  // in front of it.
-  /\s*[\(\[]\s*(?:4k|8k|uhd|hd|hq|1080p|720p)\s*[\)\]]\s*$/i,
-];
-
-// One pipe segment that is nothing but the upload's own label.
-const NOISE_SEGMENT =
-  /^(?:official\s*(?:music\s*)?(?:video|audio|mv|visuali[sz]er)|lyric\s*video|music\s*video|visuali[sz]er|lyrics?|audio|hd|hq|4k|8k|m\/v|mv)$/i;
-
-/** "1.2M views" — the count that makes a track's place in the list legible. */
-export function viewsLabel(n) {
-  const views = Number(n) || 0;
-  if (views <= 0) return '';
-  if (views >= 1e9) return `${(views / 1e9).toFixed(views >= 1e10 ? 0 : 1)}B views`;
-  if (views >= 1e6) return `${(views / 1e6).toFixed(views >= 1e7 ? 0 : 1)}M views`;
-  if (views >= 1e3) return `${Math.round(views / 1e3)}K views`;
-  return `${views} views`;
-}
-
-export function displayTitle(title, artist = '') {
-  const raw = String(title || '');
-  let out = raw;
-  for (let round = 0; round < 3; round++) {
-    const before = out;
-    for (const pattern of UPLOAD_NOISE) out = out.replace(pattern, '');
-    if (out === before) break;
-  }
-
-  // "HongKong1 | OFFICIAL MV | Plan B" is a title plus two labels; the row
-  // already prints the artist, so what is left of a piped title is the name.
-  if (/[|｜]/.test(out)) {
-    const parts = out.split(/[|｜]/).map((part) => part.trim()).filter(Boolean);
-    const keep = parts.filter((part) => !NOISE_SEGMENT.test(part));
-    const want = normalize(artist);
-    while (keep.length > 1 && want && normalize(keep[keep.length - 1]).includes(want)) keep.pop();
-    if (keep.length) out = keep[0];
-  }
-
-  out = out.replace(/\s{2,}/g, ' ').trim();
-  return out || raw.trim();
-}
-
-function relevance(track, wanted, phrase, artistHint) {
-  const title = normalize(track.title);
-  const clean = tidyTitle(track.title);
-  const artist = normalize(track.artist);
-  const album = normalize(track.album);
-  if (!clean && !title) return 0;
-
-  // The title as typed, versus the title plus decorations. "(Lullaby
-  // Version)" is the same words and a different recording, so it must not
-  // score as the track that was named — otherwise a cover sits where the
-  // song belongs and the radio never gets a look in.
-  const exact = title === phrase;
-  const variant = !exact && clean === phrase;
-
-  // "the cure by olivia rodrigo" names both halves; that pair is the answer.
-  if (artistHint) {
-    if (exact && artist.includes(artistHint)) return 140;
-    if (variant && artist.includes(artistHint)) return 120;
-    if (exact && album.includes(artistHint)) return 135;
-    if (exact) return 115;
-    if (variant) return 100;
-  }
-  if (exact) return 110;
-  if (variant) return 100;
-  if (clean.startsWith(`${phrase} `)) return 90;
-  if (artist === phrase) return 85;
-  if (clean.includes(phrase)) return 75;
-  if (phrase.includes(clean) && clean.length > 2) return 70;
-  if (artist.includes(phrase)) return 65;
-
-  // "hongkong" and "Hong Kong" are the same two words with the space missing,
-  // and the popular recordings are filed with it. Compared with the spaces
-  // gone only once the query is long enough that a match means something.
-  const squash = phrase.replace(/ /g, '');
-  if (squash.length >= 4 && `${clean} ${artist}`.replace(/ /g, '').includes(squash)) return 60;
-
-  const hay = `${clean} ${artist} ${album}`;
-  let hits = 0;
-  for (const token of wanted) if (hay.includes(token)) hits += 1;
-  const coverage = hits / wanted.length;
-  if (coverage === 1) return 50;
-  if (coverage >= 0.75) return 35;
-  if (coverage >= 0.5) return 20;
-  // A single word in common is how the unrelated ones used to get in.
-  return 0;
-}
-
-/**
- * Exact match first, then tracks by that artist, then anything that shares the
- * words that were typed. Results with nothing in common are dropped; the view
- * count breaks ties when YouTube sends one (it does for videos, not songs, so
- * otherwise the server's own order — which already leans popular — stands).
- */
-export function rankSearch(query, tracks) {
-  return scoreSearch(query, tracks).map((entry) => entry.track);
-}
-
-/** The same ordering, with the score kept so callers can tell a real match
- *  (the track that was named) from a track that merely shares a word. */
-export function scoreSearch(query, tracks) {
-  const list = Array.isArray(tracks) ? tracks : [];
-  if (list.length < 2) return list.map((track) => ({ track, score: 0 }));
-
-  const text = String(query || '').trim();
-  // "the cure by olivia rodrigo" and "the cure - olivia rodrigo" both name a
-  // song and who sings it; the title half is what has to match exactly.
-  let artistHint = '';
-  let phrase = normalize(text);
-  for (const pattern of [/\s+(?:by|from)\s+(\S.*)$/i, /\s+-\s+(\S.*)$/]) {
-    const hit = pattern.exec(text);
-    if (!hit) continue;
-    const head = normalize(text.slice(0, hit.index));
-    if (!head) continue;
-    artistHint = normalize(hit[1]);
-    phrase = head;
-    break;
-  }
-  if (!phrase) return list;
-
-  const words = phrase.split(' ').filter(Boolean);
-  const significant = words.filter((word) => !NOISE.has(word));
-  const wanted = significant.length ? significant : words;
-
-  const scored = list.map((track, index) => ({
-    track,
-    index,
-    score: relevance(track, wanted, phrase, artistHint),
-  }));
-  const relevant = scored.filter((entry) => entry.score > 0);
-  if (!relevant.length) return list.map((track) => ({ track, score: 0 }));
-
-  relevant.sort(
-    (a, b) =>
-      b.score - a.score ||
-      (Number(b.track.views) || 0) - (Number(a.track.views) || 0) ||
-      a.index - b.index,
-  );
-  return relevant;
-}
-
-export async function searchRanked(query) {
-  return rankSearch(query, await search(query));
-}
-
-/**
- * Fifty tracks that sound like the one that was searched.
- *
- * A title search answers "which recordings are called this"; what people
- * actually want is "play me more of this". The first two or three results are
- * the ones that match what was typed, and the rest come from YouTube Music's
- * own radio for the best of them — the same graph the desktop app's radio
- * uses, so the mood and the era line up instead of the words.
- */
-/**
- * The artist behind the track that was matched.
- *
- * The artist card used to be a second name search, so typing a song title
- * offered whichever artist happened to share those words — "the cure" put the
- * band at the top of a page whose first result is Olivia Rodrigo's song. The
- * card now belongs to the track that won, which is who the listener is
- * actually asking about.
- */
-export async function artistFor(track) {
-  const raw = String(track?.artist || '')
-    .split(/\s*(?:&|,|feat\.?|ft\.?|x)\s*/i)[0]
-    .trim();
-  if (!raw) return null;
-  const found = await searchArtists(raw).catch(() => []);
-  if (!found.length) return null;
-  const want = normalize(raw);
-  return found.find((artist) => normalize(artist.name) === want) || found[0];
-}
-
-export async function searchSimilar(query, limit = 50) {
-  const scored = scoreSearch(query, await search(query));
-  const out = [];
-  const seen = new Set();
-  const push = (track) => {
-    if (!track || !track.videoId || seen.has(track.videoId)) return;
-    seen.add(track.videoId);
-    out.push(track);
-  };
-
-  // What was typed, first and unmissable — but only the real thing. A
-  // "lullaby version" of the title shares its words and none of its mood, and
-  // this block exists so the named track is on top, not so covers of it are.
-  scored.filter((entry) => entry.score >= 105).slice(0, 3).forEach((entry) => push(entry.track));
-
-  const seed = scored[0];
-  if (seed && seed.score >= 50) {
-    const similar = await radio(seed.track.videoId).catch(() => []);
-    similar.forEach(push);
-  }
-
-  // Whatever else matched stays at the end, behind the songs in the same lane.
-  scored.forEach((entry) => push(entry.track));
-  return out.slice(0, limit);
-}
-
-/**
- * The whole answer a search screen needs: the tracks and the artist they
- * belong to. The artist lookup runs alongside the radio, not after it, so the
- * card costs nothing extra.
- */
-/** Title and artist with the decorations off, so a song row and the video row
- *  of the same recording compare equal even though YouTube files them under
- *  different ids. */
-function trackKey(track) {
-  const title = tidyTitle(track?.title);
-  if (!title) return '';
-  return `${title}|${normalize(primaryArtist(track?.artist))}`;
-}
-
-/**
- * What the radio is built from: the match at the top of the list.
- *
- * It used to be the most-viewed match, which read as popularity until a
- * search for "hongkong" found a Vietnamese upload with more views than the
- * Hong Kong one and filled thirty rows with Vietnamese ballads. The list is
- * already ordered by views within the same match, so the first entry is both
- * the closest match and the popular one.
- */
-function seedTracks(scored) {
-  const first = scored[0];
-  if (!first || first.score < 50) return [];
-  return [first.track];
-}
-
-export async function searchFeed(query, limit = 50, taste = [], played = []) {
-  // Song rows are art tracks: album audio carrying no view count, so the
-  // popularity YouTube already knows never reached the ranking and a query
-  // that is not a song title led with whichever obscure track shared the
-  // spelling. The video rows for the same query do carry views; they are
-  // fetched alongside the songs, their counts joined on title and artist, and
-  // any popular track the song index never offered is added from there.
-  const [songRows, videoRows] = await Promise.all([
-    search(query),
-    searchVideos(query).catch(() => []),
-  ]);
-
-  const views = new Map();
-  for (const row of videoRows) {
-    const key = trackKey(row);
-    if (!key) continue;
-    if ((Number(row.views) || 0) > (views.get(key) || 0)) views.set(key, Number(row.views) || 0);
-  }
-
-  const pool = [];
-  const byKey = new Map();
-  const seen = new Set();
-  for (const row of songRows) {
-    if (!row.videoId || seen.has(row.videoId)) continue;
-    seen.add(row.videoId);
-    const key = trackKey(row);
-    if (key && byKey.has(key)) continue;
-    if (key) byKey.set(key, pool.length);
-    pool.push({ ...row, views: Number(row.views) || views.get(key) || 0 });
-  }
-  // A video row is only a song some of the time: "Hong Kong 4K Drone" and
-  // "Hong Kong — A Symphony of Lights" are travel footage filmed where
-  // somebody typed a word. Every video lends its count to the song it matches,
-  // and one joins the list itself only when its title reads like the name of a
-  // track — which is how "HongKong1" gets in with its hundred million views
-  // while the drone film stays out.
-  const phrase = normalize(query).replace(/ /g, '');
-  const looksLikeTrack = (title) => {
-    const words = normalize(title).split(' ').filter(Boolean);
-    if (!words.length || words.length > 3) return false;
-    return words.join('').includes(phrase);
-  };
-  for (const row of videoRows) {
-    if (!row.videoId) continue;
-    const key = trackKey(row);
-    const at = key ? byKey.get(key) : undefined;
-    if (at !== undefined) {
-      // The song entry plays the album audio and stays; the video only lends
-      // it the count that says how popular it is.
-      if (!pool[at].views) pool[at].views = Number(row.views) || 0;
-      continue;
-    }
-    if (!looksLikeTrack(displayTitle(row.title, row.artist))) continue;
-    if (seen.has(row.videoId)) continue;
-    seen.add(row.videoId);
-    if (key) byKey.set(key, pool.length);
-    pool.push(row);
-  }
-
-  // Views first, then how well the words match: asked for "hongkong", the
-  // answer people want is the recordings of it that are actually being
-  // streamed, not whichever obscure upload spells the name exactly. A query
-  // with nothing but grammar in it ("the") has no match to rank, so it keeps
-  // the order the catalogue sent.
-  // A row whose "artist" is the track's own name is a channel wearing the
-  // title — "euphoria — euphoria", sixty million views and no song under it.
-  // YouTube's own page never lists those as a result, and they were taking
-  // the top spot and seeding the radio with their scene.
-  const isChannel = (track) => {
-    const name = normalize(primaryArtist(track?.artist));
-    if (!name) return true;
-    return name === tidyTitle(track?.title);
-  };
-
-  // The order is YouTube's own, because that is the order its search page
-  // shows and the one people compare against: "euphoria" puts Kendrick Lamar
-  // first, and re-sorting by view count was what pushed him out of his own
-  // answer. Scoring decides which rows belong at all, not which comes first.
-  const scored = scoreSearch(query, pool)
-    .filter((entry) => !isChannel(entry.track))
-    .sort((a, b) => a.index - b.index);
-  const seeds = seedTracks(scored);
-
-  const [similar, artist] = await Promise.all([
-    seeds.length ? radio(seeds[0].videoId).catch(() => []) : Promise.resolve([]),
-    seeds.length ? artistFor(seeds[0]) : Promise.resolve(null),
-  ]);
-
-  const out = [];
-  const added = new Set();
-  const push = (track) => {
-    if (!track || !track.videoId || added.has(track.videoId)) return;
-    added.add(track.videoId);
-    out.push(track);
-  };
-
-  // Two rows that carry the name — the one being asked about, and the next
-  // most streamed recording of it — and then the music it belongs to. Fifty
-  // uploads that all spell the word is not an answer to "play me this"; the
-  // rest of the page is what that track sounds like, from its own radio, with
-  // the market's chart closing the list.
-  const named = scored.length > 0 && scored[0].score >= 50;
-  scored.slice(0, 2).forEach((entry) => push(entry.track));
-  similar.forEach(push);
-  taste.forEach(push);
-
-  const tracks = out.slice(0, limit).map((track) => ({
-    ...track,
-    title: displayTitle(track.title, track.artist),
-    // A chart row already carries its own label ("#3 on Spotify"); the view
-    // count only fills the rows that have nothing of the sort.
-    plays: track.plays || viewsLabel(track.views),
-  }));
-
-  // The card belongs to the track the words named. A search that only turned
-  // up a spelling has no artist to offer — the chart rows are a dozen
-  // different artists.
-  return { tracks, artist: named ? artist || null : null };
-}
-
 export async function radio(videoId) {
   const body = {
     context: context(WEB_REMIX),
@@ -794,7 +399,15 @@ function covers(want, got) {
 
 // A lyric video, a cover, a sped-up edit or an "(Audio)" upload is not the music
 // video, even when the artist field looks right.
-const NOISY = /\b(lyrics?|sped\s*up|slowed|reverb|nightcore|8d|cover|remix|instrumental|karaoke|type\s*beat|reaction|tutorial|lesson|chords?|drum\s*cover|audio)\b/i;
+const NOISY = /\b(lyrics?|sped\s*up|slowed|reverb|nightcore|8d|cover|remix|instrumental|karaoke|type\s*beat|reaction|tutorial|lesson|chords?|drum\s*cover|audio|live|acoustic|demo|extended|mashup|medley|hour|loop|bass\s*boosted|edit)\b/i;
+
+// A music video runs a little longer than the song — an intro, a spoken outro —
+// but not three times as long. Anything far outside that window is a loop, a
+// live medley or a different song wearing the title.
+function fitsLength(duration, want) {
+  if (!(want > 0) || !(duration > 0)) return true;
+  return duration >= want * 0.55 && duration <= Math.max(want * 2.2, want + 180);
+}
 
 // Two uploads can both be "the right video", and the search payload cannot say
 // which one has a moving picture: the song's own upload and its music video are
@@ -815,6 +428,8 @@ export function outranks(a, b, preferLonger, want) {
   if (a.score !== b.score) return a.score > b.score;
   if (a.clean !== b.clean) return a.clean;
   if (a.exact !== b.exact) return a.exact;
+  // A wrong-length upload is a wrong upload, however many views it has.
+  if (a.fits !== b.fits) return a.fits;
 
   if (a.views > 0 && b.views > 0 && a.views !== b.views) {
     const hi = Math.max(a.views, b.views);
@@ -844,9 +459,20 @@ export function rankCandidate(t, title, artist, preferLonger, wantDur = 0) {
   const artistHit = wantA && ta && (ta.includes(wantA) || wantA.includes(ta))
     ? true
     : covers(words(artist), words(t.artist));
-  const titleHit = wantT && tt && (tt.includes(wantT) || wantT.includes(tt))
-    ? true
-    : covers(words(title), words(t.title));
+  // The candidate has to carry the song's own title: either whole, or word for
+  // word. "Time" is not "Out of Time", and a lyric upload of the right song
+  // still passes because it carries every word.
+  const wantWords = words(title);
+  let titleHit = false;
+  if (wantT && tt) {
+    if (tt.includes(wantT)) titleHit = true;
+    else if (wantWords.size) {
+      const gotWords = words(t.title);
+      let hit = 0;
+      for (const w of wantWords) if (gotWords.has(w)) hit++;
+      titleHit = hit / wantWords.size >= 0.6;
+    }
+  }
 
   const duration = Number(t.durationSec) || 0;
   const want = Number(wantDur) || 0;
@@ -854,6 +480,7 @@ export function rankCandidate(t, title, artist, preferLonger, wantDur = 0) {
   return {
     score: (artistHit ? 2 : 0) + (titleHit ? 1 : 0),
     clean: !NOISY.test(String(t.title || '')),
+    fits: fitsLength(duration, want),
     // A real music video runs longer than the song it belongs to; the song's
     // own upload is the same length and shows a still cover.
     videoish: preferLonger && want > 0 && duration >= want + 15,
