@@ -1,4 +1,5 @@
 import { viewCount, outranks, rankCandidate } from './functions/_lib/innertube.js';
+import { parseSearch, scoreResult, youTubeId, pickBest } from './functions/_lib/imvdb.js';
 
 let pass = 0;
 let fail = 0;
@@ -106,6 +107,57 @@ check('a bracketed subtitle is the song',
     'Batang Pasaway', 'Psychedelic Boyz', true, 240).score === 3);
 check('a title that only ends with the name does not',
   rankCandidate({ title: 'Autumn Leaves', artist: 'The Weeknd', durationSec: 214 }, 'Leaves', 'The Weeknd', true, 214).score === 2);
+
+console.log('\n[7] IMVDb, the catalogue of music videos');
+
+const SEARCH_HTML = `
+<a class="srTop" href="https://imvdb.com/video/the-weeknd/out-of-time">
+ <span class="srTopThumb"><img src="x.jpg" alt=""></span>
+ <span class="srTopText">
+  <span class="srKind">Video</span>
+  <strong class="srTopTitle">Out of Time <span class="srYear">(2022)</span></strong>
+  <span class="srTopSub">The Weeknd</span>
+  <span class="srDirs"><em>Dir.</em> Cliqua</span>
+ </span>
+</a>
+<a class="srVideo" href="https://imvdb.com/video/the-weeknd/out-of-time">
+ <strong class="srTitle">Out of Time <span class="srYear">(2022)</span></strong>
+ <span class="srSub">The Weeknd</span>
+</a>
+<a class="srVideo" href="https://imvdb.com/video/someone-else/out-of-time">
+ <strong class="srTitle">Out of Time <span class="srYear">(2019)</span></strong>
+ <span class="srSub">Someone Else</span>
+</a>
+<a class="srVideo" href="https://imvdb.com/video/the-weeknd/time">
+ <strong class="srTitle">Time <span class="srYear">(2011)</span></strong>
+ <span class="srSub">The Weeknd</span>
+</a>`;
+
+const found = parseSearch(SEARCH_HTML);
+check('the top result and the grid are one entry', found.length === 3, String(found.length));
+check('the year is not part of the name', found[0].title === 'Out of Time', found[0].title);
+check('the artist comes with it', found[0].artist === 'The Weeknd', found[0].artist);
+check('the right entry wins', scoreResult(found[0], 'Out of Time', 'The Weeknd') > scoreResult(found[1], 'Out of Time', 'The Weeknd'));
+check('a right artist cannot rescue a wrong name',
+  scoreResult(found[2], 'Out of Time', 'The Weeknd') < 20, String(scoreResult(found[2], 'Out of Time', 'The Weeknd')));
+check('a decorated name still matches',
+  scoreResult({ title: 'Out of Time (Official Video)', artist: 'The Weeknd' }, 'Out of Time', 'The Weeknd') >= 20);
+
+const VIDEO_HTML = '<meta property="og:video" content="http://www.youtube.com/v/2fDzCWNS3ig?version=3&amp;autohide=1">';
+check('the upload id comes off the page', youTubeId(VIDEO_HTML) === '2fDzCWNS3ig', youTubeId(VIDEO_HTML));
+check('a watch link works too', youTubeId('<a href="https://www.youtube.com/watch?v=2fDzCWNS3ig">x</a>') === '2fDzCWNS3ig');
+check('a page with no upload has no id', youTubeId('<p>nothing</p>') === '');
+
+check('the lookup picks the right entry', pickBest(found, 'Out of Time', 'The Weeknd')?.url === 'https://imvdb.com/video/the-weeknd/out-of-time');
+check('a title that only shares a word is no entry at all',
+  pickBest([{ url: 'https://imvdb.com/video/the-weeknd/time', title: 'Time', artist: 'The Weeknd' }], 'Out of Time', 'The Weeknd') === null);
+
+const versions = [
+  { url: 'https://imvdb.com/video/billie-eilish/birds-of-a-feather/2', title: 'Birds of a Feather (BILLIE BY FINNEAS)', artist: 'Billie Eilish' },
+  { url: 'https://imvdb.com/video/billie-eilish/birds-of-a-feather', title: 'Birds of a Feather (Version 1)', artist: 'Billie Eilish' },
+];
+check('the unnumbered page is the main video',
+  pickBest(versions, 'Birds of a Feather', 'Billie Eilish')?.url === 'https://imvdb.com/video/billie-eilish/birds-of-a-feather');
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

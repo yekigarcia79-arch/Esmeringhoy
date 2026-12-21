@@ -13,7 +13,8 @@ import {
 import { verifyTurnstile, turnstileEnabled, turnstileSiteKey, turnstileError } from '../_lib/turnstile.js';
 import { newChallenge, verifyChallenge } from '../_lib/captcha.js';
 import { createPlayer } from '../_lib/player.js';
-import { search as itSearch, searchFeed as itSearchFeed, setRegion, artistPage, albumPage, findMusicVideo, findSongVersion } from '../_lib/innertube.js';
+import { search as itSearch, searchFeed as itSearchFeed, setRegion, artistPage, albumPage, findMusicVideo, findSongVersion, player as itPlayer } from '../_lib/innertube.js';
+import { findOnImvdb } from '../_lib/imvdb.js';
 import { getCatalog, warmCatalog, resolveArtistThumb } from '../_lib/catalog.js';
 import { readTaste, tasteTracks } from '../_lib/spotify.js';
 import { getLyrics, peekLyrics, forgetLyrics } from '../_lib/lyrics.js';
@@ -1275,6 +1276,25 @@ export async function onRequest(ctx) {
       const dur = Number(url.searchParams.get('dur')) || 0;
       if (!title) return json({ error: 'Pass ?title=' }, 400);
       try {
+        // IMVDb knows which upload is the music video; YouTube search only
+        // guesses, and ranks lyric re-uploads above the real thing.
+        const imv = await findOnImvdb(title, artist);
+        if (imv && imv.videoId !== exclude) {
+          const p = await itPlayer(imv.videoId).catch(() => null);
+          if (p && !p.error) {
+            return json({
+              track: {
+                videoId: imv.videoId,
+                title: p.title || imv.title,
+                artist: p.author || imv.artist,
+                album: '',
+                duration: p.durationSec || 0,
+                thumb: `https://i.ytimg.com/vi/${imv.videoId}/hqdefault.jpg`,
+                video: true,
+              },
+            });
+          }
+        }
         return json({ track: await findMusicVideo(title, artist, exclude, dur) });
       } catch (e) {
         console.error('[videofind]', title, e?.message || e);
