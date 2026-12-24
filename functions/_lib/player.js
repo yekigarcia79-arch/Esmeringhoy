@@ -958,10 +958,13 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
           // card for an unrelated band under "Euphoria" reads as a bug.
           const flat = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
           const want = flat(q);
+          // The query has to name the artist: an exact name, or the artist's
+          // name inside a longer query ("the cure olivia rodrigo"). A name
+          // that merely contains the query is a different artist.
           S.artistHit = artists.find((a) => flat(a.name) === want)
             || artists.find((a) => {
               const name = flat(a.name);
-              return name && (want.includes(name) || name.includes(want));
+              return name && want.includes(name);
             })
             || null;
           S.status = found.length ? `${found.length} results` : `No results for “${q}”`;
