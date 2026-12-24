@@ -42,16 +42,63 @@ function context(client, extra = {}, gl = _gl) {
   };
 }
 
+// YouTube's JSON endpoints answer a bare request from a datacenter with a 403
+// "Sorry..." page. The home page hands out the cookies, the current client
+// version, the API key and a visitor id; a request carrying them is served.
+let _session = null;
+
+async function webSession() {
+  if (_session && Date.now() - _session.at < 30 * 60_000) return _session;
+  try {
+    const res = await fetch('https://music.youtube.com/', {
+      headers: { 'user-agent': UA, 'accept-language': 'en-US,en;q=0.9' },
+      signal: AbortSignal.timeout(15000),
+    });
+    const html = await res.text();
+    const pick = (re) => { const m = html.match(re); return m ? m[1] : ''; };
+    const cookies = (res.headers.getSetCookie ? res.headers.getSetCookie() : [])
+      .map((c) => c.split(';')[0])
+      .filter(Boolean)
+      .join('; ');
+    const version = pick(/"INNERTUBE_CLIENT_VERSION":"([^"]+)"/);
+    const key = pick(/"INNERTUBE_API_KEY":"([^"]+)"/);
+    const visitor = pick(/"VISITOR_DATA":"([^"]+)"/);
+    if (version || key || cookies) {
+      _session = { at: Date.now(), version, key, visitor, cookie: cookies };
+    }
+  } catch {
+    // A dead home page is not a dead search: the old client still answers.
+  }
+  return _session;
+}
+
 async function api(path, body, client, extraHeaders = {}) {
-  const res = await fetch(`https://music.youtube.com/youtubei/v1/${path}?prettyPrint=false`, {
+  const headers = {
+    'content-type': 'application/json',
+    'user-agent': UA,
+    'x-youtube-client-name': String(client.id),
+    'x-youtube-client-version': client.version,
+    ...extraHeaders,
+  };
+  let url = `https://music.youtube.com/youtubei/v1/${path}?prettyPrint=false`;
+  if (client === WEB_REMIX) {
+    const s = await webSession();
+    if (s) {
+      if (s.version) {
+        headers['x-youtube-client-version'] = s.version;
+        if (body?.context?.client) body.context.client.clientVersion = s.version;
+      }
+      if (s.visitor) {
+        headers['x-goog-visitor-id'] = s.visitor;
+        if (body?.context?.client && !body.context.client.visitorData) body.context.client.visitorData = s.visitor;
+      }
+      if (s.cookie) headers.cookie = s.cookie;
+      if (s.key) url += `&key=${encodeURIComponent(s.key)}`;
+    }
+  }
+  const res = await fetch(url, {
     method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      'user-agent': UA,
-      'x-youtube-client-name': String(client.id),
-      'x-youtube-client-version': client.version,
-      ...extraHeaders,
-    },
+    headers,
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(20000),
   });
@@ -121,6 +168,12 @@ function parseDuration(s) {
 // between two uploads that both look right.
 const VIEW_COUNT = /^([\d.,]+)\s*([KMB])?\s+(?:views?|plays?)$/i;
 
+// What the web search page puts in front of a row: "Song • Artist".
+const ROW_KINDS = new Set([
+  'song', 'video', 'episode', 'album', 'single', 'playlist', 'artist', 'podcast',
+  'profile', 'mix', 'upload', 'audiobook', 'show', 'channel', 'live',
+]);
+
 export function viewCount(s) {
   const m = VIEW_COUNT.exec(String(s || '').trim());
   if (!m) return 0;
@@ -156,6 +209,9 @@ function trackFromRenderer(r, fromRadio) {
     textOf(r.shortBylineText);
   if (subtitle) {
     const parts = splitBullets(subtitle);
+    // The web search page prefixes the row with what it is: "Song • Artist",
+    // "Video • Artist • 5.2M views". The kind is not the artist.
+    if (parts.length > 1 && ROW_KINDS.has(parts[0].toLowerCase())) parts.shift();
     if (parts[0]) t.artist = parts[0];
 
     // A video row reads "Artist • 5.2M views". The count is not an album name,
@@ -171,6 +227,18 @@ function trackFromRenderer(r, fromRadio) {
 
     if (parts[1] && viewAt !== 1) t.album = parts[1];
     t.durationSec = parseDuration(parts[parts.length - 1]);
+  }
+
+  // The web search page puts the count in its own third column.
+  const extraCol = cols.length > 2 ? textOf(cols[2]) : '';
+  if (extraCol) {
+    if (VIEW_COUNT.test(extraCol)) {
+      t.views = viewCount(extraCol);
+      t.plays = extraCol;
+    } else {
+      const d = parseDuration(extraCol);
+      if (d > 0) t.durationSec = d;
+    }
   }
 
   const lenText = textOf(r.lengthText);
@@ -268,20 +336,11 @@ function tracksFrom(blobs) {
 
 export async function visitorData() {
   if (_visitorData) return _visitorData;
-  try {
-    const res = await fetch('https://music.youtube.com/', {
-      headers: { 'user-agent': UA, 'accept-language': 'en-US,en;q=0.9' },
-      signal: AbortSignal.timeout(15000),
-    });
-    if (res.ok) {
-      const html = await res.text();
-      const m = html.match(/"VISITOR_DATA":"([^"]+)"/);
-      if (m) _visitorData = m[1];
-    }
-  } catch {
-    // The next endpoint below still answers.
+  const s = await webSession();
+  if (s?.visitor) {
+    _visitorData = s.visitor;
+    return _visitorData;
   }
-  if (_visitorData) return _visitorData;
   const body = { context: context(WEB_REMIX), videoId: 'dQw4w9WgXcQ', playlistId: 'RDAMVMdQw4w9WgXcQ' };
   const data = await api('next', body, WEB_REMIX);
   const vd = firstString(data, 'visitorData');
@@ -290,7 +349,13 @@ export async function visitorData() {
 }
 
 export async function search(query) {
-  return tracksFrom(await searchPage(query, SONG_FILTER));
+  try {
+    const body = { context: context(WEB_REMIX), query: String(query || ''), params: SONG_FILTER };
+    return extractTracks(await api('search', body, WEB_REMIX));
+  } catch {
+    // The JSON endpoint refused; the site's own search page still renders.
+    return tracksFrom(await searchPage(query, SONG_FILTER));
+  }
 }
 
 // --------------------------------------------------------------- ranking
@@ -713,7 +778,13 @@ export async function chartArtists(gl) {
 // Searching songs gives tracks only, so an artist name never resolves to the
 // artist. This asks the same endpoint with the artist filter instead.
 export async function searchArtists(query) {
-  const blobs = await searchPage(query, ARTIST_FILTER);
+  let blobs;
+  try {
+    const body = { context: context(WEB_REMIX), query: String(query || ''), params: ARTIST_FILTER };
+    blobs = [await api('search', body, WEB_REMIX)];
+  } catch {
+    blobs = await searchPage(query, ARTIST_FILTER);
+  }
 
   const out = [];
   const seen = new Set();
@@ -812,7 +883,13 @@ export async function artistPage(browseId) {
 // music video — the real one is a different upload, found with the video
 // filter.
 export async function searchVideos(query) {
-  const rows = tracksFrom(await searchPage(query, VIDEO_FILTER));
+  let rows;
+  try {
+    const body = { context: context(WEB_REMIX), query: String(query || ''), params: VIDEO_FILTER };
+    rows = extractTracks(await api('search', body, WEB_REMIX));
+  } catch {
+    rows = tracksFrom(await searchPage(query, VIDEO_FILTER));
+  }
   return rows.map((t) => ({ ...t, video: true }));
 }
 
