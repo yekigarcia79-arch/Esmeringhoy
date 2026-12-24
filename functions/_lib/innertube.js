@@ -1156,21 +1156,49 @@ export function findSongVersion(title, artist, wantDur = 0) {
 }
 
 export async function __probeQueue(playlistId, videoId, params) {
-  const body = { context: context(WEB_REMIX), playlistId, videoId, isAudioOnly: true };
-  if (params) body.params = params;
-  const data = await api('next', body, WEB_REMIX);
-  const items = collect(data, 'playlistPanelVideoRenderer');
-  return {
-    count: items.length,
-    items: items.slice(0, 8).map((it) => ({
-      title: textOf(it.title),
-      byline: textOf(it.longBylineText),
-      runs: (it.longBylineText?.runs || []).map((r) => r.text),
-      thumb: largestThumb(it),
-      len: textOf(it.lengthText),
-      videoId: it.videoId,
-    })),
-  };
+  const out = {};
+  const clients = [
+    { name: 'ANDROID_MUSIC', version: '7.27.52', id: 21, extra: { androidSdkVersion: 30, osName: 'Android', osVersion: '11' }, ua: 'com.google.android.apps.youtube.music/7.27.52 (Linux; U; Android 11; en_US; Pixel 5; Build/RQ3A.211001.001) gzip' },
+    { name: 'IOS', version: '7.27.0', id: 26, extra: { deviceMake: 'Apple', deviceModel: 'iPhone16,2', osName: 'iPhone', osVersion: '17.5.1.21F90' }, ua: 'com.google.ios.youtube/7.27.0 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)' },
+  ];
+  for (const c of clients) {
+    try {
+      const d = await api('browse', { context: context(c, c.extra), browseId: playlistId }, c, { 'user-agent': c.ua });
+      const rows = collect(d, 'musicResponsiveListItemRenderer');
+      out[c.name] = {
+        keys: Object.keys(d).slice(0, 10),
+        rows: rows.slice(0, 4).map((r) => ({
+          c0: textOf(r.flexColumns?.[0]),
+          c1: textOf(r.flexColumns?.[1]),
+          c2: textOf(r.flexColumns?.[2]),
+          thumb: largestThumb(r),
+          fixed: textOf(r.fixedColumns?.[0]),
+        })),
+      };
+    } catch (e) { out[c.name] = { error: e.message }; }
+  }
+  try {
+    const body = { context: context(WEB_REMIX), playlistId, videoId, isAudioOnly: true };
+    if (params) body.params = params;
+    const data = await api('next', body, WEB_REMIX);
+    const items = collect(data, 'playlistPanelVideoRenderer');
+    out.queue = {
+      count: items.length,
+      items: items.slice(0, 4).map((it) => ({
+        title: textOf(it.title),
+        byline: textOf(it.longBylineText),
+        runs: (it.longBylineText?.runs || []).map((r) => r.text),
+        thumb: largestThumb(it),
+        len: textOf(it.lengthText),
+        videoId: it.videoId,
+      })),
+    };
+  } catch (e) { out.queue = { error: e.message }; }
+  try {
+    const p = await player(videoId);
+    out.player = { title: p.title, author: p.author, error: p.error };
+  } catch (e) { out.player = { error: e.message }; }
+  return out;
 }
 
 export async function albumPage(browseId) {
