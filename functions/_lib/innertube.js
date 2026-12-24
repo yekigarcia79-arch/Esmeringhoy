@@ -247,6 +247,15 @@ function trackFromRenderer(r, fromRadio) {
     if (d > 0) t.durationSec = d;
   }
 
+  // Album and artist rows put the running time in a fixed column instead
+  // of lengthText, so it was being dropped and the row showed no time.
+  if (!t.durationSec) {
+    for (const col of Array.isArray(r.fixedColumns) ? r.fixedColumns : []) {
+      const d = parseDuration(textOf(col));
+      if (d > 0) { t.durationSec = d; break; }
+    }
+  }
+
   t.thumb = largestThumb(r);
   if (!t.title) return null;
   return t;
@@ -1146,11 +1155,8 @@ export function findSongVersion(title, artist, wantDur = 0) {
   );
 }
 
-export async function __probeAlbum(browseId) {
-  return api('browse', { context: context(WEB_REMIX), browseId }, WEB_REMIX);
-}
-
-export async function albumPage(browseId) {  const data = await api('browse', { context: context(WEB_REMIX), browseId }, WEB_REMIX);
+export async function albumPage(browseId) {
+  const data = await api('browse', { context: context(WEB_REMIX), browseId }, WEB_REMIX);
 
   const head = collect(data, 'musicResponsiveHeaderRenderer')[0]
     || collect(data, 'musicDetailHeaderRenderer')[0];
@@ -1162,12 +1168,31 @@ export async function albumPage(browseId) {  const data = await api('browse', { 
   }
   if (!tracks.length) tracks = extractTracks(data);
 
+  const title = head ? textOf(head.title) : '';
+  // The artist is not in the subtitle ("Album • 2018"): it is the
+  // strapline above the title, the same line the page shows as a link.
+  const artist = head ? textOf(head.straplineTextOne) : '';
+  const thumb = head ? largestThumb(head) : '';
+
+  // The album page's rows carry only the title, the play count and the
+  // running time: the artist is the album's, the picture is the cover,
+  // and the row has no thumbnail of its own. Filling them here means
+  // every client shows a complete track instead of "Unknown artist"
+  // and a letter tile.
+  tracks = tracks.map((t) => ({
+    ...t,
+    artist: t.artist || artist,
+    album: t.album || title,
+    thumb: t.thumb || thumb,
+  }));
+
   return {
     id: browseId,
-    title: head ? textOf(head.title) : '',
+    title,
     subtitle: head ? textOf(head.subtitle) : '',
     meta: head ? textOf(head.secondSubtitle) : '',
-    thumb: head ? largestThumb(head) : '',
+    thumb,
+    artist,
     tracks,
   };
 }
