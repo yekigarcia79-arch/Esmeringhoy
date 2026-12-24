@@ -769,6 +769,9 @@ export async function onRequest(ctx) {
         const rows = collect(raw, 'musicResponsiveListItemRenderer');
         const head = collect(raw, 'musicResponsiveHeaderRenderer')[0] || collect(raw, 'musicDetailHeaderRenderer')[0] || {};
         return json({
+          artistTracks: page.tracks.slice(0, 3),
+          artistVideos: page.videos.slice(0, 1),
+          artistAlbums: page.albums.slice(0, 2),
           headKeys: Object.keys(head),
           strapline: head.straplineTextOne,
           subtitleRuns: head.subtitle,
