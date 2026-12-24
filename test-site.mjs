@@ -27,6 +27,7 @@ const indexHtml = read('public/index.html');
 const downloadHtml = read('public/download.html');
 const appHtml = read('public/app.html');
 const termsHtml = read('public/terms.html');
+const androidTermsHtml = read('public/terms-android.html');
 const portalHtml = read('portal/index.html');
 const portalJs = read('portal/js/portal.js');
 
@@ -159,6 +160,16 @@ ok('the Android release info comes from the API, not a hard-coded tag',
   && /Esmeringhoy-Mobile\/releases\/latest/.test(apiJs));
 ok('the mobile app sheet offers the APK instead of "coming soon"',
   /const ANDROID_APP_URL = 'https:\/\/github\.com\/yekigarcia79-arch\/Esmeringhoy-Mobile\/releases\/download\//.test(appJs));
+ok('the Android terms page exists and is linked from the Android section',
+  exists('public/terms-android.html')
+  && /href="\/terms-android"/.test(indexHtml)
+  && /Android terms of service/.test(indexHtml)
+  && /href="\/terms-android"/.test(termsHtml));
+ok('the Android terms page is a standalone legal page',
+  /href="\/css\/legal\.css\?v=/.test(androidTermsHtml)
+  && /<h1>Android Terms of Service<\/h1>/.test(androidTermsHtml)
+  && /href="\/terms"/.test(androidTermsHtml)
+  && !/<script[^>]+src=/.test(androidTermsHtml));
 
 /* ── the feature rail ───────────────────────────────────────────────────── */
 

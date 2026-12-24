@@ -717,6 +717,23 @@
 
 .android-copy .hero-actions { margin-top: clamp(26px, 3vw, 34px); }
 
+.android-terms {
+  margin: 10px 0 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--home-ink-3);
+}
+
+.android-terms a {
+  color: var(--home-ink-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--home-line-3);
+  transition: color 160ms var(--ease), text-decoration-color 160ms var(--ease);
+}
+
+.android-terms a:hover { color: var(--home-ink); text-decoration-color: var(--home-ink); }
+
 .phone-wrap {
   width: 100%;
   max-width: 520px;

@@ -654,6 +654,7 @@ public/
   index.html        the landing page: nav, hero, features, showcase
   download.html     /download — the Windows installer and build details
   terms.html        /terms — the terms of service
+  terms-android.html /terms-android — the terms specific to the Android app
   app.html          the player: shell, SVG sprite, gate, auth screen, modals
   css/styles.css    the player's styles
   css/site.css      the public pages' styles
