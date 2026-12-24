@@ -774,12 +774,14 @@ export async function onRequest(ctx) {
           try {
             const r = await fetch(u, { headers: { 'user-agent': UA, 'accept-language': 'en-US,en;q=0.9' } });
             const t = await r.text();
+            const at = t.indexOf('ytInitialData');
+            const around = at >= 0 ? t.slice(at - 40, at + 160) : '';
             const m = t.match(/ytInitialData\s*=\s*(\{[\s\S]*?\});<\/script>/);
             let data = null;
             if (m) { try { data = JSON.parse(m[1]); } catch {} }
             let rows = [];
             if (data) { try { rows = extractTracks(data); } catch {} }
-            out[label] = { status: r.status, len: t.length, items: (t.match(/musicResponsiveListItemRenderer/g) || []).length, parsed: !!data, rows: rows.length, first: rows.slice(0, 6).map((x) => `${x.title} | ${x.artist} | ${x.videoId} | ${x.duration}`), sorry: /Sorry\.\.\./.test(t) };
+            out[label] = { status: r.status, len: t.length, items: (t.match(/musicResponsiveListItemRenderer/g) || []).length, at, around, parsed: !!data, rows: rows.length, first: rows.slice(0, 6).map((x) => `${x.title} | ${x.artist} | ${x.videoId} | ${x.duration}`), sorry: /Sorry\.\.\./.test(t) };
           } catch (e) { out[label] = { err: String(e?.message || e) }; }
         };
         await grab('plain', 'https://music.youtube.com/search?q=Euphoria&hl=en&gl=US');
