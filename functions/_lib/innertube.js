@@ -1219,8 +1219,18 @@ export async function __probeQueue(playlistId, videoId, params) {
     };
   } catch (e) { out.queue = { error: e.message }; }
   try {
-    const p = await player(videoId);
-    out.player = { title: p.title, author: p.author, error: p.error };
+    const vd = await visitorData();
+    const pd = await api('player', { context: context(VISIONOS, { visitorData: vd }), videoId, contentCheckOk: true, racyCheckOk: true }, VISIONOS, { 'x-goog-visitor-id': vd });
+    const v = pd?.videoDetails || {};
+    const mf = pd?.microformat?.playerMicroformatRenderer || {};
+    out.player = {
+      title: v.title, author: v.author, channelId: v.channelId,
+      vdKeys: Object.keys(v),
+      mfKeys: Object.keys(mf),
+      ownerChannelName: mf.ownerChannelName,
+      description: String(v.shortDescription || '').slice(0, 600),
+      thumb: (v.thumbnail?.thumbnails || []).slice(-1)[0]?.url,
+    };
   } catch (e) { out.player = { error: e.message }; }
   return out;
 }
