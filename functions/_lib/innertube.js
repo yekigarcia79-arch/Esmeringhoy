@@ -1155,100 +1155,48 @@ export function findSongVersion(title, artist, wantDur = 0) {
   );
 }
 
-export async function __probeAlbumRows(browseId) {
-  const data = await api('browse', { context: context(WEB_REMIX), browseId }, WEB_REMIX);
-  const rows = collect(data, 'musicResponsiveListItemRenderer');
-  return rows.map((r) => {
-    const items = r?.menu?.menuRenderer?.items || [];
-    let credits = '';
-    for (const it of items) {
-      const nav = it.menuNavigationItemRenderer;
-      if (!nav) continue;
-      const id = nav.navigationEndpoint?.browseEndpoint?.browseId || '';
-      if (id.startsWith('MPTC')) { credits = id; break; }
-    }
-    return { title: textOf(r.flexColumns?.[0]), videoId: r.playlistItemData?.videoId || '', credits };
-  });
-}
-
-export async function __probeSearch(q) {
-  const data = await api('search', { context: context(WEB_REMIX), query: q, params: SONG_FILTER }, WEB_REMIX);
-  const rows = collect(data, 'musicResponsiveListItemRenderer');
-  return rows.slice(0, 6).map((r) => ({
-    c0: textOf(r.flexColumns?.[0]),
-    c1: textOf(r.flexColumns?.[1]),
-    c2: textOf(r.flexColumns?.[2]),
-    runs1: (r.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs || []).map((x) => x.text),
-    thumb: largestThumb(r),
-    videoId: r.playlistItemData?.videoId || '',
-  }));
-}
-
-export async function __probeQueue(playlistId, videoId, params) {
-  const out = {};
-  const clients = [
-    { name: 'ANDROID_MUSIC', version: '7.27.52', id: 21, extra: { androidSdkVersion: 30, osName: 'Android', osVersion: '11' }, ua: 'com.google.android.apps.youtube.music/7.27.52 (Linux; U; Android 11; en_US; Pixel 5; Build/RQ3A.211001.001) gzip' },
-    { name: 'IOS', version: '7.27.0', id: 26, extra: { deviceMake: 'Apple', deviceModel: 'iPhone16,2', osName: 'iPhone', osVersion: '17.5.1.21F90' }, ua: 'com.google.ios.youtube/7.27.0 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)' },
-  ];
-  for (const c of clients) {
-    try {
-      const d = await api('browse', { context: context(c, c.extra), browseId: playlistId }, c, { 'user-agent': c.ua });
-      const rows = collect(d, 'musicResponsiveListItemRenderer');
-      const kinds = new Set();
-      (function walk(o) {
-        if (!o || typeof o !== 'object') return;
-        if (Array.isArray(o)) { o.forEach(walk); return; }
-        for (const k of Object.keys(o)) { if (/Renderer$/.test(k)) kinds.add(k); walk(o[k]); }
-      })(d);
-      const shelf = collect(d, 'musicShelfRenderer')[0];
-      out[c.name] = {
-        keys: Object.keys(d).slice(0, 10),
-        kinds: [...kinds].slice(0, 30),
-        shelfKeys: shelf ? Object.keys(shelf) : [],
-        shelfContents: shelf && shelf.contents ? shelf.contents.slice(0, 2) : [],
-        raw: c.name === 'ANDROID_MUSIC' ? d : undefined,
-        rows: rows.slice(0, 4).map((r) => ({
-          c0: textOf(r.flexColumns?.[0]),
-          c1: textOf(r.flexColumns?.[1]),
-          c2: textOf(r.flexColumns?.[2]),
-          thumb: largestThumb(r),
-          fixed: textOf(r.fixedColumns?.[0]),
-        })),
-      };
-    } catch (e) { out[c.name] = { error: e.message }; }
+// The album page's rows carry only the album artist. Each track's own
+// vocalists are in the song's credits: the row's "View song credits"
+// menu item points at the song (MPTC + videoId), and the song's player
+// description lists "Vocal: Name" lines.
+function creditsTrackId(row) {
+  const items = row?.menu?.menuRenderer?.items || [];
+  for (const it of items) {
+    const nav = it.menuNavigationItemRenderer;
+    if (!nav) continue;
+    const id = nav.navigationEndpoint?.browseEndpoint?.browseId || '';
+    if (id.startsWith('MPTC')) return id.slice(4);
   }
-  try {
-    const body = { context: context(WEB_REMIX), playlistId, videoId, isAudioOnly: true };
-    if (params) body.params = params;
-    const data = await api('next', body, WEB_REMIX);
-    const items = collect(data, 'playlistPanelVideoRenderer');
-    out.queue = {
-      count: items.length,
-      items: items.slice(0, 4).map((it) => ({
-        title: textOf(it.title),
-        byline: textOf(it.longBylineText),
-        runs: (it.longBylineText?.runs || []).map((r) => r.text),
-        thumb: largestThumb(it),
-        len: textOf(it.lengthText),
-        videoId: it.videoId,
-      })),
-    };
-  } catch (e) { out.queue = { error: e.message }; }
-  try {
-    const vd = await visitorData();
-    const pd = await api('player', { context: context(VISIONOS, { visitorData: vd }), videoId, contentCheckOk: true, racyCheckOk: true }, VISIONOS, { 'x-goog-visitor-id': vd });
-    const v = pd?.videoDetails || {};
-    const mf = pd?.microformat?.playerMicroformatRenderer || {};
-    out.player = {
-      title: v.title, author: v.author, channelId: v.channelId,
-      vdKeys: Object.keys(v),
-      mfKeys: Object.keys(mf),
-      ownerChannelName: mf.ownerChannelName,
-      description: String(v.shortDescription || '').slice(0, 600),
-      thumb: (v.thumbnail?.thumbnails || []).slice(-1)[0]?.url,
-    };
-  } catch (e) { out.player = { error: e.message }; }
+  return '';
+}
+
+function vocalists(description) {
+  const out = [];
+  for (const line of String(description || '').split('\n')) {
+    const m = /^([^:]+):\s*(.+)$/.exec(line);
+    if (!m || !/\bVocal\b/.test(m[1])) continue;
+    for (const name of m[2].split(',')) {
+      const n = name.trim();
+      if (n && !out.includes(n)) out.push(n);
+    }
+  }
   return out;
+}
+
+const _vocalists = new Map();
+
+async function trackVocalists(videoId) {
+  if (!videoId) return [];
+  if (_vocalists.has(videoId)) return _vocalists.get(videoId);
+  let names = [];
+  try {
+    const p = await player(videoId);
+    names = vocalists(p.description || '');
+  } catch {
+    names = [];
+  }
+  _vocalists.set(videoId, names);
+  return names;
 }
 
 export async function albumPage(browseId) {
@@ -1257,11 +1205,14 @@ export async function albumPage(browseId) {
   const head = collect(data, 'musicResponsiveHeaderRenderer')[0]
     || collect(data, 'musicDetailHeaderRenderer')[0];
 
-  let tracks = [];
+  let rows = [];
   for (const shelf of collect(data, 'musicShelfRenderer')) {
-    const found = extractTracks(shelf);
-    if (found.length) { tracks = found; break; }
+    const found = collect(shelf, 'musicResponsiveListItemRenderer');
+    if (found.length) { rows = found; break; }
   }
+  let tracks = rows.length
+    ? rows.map((r) => trackFromRenderer(r)).filter(Boolean)
+    : extractTracks(data);
   if (!tracks.length) tracks = extractTracks(data);
 
   const title = head ? textOf(head.title) : '';
@@ -1272,15 +1223,30 @@ export async function albumPage(browseId) {
 
   // The album page's rows carry only the title, the play count and the
   // running time: the artist is the album's, the picture is the cover,
-  // and the row has no thumbnail of its own. Filling them here means
-  // every client shows a complete track instead of "Unknown artist"
-  // and a letter tile.
-  tracks = tracks.map((t) => ({
-    ...t,
-    artist: t.artist || artist,
-    album: t.album || title,
-    thumb: t.thumb || thumb,
-  }));
+  // and the row has no thumbnail of its own. Each track's own vocalists
+  // come from the song's credits and its own picture from the video's
+  // thumbnail, so the rows stop reading the same.
+  const creditsByVideo = new Map();
+  for (const r of rows) {
+    const vid = r?.playlistItemData?.videoId || '';
+    const cid = creditsTrackId(r);
+    if (vid && cid) creditsByVideo.set(vid, cid);
+  }
+  const featured = await Promise.all(tracks.map((t) => trackVocalists(creditsByVideo.get(t.videoId) || '')));
+  const albumArtist = artist.trim().toLowerCase();
+  tracks = tracks.map((t, i) => {
+    const extra = (featured[i] || []).filter((n) => {
+      const low = n.trim().toLowerCase();
+      return low && low !== albumArtist && low !== (t.artist || '').trim().toLowerCase();
+    });
+    const names = [t.artist || artist, ...extra].filter(Boolean);
+    return {
+      ...t,
+      artist: names.join(', '),
+      album: t.album || title,
+      thumb: t.thumb || (t.videoId ? `https://i.ytimg.com/vi/${t.videoId}/hq720.jpg` : thumb),
+    };
+  });
 
   return {
     id: browseId,
@@ -1348,6 +1314,7 @@ export async function player(videoId, { preferOpus = true } = {}) {
       durationSec: Number(data?.videoDetails?.lengthSeconds || 0),
       title: String(data?.videoDetails?.title || ''),
       author: String(data?.videoDetails?.author || ''),
+      description: String(data?.videoDetails?.shortDescription || ''),
     };
   }
   return { error: 'no unenciphered audio format found' };
