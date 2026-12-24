@@ -14,6 +14,7 @@ import { verifyTurnstile, turnstileEnabled, turnstileSiteKey, turnstileError } f
 import { newChallenge, verifyChallenge } from '../_lib/captcha.js';
 import { createPlayer } from '../_lib/player.js';
 import { search as itSearch, searchFeed as itSearchFeed, setRegion, artistPage, albumPage, findMusicVideo, findSongVersion, player as itPlayer, radio as itRadio, homeFeed as itHome, extractTracks, searchVideos as itSearchVideos, searchArtists as itSearchArtists, visitorData as itVisitor, initialDataFromHtml, collect } from '../_lib/innertube.js';
+const textOfProbe = (n) => { if (!n) return ''; if (Array.isArray(n.runs)) return n.runs.map((x) => x.text || '').join(''); if (n.simpleText) return String(n.simpleText); return ''; };
 import { findOnImvdb } from '../_lib/imvdb.js';
 import { getCatalog, warmCatalog, resolveArtistThumb } from '../_lib/catalog.js';
 import { readTaste, tasteTracks } from '../_lib/spotify.js';
@@ -758,6 +759,16 @@ export async function onRequest(ctx) {
     if (path === '/health') {
       const probe = url.searchParams.get('probe');
       const extra = {};
+      if (probe === 'ytres') {
+        const q = String(url.searchParams.get('q') || 'Euphoria');
+        const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+        const r = await fetch(`https://www.youtube.com/results?search_query=${encodeURIComponent(q)}&hl=en&gl=US`, { headers: { 'user-agent': UA, 'accept-language': 'en-US,en;q=0.9' } });
+        const html = await r.text();
+        const m = html.match(/ytInitialData\s*=\s*(\{[\s\S]*?\});<\/script>/);
+        let data = null; if (m) { try { data = JSON.parse(m[1]); } catch {} }
+        const vids = data ? collect(data, 'videoRenderer') : [];
+        extra.ytres = { status: r.status, len: html.length, parsed: !!data, n: vids.length, rows: vids.slice(0, 10).map((v) => ({ id: v.videoId, title: textOfProbe(v.title), owner: textOfProbe(v.ownerText), len: textOfProbe(v.lengthText), views: textOfProbe(v.viewCountText) })) };
+      }
       if (probe === 'raw') {
         const q = String(url.searchParams.get('q') || 'Euphoria');
         const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
