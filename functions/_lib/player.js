@@ -485,7 +485,13 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     }
 
     if (S.history.length) {
-      play(S.history.pop(), { pushHistory: false });
+      // Going back puts the track that was playing at the front of the
+      // queue, the same way it does inside a playlist: without it, Next
+      // after Previous skipped the track that was just playing and
+      // landed on the one after it.
+      const back = S.history.pop();
+      if (S.current) S.queue.unshift(S.current);
+      play(back, { pushHistory: false });
       return;
     }
     S.status = 'No previous track';

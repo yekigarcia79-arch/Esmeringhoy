@@ -320,5 +320,34 @@ check('and plays through it again', alb2.S.current.videoId === A2.videoId, alb2.
 await alb2.dispatch({ cmd: 'play', track: OUT });
 check('a hand-picked track drops the album context', alb2.S.playlistCtx.active === false);
 
+console.log('\n[10] Previous then Next returns to the same track');
+
+// Previous used to pop the history without putting the track that was
+// playing back at the front of the queue, so Next after Previous skipped
+// it and played the one after it instead.
+const pq = createPlayer({ initial: null, trending: [], regionName: 'X' });
+const Q1 = { videoId: 'q1aaaaaaaaa', title: 'Q1', artist: 'X', durationSec: 100 };
+const Q2 = { videoId: 'q2aaaaaaaaa', title: 'Q2', artist: 'X', durationSec: 100 };
+const Q3 = { videoId: 'q3aaaaaaaaa', title: 'Q3', artist: 'X', durationSec: 100 };
+await pq.dispatch({ cmd: 'play', track: Q1 });
+await pq.pending();
+pq.S.queue = [Q2, Q3];
+await pq.dispatch({ cmd: 'next' });
+check('Next plays the queued track', pq.S.current.videoId === Q2.videoId, pq.S.current.title);
+await pq.dispatch({ cmd: 'prev' });
+check('Previous goes back', pq.S.current.videoId === Q1.videoId, pq.S.current.title);
+await pq.dispatch({ cmd: 'next' });
+check('Next again plays the track that was playing, not the one after it',
+  pq.S.current.videoId === Q2.videoId, pq.S.current.title);
+await pq.dispatch({ cmd: 'next' });
+check('and the queue carries on from there', pq.S.current.videoId === Q3.videoId, pq.S.current.title);
+await pq.dispatch({ cmd: 'prev' });
+await pq.dispatch({ cmd: 'prev' });
+check('two Previous presses walk back through the history',
+  pq.S.current.videoId === Q1.videoId, pq.S.current.title);
+await pq.dispatch({ cmd: 'next' });
+check('and Next still returns to the track that was playing',
+  pq.S.current.videoId === Q2.videoId, pq.S.current.title);
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
