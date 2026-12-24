@@ -953,7 +953,15 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
             it.searchArtists(q).catch(() => []),
           ]);
           S.results = found;
-          S.artistHit = artists[0] || null;
+          // The artist card is for a query that names an artist. YouTube's
+          // artist filter still answers something for a song title, and a
+          // card for an unrelated band under "Euphoria" reads as a bug.
+          const flat = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+          const want = flat(q);
+          S.artistHit = artists.find((a) => {
+            const name = flat(a.name);
+            return name && (name === want || want.includes(name) || name.includes(want));
+          }) || null;
           S.status = found.length ? `${found.length} results` : `No results for “${q}”`;
         } catch (e) {
           // A failed search is not the previous search: leaving the old rows
