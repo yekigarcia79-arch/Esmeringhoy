@@ -14,7 +14,7 @@ import {
 import { verifyTurnstile, turnstileEnabled, turnstileSiteKey, turnstileError } from '../_lib/turnstile.js';
 import { newChallenge, verifyChallenge } from '../_lib/captcha.js';
 import { createPlayer } from '../_lib/player.js';
-import { search as itSearch, searchFeed as itSearchFeed, setRegion, artistPage, albumPage, findMusicVideo, findSongVersion, player as itPlayer } from '../_lib/innertube.js';
+import { search as itSearch, searchFeed as itSearchFeed, setRegion, artistPage, albumPage, findMusicVideo, findSongVersion, player as itPlayer, __probeAlbum, collect } from '../_lib/innertube.js';
 import { findOnImvdb } from '../_lib/imvdb.js';
 import { getCatalog, warmCatalog, resolveArtistThumb } from '../_lib/catalog.js';
 import { readTaste, tasteTracks } from '../_lib/spotify.js';
@@ -758,6 +758,24 @@ export async function onRequest(ctx) {
 
   try {
     if (path === '/health') {
+      if (url.searchParams.get('probe') === 'album') {
+        const artistId = url.searchParams.get('artist') || '';
+        const want = (url.searchParams.get('name') || '').toLowerCase();
+        const page = await artistPage(artistId);
+        const album = (page.albums || []).find(a => (a.title || '').toLowerCase().includes(want));
+        if (!album) return json({ error: 'no album', albums: (page.albums || []).map(a => a.title) });
+        const parsed = await albumPage(album.id);
+        const raw = await __probeAlbum(album.id);
+        const rows = collect(raw, 'musicResponsiveListItemRenderer');
+        return json({
+          album: { id: album.id, title: album.title },
+          header: { title: parsed.title, subtitle: parsed.subtitle, meta: parsed.meta },
+          parsed: parsed.tracks.slice(0, 3),
+          rowCount: rows.length,
+          firstRow: rows[0],
+          shelfKeys: Object.keys(collect(raw, 'musicShelfRenderer')[0] || {}),
+        });
+      }
       return json(
         {
           ok: true,

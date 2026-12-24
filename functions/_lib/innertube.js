@@ -1146,6 +1146,10 @@ export function findSongVersion(title, artist, wantDur = 0) {
   );
 }
 
+export async function __probeAlbum(browseId) {
+  return api('browse', { context: context(WEB_REMIX), browseId }, WEB_REMIX);
+}
+
 export async function albumPage(browseId) {  const data = await api('browse', { context: context(WEB_REMIX), browseId }, WEB_REMIX);
 
   const head = collect(data, 'musicResponsiveHeaderRenderer')[0]
