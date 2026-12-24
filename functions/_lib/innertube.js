@@ -735,8 +735,12 @@ export async function searchFeed(query, limit = 50, taste = [], played = []) {
   // the market's chart closing the list.
   const named = scored.length > 0 && scored[0].score >= 50;
   scored.slice(0, 2).forEach((entry) => push(entry.track));
-  similar.forEach(push);
-  taste.forEach(push);
+  // The chart closes the list, so the radio leaves it room: the radio used to
+  // fill every row and the taste tracks were sliced off the end.
+  const chart = (Array.isArray(taste) ? taste : []).filter(Boolean);
+  const room = Math.max(0, limit - out.length - chart.length);
+  similar.slice(0, room).forEach(push);
+  chart.forEach(push);
 
   const tracks = out.slice(0, limit).map((track) => ({
     ...track,

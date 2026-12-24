@@ -946,27 +946,15 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
         S.view = 'search';
         S.artistHit = null;
         try {
-          // Both halves at once: a name search should offer the artist as well
-          // as their tracks, without paying for two round trips in a row.
-          const [found, artists] = await Promise.all([
-            it.search(q),
-            it.searchArtists(q).catch(() => []),
-          ]);
+          // One answer, two halves: the tracks in the same lane as the match,
+          // and the artist those tracks belong to. The artist is looked up from
+          // the winning track, not from the words typed — searching a song title
+          // used to offer whichever artist shared its name.
+          const taste = Array.isArray(msg.taste) ? msg.taste : [];
+          const feed = await it.searchFeed(q, 50, taste);
+          const found = feed.tracks;
           S.results = found;
-          // The artist card is for a query that names an artist. YouTube's
-          // artist filter still answers something for a song title, and a
-          // card for an unrelated band under "Euphoria" reads as a bug.
-          const flat = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-          const want = flat(q);
-          // The query has to name the artist: an exact name, or the artist's
-          // name inside a longer query ("the cure olivia rodrigo"). A name
-          // that merely contains the query is a different artist.
-          S.artistHit = artists.find((a) => flat(a.name) === want)
-            || artists.find((a) => {
-              const name = flat(a.name);
-              return name && want.includes(name);
-            })
-            || null;
+          S.artistHit = feed.artist || null;
           S.status = found.length ? `${found.length} results` : `No results for “${q}”`;
         } catch (e) {
           // A failed search is not the previous search: leaving the old rows
