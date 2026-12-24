@@ -285,9 +285,8 @@ export function extractArtists(root) {
   return out;
 }
 
-// YouTube Music's JSON search endpoint now answers Cloudflare's egress with a
-// 403 "Sorry..." page, while the site's own search page still renders. That
-// page embeds its data as JS string literals (`\x7b\x22...`), so the blobs are
+// The fallback when the JSON endpoint refuses: the site's own search page
+// still renders. It embeds its data as JS string literals, so the blobs are
 // unescaped and parsed here and the same extractors run on them.
 function unescapeJs(s) {
   return String(s).replace(/\\(x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|.)/g, (m, e) => {

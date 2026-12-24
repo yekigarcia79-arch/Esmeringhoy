@@ -1,4 +1,4 @@
-import { viewCount, outranks, rankCandidate, bestMatch } from './functions/_lib/innertube.js';
+import { viewCount, outranks, rankCandidate, bestMatch, extractTracks } from './functions/_lib/innertube.js';
 import { parseSearch, scoreResult, youTubeId, pickBest } from './functions/_lib/imvdb.js';
 
 let pass = 0;
@@ -170,6 +170,21 @@ check('a clean upload in the same pool is the video',
   bestMatch([...pool, { videoId: 'real', title: 'Song (Official Video)', artist: 'Artist', durationSec: 230 }], 'Song', 'Artist', true, 200)?.videoId === 'real');
 check('the reverse lookup still accepts an audio upload',
   bestMatch([{ videoId: 'audio', title: 'Song (Audio)', artist: 'Artist', durationSec: 200 }], 'Song', 'Artist', false, 200)?.videoId === 'audio');
+
+console.log('\n[9] the web search page rows');
+
+const row = (cols) => ({
+  playlistItemData: { videoId: 'vid00000001' },
+  flexColumns: cols.map((text) => ({ musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text }] } } })),
+});
+const htmlSong = extractTracks({ a: { musicResponsiveListItemRenderer: row(['Euphoria', 'Song \u2022 Maero, Djy Biza & MDU a.k.a TRP', '22K plays']) } })[0];
+check('the kind is not the artist', htmlSong.artist === 'Maero, Djy Biza & MDU a.k.a TRP', htmlSong.artist);
+check('the third column is the play count', htmlSong.views === 22000 && htmlSong.plays === '22K plays', htmlSong.plays);
+const htmlVideo = extractTracks({ a: { musicResponsiveListItemRenderer: row(['Euphoria', 'Video \u2022 Kai Straw \u2022 150K views']) } })[0];
+check('a video row keeps its artist', htmlVideo.artist === 'Kai Straw', htmlVideo.artist);
+check('and its view count', htmlVideo.views === 150000, String(htmlVideo.views));
+const apiSong = extractTracks({ a: { musicResponsiveListItemRenderer: row(['24K Magic', 'Bruno Mars \u2022 24K Magic \u2022 3:46']) } })[0];
+check('a JSON song row is unchanged', apiSong.artist === 'Bruno Mars' && apiSong.album === '24K Magic' && apiSong.durationSec === 226, `${apiSong.artist} | ${apiSong.album} | ${apiSong.durationSec}`);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
