@@ -956,6 +956,9 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
           S.artistHit = artists[0] || null;
           S.status = found.length ? `${found.length} results` : `No results for “${q}”`;
         } catch (e) {
+          // A failed search is not the previous search: leaving the old rows
+          // under the new query is how "Euphoria" showed "Fallin'".
+          S.results = [];
           S.status = 'Search failed';
           S.error = e.message;
         } finally {
