@@ -812,6 +812,13 @@ export async function onRequest(ctx) {
         try { const p = await itPlayer('dQw4w9WgXcQ'); out.player = p?.error ? 'err ' + p.error : 'ok ' + p.durationSec; } catch (e) { out.player = 'err ' + (e?.message || e); }
         extra.probe = out;
       }
+      if (probe === 'feed') {
+        const q = String(url.searchParams.get('q') || 'Bruno Mars');
+        try {
+          const f = await itSearchFeed(q);
+          extra.feed = { q, n: f.tracks.length, artist: f.artist ? f.artist.name : null, rows: f.tracks.slice(0, 8).map((t) => `${t.title} | ${t.artist} | ${t.videoId} | ${t.plays}`) };
+        } catch (e) { extra.feed = 'err ' + (e?.message || e); }
+      }
       if (probe === 'lastsearch') {
         const row = await readCache(env, 'lastsearch');
         extra.lastsearch = row?.value || null;
