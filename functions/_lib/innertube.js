@@ -1155,6 +1155,19 @@ export function findSongVersion(title, artist, wantDur = 0) {
   );
 }
 
+export async function __probeSearch(q) {
+  const data = await api('search', { context: context(WEB_REMIX), query: q, params: SONG_FILTER }, WEB_REMIX);
+  const rows = collect(data, 'musicResponsiveListItemRenderer');
+  return rows.slice(0, 6).map((r) => ({
+    c0: textOf(r.flexColumns?.[0]),
+    c1: textOf(r.flexColumns?.[1]),
+    c2: textOf(r.flexColumns?.[2]),
+    runs1: (r.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs || []).map((x) => x.text),
+    thumb: largestThumb(r),
+    videoId: r.playlistItemData?.videoId || '',
+  }));
+}
+
 export async function __probeQueue(playlistId, videoId, params) {
   const out = {};
   const clients = [
