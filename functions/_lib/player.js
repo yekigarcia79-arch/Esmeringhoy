@@ -45,6 +45,10 @@ function freshState() {
     lyricSources: DEFAULT_ORDER.slice(),
     taste: {},
     playlistCtx: { active: false, id: '', index: 0, shuffleLeft: [], shufflePassLive: false, album: [] },
+    // A search answers in two halves: the named rows at once, then the
+    // radio fill in the background. searchFill is true while that second
+    // half is still on its way.
+    searchFill: false,
 
     searchBusy: false,
     radioBusy: false,
@@ -105,6 +109,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     if (Array.isArray(blob.lyricSources)) S.lyricSources = sanitizeSources(blob.lyricSources);
     if (blob.taste && typeof blob.taste === 'object') S.taste = blob.taste;
     S.gateSkipped = !!blob.gateSkipped;
+    S.searchFill = !!blob.searchFill;
     if (blob.playlistCtx && typeof blob.playlistCtx === 'object') {
       const cx = blob.playlistCtx;
       S.playlistCtx = {
@@ -166,6 +171,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       gateSkipped: S.gateSkipped,
       artistGate: S.artistGate,
       playlistCtx: S.playlistCtx,
+      searchFill: !!S.searchFill,
       view: S.view,
       status: S.status,
       results: S.results.slice(0, 100),
@@ -216,7 +222,8 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       shuffle: S.shuffle,
       repeat: S.repeat,
       volume: Math.round(S.volume * 100),
-      busy: S.searchBusy || S.radioBusy || S.mixLoading,
+      busy: S.searchBusy || S.radioBusy || S.mixLoading || S.searchFill,
+      searchFill: !!S.searchFill,
       hasCurrent: S.hasCurrent,
       current: S.current,
       videoOf: S.hasCurrent && S.current ? (S.videoPairs?.[S.current.videoId] || null) : null,
@@ -957,20 +964,40 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
         if (S.searchBusy) { S.status = 'Busy — try again in a sec'; break; }
         S.searches = [q, ...S.searches.filter((x) => x.toLowerCase() !== q.toLowerCase())].slice(0, 8);
         S.searchBusy = true;
+        S.searchFill = false;
         S.status = 'Searching…';
         S.view = 'search';
         S.artistHit = null;
+        const seq = (S.searchSeq = (Number(S.searchSeq) || 0) + 1);
         try {
           // One answer, two halves: the tracks in the same lane as the match,
           // and the artist those tracks belong to. The artist is looked up from
           // the winning track, not from the words typed — searching a song title
           // used to offer whichever artist shared its name.
           const taste = Array.isArray(msg.taste) ? msg.taste : [];
-          const feed = await it.searchFeed(q, 50, taste);
-          const found = feed.tracks;
-          S.results = found;
-          S.artistHit = feed.artist || null;
-          S.status = found.length ? `${found.length} results` : `No results for “${q}”`;
+          // The named rows and the chart come back at once; the radio fill and
+          // the artist card follow in the background, so the list is on screen
+          // after one round trip instead of two.
+          const quick = await it.searchQuick(q, 50, taste);
+          if (S.searchSeq === seq) {
+            S.results = quick.tracks;
+            S.status = quick.tracks.length ? `${quick.tracks.length} results` : `No results for “${q}”`;
+            S.searchFill = true;
+            background(
+              it.searchFill(quick, 50, taste)
+                .then((fill) => {
+                  // A newer search owns the list now; this fill is stale.
+                  if (S.searchSeq !== seq) return;
+                  S.results = fill.tracks;
+                  S.artistHit = fill.artist || null;
+                  S.status = fill.tracks.length ? `${fill.tracks.length} results` : `No results for “${q}”`;
+                })
+                .catch(() => {})
+                .finally(() => {
+                  if (S.searchSeq === seq) S.searchFill = false;
+                }),
+            );
+          }
         } catch (e) {
           // A failed search is not the previous search: leaving the old rows
           // under the new query is how "Euphoria" showed "Fallin'".

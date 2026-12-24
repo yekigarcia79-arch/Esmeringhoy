@@ -641,7 +641,10 @@ function seedTracks(scored) {
   return [first.track];
 }
 
-export async function searchFeed(query, limit = 50, taste = [], played = []) {
+// The first round of a search: the songs and the videos for the words typed,
+// merged into one pool and scored. One round trip, so the rows the words
+// named can be on screen while the rest of the list is still being built.
+async function searchCandidates(query) {
   // Song rows are art tracks: album audio carrying no view count, so the
   // popularity YouTube already knows never reached the ranking and a query
   // that is not a song title led with whichever obscure track shared the
@@ -722,13 +725,13 @@ export async function searchFeed(query, limit = 50, taste = [], played = []) {
   const scored = scoreSearch(query, pool)
     .filter((entry) => !isChannel(entry.track))
     .sort((a, b) => a.index - b.index);
-  const seeds = seedTracks(scored);
+  return { scored, views };
+}
 
-  const [similar, artist] = await Promise.all([
-    seeds.length ? radio(seeds[0].videoId).catch(() => []) : Promise.resolve([]),
-    seeds.length ? artistFor(seeds[0]) : Promise.resolve(null),
-  ]);
-
+// The list itself: the two rows that carry the name, then the music it
+// belongs to (the radio, once it has arrived), with the market's chart
+// closing it.
+function searchList(scored, similar, limit, taste) {
   const out = [];
   const added = new Set();
   const push = (track) => {
@@ -762,7 +765,40 @@ export async function searchFeed(query, limit = 50, taste = [], played = []) {
   // The card belongs to the track the words named. A search that only turned
   // up a spelling has no artist to offer — the chart rows are a dozen
   // different artists.
-  return { tracks, artist: named ? artist || null : null };
+}
+
+// What a search can show before the radio answers: the named rows and the
+// chart. The seed is the track the radio and the artist card are built from.
+export async function searchQuick(query, limit = 50, taste = []) {
+  const { scored, views } = await searchCandidates(query);
+  const named = scored.length > 0 && scored[0].score >= 50;
+  return {
+    tracks: searchList(scored, [], limit, taste),
+    seed: named ? scored[0].track : null,
+    named,
+    scored,
+    views,
+  };
+}
+
+// The rest of the list: the seed's radio and the artist card, both in one
+// round trip. Runs after searchQuick has already answered.
+export async function searchFill(quick, limit = 50, taste = []) {
+  const seed = quick.seed;
+  const [similar, artist] = await Promise.all([
+    seed ? radio(seed.videoId).catch(() => []) : Promise.resolve([]),
+    seed ? artistFor(seed) : Promise.resolve(null),
+  ]);
+  return {
+    tracks: searchList(quick.scored, similar, limit, taste),
+    artist: quick.named ? artist || null : null,
+  };
+}
+
+export async function searchFeed(query, limit = 50, taste = [], played = []) {
+  const quick = await searchQuick(query, limit, taste);
+  const fill = await searchFill(quick, limit, taste);
+  return { tracks: fill.tracks, artist: fill.artist };
 }
 
 export async function radio(videoId) {
