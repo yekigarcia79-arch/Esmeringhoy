@@ -759,6 +759,28 @@ export async function onRequest(ctx) {
     if (path === '/health') {
       const probe = url.searchParams.get('probe');
       const extra = {};
+      if (probe === 'ytc') {
+        const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+        const out = {};
+        const grab = async (base, label) => {
+          try {
+            const home = await fetch(base + '/', { headers: { 'user-agent': UA, 'accept-language': 'en-US,en;q=0.9' } });
+            const html = await home.text();
+            const cookies = (home.headers.getSetCookie ? home.headers.getSetCookie() : []).map((c) => c.split(';')[0]).join('; ');
+            const pick = (re) => { const m = html.match(re); return m ? m[1] : ''; };
+            const ver = pick(/"INNERTUBE_CLIENT_VERSION":"([^"]+)"/);
+            const key = pick(/"INNERTUBE_API_KEY":"([^"]+)"/);
+            const vis = pick(/"VISITOR_DATA":"([^"]+)"/);
+            const body = { context: { client: { clientName: label, clientVersion: ver, hl: 'en', gl: 'US', visitorData: vis } }, query: 'Euphoria', params: 'EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D' };
+            const r = await fetch(base + '/youtubei/v1/search?prettyPrint=false&key=' + encodeURIComponent(key), { method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': UA, 'x-youtube-client-name': label === 'WEB' ? '1' : '67', 'x-youtube-client-version': ver, 'x-goog-visitor-id': vis, cookie: cookies, origin: base }, body: JSON.stringify(body) });
+            const txt = await r.text();
+            out[label] = { status: r.status, cookies: cookies.length, ver, rows: (txt.match(/musicResponsiveListItemRenderer|videoRenderer/g) || []).length, body: r.status === 200 ? undefined : txt.slice(0, 100) };
+          } catch (e) { out[label] = 'err ' + (e?.message || e); }
+        };
+        await grab('https://music.youtube.com', 'WEB_REMIX');
+        await grab('https://www.youtube.com', 'WEB');
+        extra.ytc = out;
+      }
       if (probe === 'ytres') {
         const q = String(url.searchParams.get('q') || 'Euphoria');
         const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
