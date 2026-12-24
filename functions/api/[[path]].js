@@ -13,7 +13,7 @@ import {
 import { verifyTurnstile, turnstileEnabled, turnstileSiteKey, turnstileError } from '../_lib/turnstile.js';
 import { newChallenge, verifyChallenge } from '../_lib/captcha.js';
 import { createPlayer } from '../_lib/player.js';
-import { search as itSearch, searchFeed as itSearchFeed, setRegion, artistPage, albumPage, findMusicVideo, findSongVersion, player as itPlayer, radio as itRadio, homeFeed as itHome, extractTracks, searchVideos as itSearchVideos, searchArtists as itSearchArtists, visitorData as itVisitor } from '../_lib/innertube.js';
+import { search as itSearch, searchFeed as itSearchFeed, setRegion, artistPage, albumPage, findMusicVideo, findSongVersion, player as itPlayer, radio as itRadio, homeFeed as itHome, extractTracks, searchVideos as itSearchVideos, searchArtists as itSearchArtists, visitorData as itVisitor, initialDataFromHtml, collect } from '../_lib/innertube.js';
 import { findOnImvdb } from '../_lib/imvdb.js';
 import { getCatalog, warmCatalog, resolveArtistThumb } from '../_lib/catalog.js';
 import { readTaste, tasteTracks } from '../_lib/spotify.js';
@@ -758,6 +758,16 @@ export async function onRequest(ctx) {
     if (path === '/health') {
       const probe = url.searchParams.get('probe');
       const extra = {};
+      if (probe === 'raw') {
+        const q = String(url.searchParams.get('q') || 'Euphoria');
+        const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+        const r = await fetch(`https://music.youtube.com/search?q=${encodeURIComponent(q)}&hl=en&gl=US`, { headers: { 'user-agent': UA, 'accept-language': 'en-US,en;q=0.9' } });
+        const html = await r.text();
+        const blobs = initialDataFromHtml(html);
+        const items = [];
+        for (const b of blobs) { for (const n of collect(b, 'musicResponsiveListItemRenderer')) { if (items.length < 2) items.push(n); } }
+        extra.raw = { blobs: blobs.length, items: items.map((n) => JSON.stringify(n).slice(0, 2200)) };
+      }
       if (probe === 'search') {
         const q = String(url.searchParams.get('q') || 'Euphoria');
         const out = {};
