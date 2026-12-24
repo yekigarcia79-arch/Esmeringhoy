@@ -13,7 +13,7 @@ import {
 import { verifyTurnstile, turnstileEnabled, turnstileSiteKey, turnstileError } from '../_lib/turnstile.js';
 import { newChallenge, verifyChallenge } from '../_lib/captcha.js';
 import { createPlayer } from '../_lib/player.js';
-import { search as itSearch, searchFeed as itSearchFeed, setRegion, artistPage, albumPage, findMusicVideo, findSongVersion, player as itPlayer, radio as itRadio, homeFeed as itHome } from '../_lib/innertube.js';
+import { search as itSearch, searchFeed as itSearchFeed, setRegion, artistPage, albumPage, findMusicVideo, findSongVersion, player as itPlayer, radio as itRadio, homeFeed as itHome, extractTracks } from '../_lib/innertube.js';
 import { findOnImvdb } from '../_lib/imvdb.js';
 import { getCatalog, warmCatalog, resolveArtistThumb } from '../_lib/catalog.js';
 import { readTaste, tasteTracks } from '../_lib/spotify.js';
@@ -766,6 +766,27 @@ export async function onRequest(ctx) {
         } catch (e) {
           extra.search = { q, error: String(e?.message || e) };
         }
+      }
+      if (probe === 'ytmusic') {
+        const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+        const out = {};
+        const grab = async (label, u) => {
+          try {
+            const r = await fetch(u, { headers: { 'user-agent': UA, 'accept-language': 'en-US,en;q=0.9' } });
+            const t = await r.text();
+            const m = t.match(/ytInitialData\s*=\s*(\{[\s\S]*?\});<\/script>/);
+            let data = null;
+            if (m) { try { data = JSON.parse(m[1]); } catch {} }
+            let rows = [];
+            if (data) { try { rows = extractTracks(data); } catch {} }
+            out[label] = { status: r.status, len: t.length, items: (t.match(/musicResponsiveListItemRenderer/g) || []).length, parsed: !!data, rows: rows.length, first: rows.slice(0, 6).map((x) => `${x.title} | ${x.artist} | ${x.videoId} | ${x.duration}`), sorry: /Sorry\.\.\./.test(t) };
+          } catch (e) { out[label] = { err: String(e?.message || e) }; }
+        };
+        await grab('plain', 'https://music.youtube.com/search?q=Euphoria&hl=en&gl=US');
+        await grab('songs', 'https://music.youtube.com/search?q=Euphoria&hl=en&gl=US&params=EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D');
+        await grab('artists', 'https://music.youtube.com/search?q=Euphoria&hl=en&gl=US&params=EgWKAQIgAWoKEAkQChAFEAMQBA%3D%3D');
+        await grab('remix', 'https://music.youtube.com/search?q=Bruno%20Mars%20remix&hl=en&gl=US');
+        extra.ytmusic = out;
       }
       if (probe === 'yt') {
         const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
