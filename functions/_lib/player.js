@@ -44,7 +44,7 @@ function freshState() {
     lyricOffsets: {},
     lyricSources: DEFAULT_ORDER.slice(),
     taste: {},
-    playlistCtx: { active: false, id: '', index: 0, shuffleLeft: [], shufflePassLive: false },
+    playlistCtx: { active: false, id: '', index: 0, shuffleLeft: [], shufflePassLive: false, album: [] },
 
     searchBusy: false,
     radioBusy: false,
@@ -113,6 +113,9 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
         index: Number(cx.index) || 0,
         shuffleLeft: Array.isArray(cx.shuffleLeft) ? cx.shuffleLeft.filter((n) => Number.isInteger(n)) : [],
         shufflePassLive: !!cx.shufflePassLive,
+        // An album's Play button keeps its tracks here: next, previous and
+        // repeat all read them, so nothing outside the album can join in.
+        album: Array.isArray(cx.album) ? cx.album.filter(validTrack) : [],
       };
     }
 
@@ -276,7 +279,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
   }
 
   function clearPlaylistMode() {
-    S.playlistCtx = { active: false, id: '', index: 0, shuffleLeft: [], shufflePassLive: false };
+    S.playlistCtx = { active: false, id: '', index: 0, shuffleLeft: [], shufflePassLive: false, album: [] };
   }
 
   const findPlaylist = (id) => S.playlists.find((p) => p.id === id) || null;
@@ -385,8 +388,9 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       // refilled from the same playlist, minus whatever is playing.
       if (S.repeat === REPEAT_ALL) {
         const p = findPlaylist(S.playlistCtx.id);
-        if (p && p.tracks.length) {
-          const order = p.tracks.map((_, i) => i);
+        const list = p && p.tracks.length ? p.tracks : (S.playlistCtx.album || []);
+        if (list.length) {
+          const order = list.map((_, i) => i);
           if (S.shuffle) {
             for (let i = order.length - 1; i > 0; i--) {
               const j = Math.floor(Math.random() * (i + 1));
@@ -394,7 +398,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
             }
           }
           const playing = S.current?.videoId;
-          const rest = order.map((i) => p.tracks[i]).filter((t) => validTrack(t) && t.videoId !== playing);
+          const rest = order.map((i) => list[i]).filter((t) => validTrack(t) && t.videoId !== playing);
           if (rest.length) {
             S.queue = rest;
             play(S.queue.shift(), { keepPlaylist: true });
@@ -403,7 +407,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
         }
       }
       S.transport = 'idle';
-      S.status = 'Playlist finished';
+      S.status = S.playlistCtx.album && S.playlistCtx.album.length ? 'Album finished' : 'Playlist finished';
       return;
     }
 
@@ -453,12 +457,19 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       // Going back puts the track that was playing at the front of the queue,
       // so the queue keeps matching what will play next.
       if (S.history.length) {
-        const back = S.history.pop();
+        const back = S.history[S.history.length - 1];
+        // An album's Play button keeps previous inside the album: whatever
+        // played before the album started is not part of it.
+        if (cx.album && cx.album.length && !cx.album.some((t) => t.videoId === back.videoId)) {
+          S.status = 'Start of the album';
+          return;
+        }
+        S.history.pop();
         if (S.current) S.queue.unshift(S.current);
         play(back, { keepPlaylist: true, pushHistory: false });
         return;
       }
-      S.status = 'Start of the playlist';
+      S.status = cx.album && cx.album.length ? 'Start of the album' : 'Start of the playlist';
       return;
     }
 
@@ -759,7 +770,7 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
     const t = p.tracks[start];
     if (!validTrack(t)) return false;
     S.queue = rest;
-    S.playlistCtx = { active: true, id, index: start, shuffleLeft: [], shufflePassLive: false };
+    S.playlistCtx = { active: true, id, index: start, shuffleLeft: [], shufflePassLive: false, album: [] };
     play(t, { keepPlaylist: true });
     return true;
   }
@@ -977,6 +988,18 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
         const [first, ...rest] = tracks;
         S.queue = rest;
         play(first);
+        S.status = `Playing ${tracks.length} track${tracks.length === 1 ? '' : 's'}`;
+        break;
+      }
+      // An album's Play button: the album's tracks are the queue and nothing
+      // else — no radio when the last one ends, and next/prev stay inside it.
+      case 'playAlbum': {
+        const tracks = Array.isArray(msg.tracks) ? msg.tracks.filter(validTrack).slice(0, 200) : [];
+        if (!tracks.length) break;
+        const [first, ...rest] = tracks;
+        S.queue = rest;
+        S.playlistCtx = { active: true, id: '', index: 0, shuffleLeft: [], shufflePassLive: false, album: tracks };
+        play(first, { keepPlaylist: true });
         S.status = `Playing ${tracks.length} track${tracks.length === 1 ? '' : 's'}`;
         break;
       }

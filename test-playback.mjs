@@ -267,5 +267,56 @@ const head = sh.S.queue[0].videoId;
 await sh.dispatch({ cmd: 'next' });
 check('Next plays the top row of the list', sh.S.current.videoId === head, sh.S.current.title);
 
+console.log('\n[9] an album\'s Play button plays only the album');
+
+const alb = createPlayer({ initial: null, trending: [], regionName: 'X' });
+const A1 = { videoId: 'al1aaaaaaa', title: 'A1', artist: 'X', durationSec: 100 };
+const A2 = { videoId: 'al2aaaaaaa', title: 'A2', artist: 'X', durationSec: 100 };
+const A3 = { videoId: 'al3aaaaaaa', title: 'A3', artist: 'X', durationSec: 100 };
+const OUT = { videoId: 'outaaaaaaa', title: 'Out', artist: 'Y', durationSec: 100 };
+
+// Something else was playing before the album, and the radio had already
+// queued its next pick: neither may leak into the album.
+await alb.dispatch({ cmd: 'play', track: OUT });
+await alb.pending();
+alb.S.queue.push({ ...OUT, videoId: 'radaaaaaaa', radio: true });
+await alb.dispatch({ cmd: 'playAlbum', tracks: [A1, A2, A3] });
+check('the album starts at its first track', alb.S.current.videoId === A1.videoId, alb.S.current.title);
+check('the rest of the album is the queue',
+  alb.S.queue.map((t) => t.videoId).join(',') === [A2.videoId, A3.videoId].join(','),
+  alb.S.queue.map((t) => t.title).join(','));
+check('the album owns the queue', alb.S.playlistCtx.active === true);
+
+await alb.dispatch({ cmd: 'next' });
+check('Next plays the next album track', alb.S.current.videoId === A2.videoId, alb.S.current.title);
+await alb.dispatch({ cmd: 'next' });
+check('and the last one', alb.S.current.videoId === A3.videoId, alb.S.current.title);
+await alb.dispatch({ cmd: 'next' });
+check('after the last track the album stops instead of starting a radio',
+  alb.S.transport === 'idle' && alb.S.status === 'Album finished', `${alb.S.transport} / ${alb.S.status}`);
+check('and nothing outside the album was queued', alb.S.queue.length === 0, String(alb.S.queue.length));
+
+await alb.dispatch({ cmd: 'prev' });
+check('Previous goes back inside the album', alb.S.current.videoId === A2.videoId, alb.S.current.title);
+await alb.dispatch({ cmd: 'prev' });
+check('down to the first track', alb.S.current.videoId === A1.videoId, alb.S.current.title);
+await alb.dispatch({ cmd: 'prev' });
+check('and stops at the start of the album, not the track before it',
+  alb.S.current.videoId === A1.videoId && alb.S.status === 'Start of the album', alb.S.status);
+
+// Repeat all loops the album itself, never the library.
+const alb2 = createPlayer({ initial: null, trending: [], regionName: 'X' });
+await alb2.dispatch({ cmd: 'playAlbum', tracks: [A1, A2] });
+await alb2.dispatch({ cmd: 'repeat' });
+await alb2.dispatch({ cmd: 'next' });
+await alb2.dispatch({ cmd: 'next' });
+check('repeat all restarts the album', alb2.S.current.videoId === A1.videoId, alb2.S.current.title);
+await alb2.dispatch({ cmd: 'next' });
+check('and plays through it again', alb2.S.current.videoId === A2.videoId, alb2.S.current.title);
+
+// Playing something else afterwards leaves the album behind.
+await alb2.dispatch({ cmd: 'play', track: OUT });
+check('a hand-picked track drops the album context', alb2.S.playlistCtx.active === false);
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
