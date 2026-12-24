@@ -13,7 +13,7 @@ import {
 import { verifyTurnstile, turnstileEnabled, turnstileSiteKey, turnstileError } from '../_lib/turnstile.js';
 import { newChallenge, verifyChallenge } from '../_lib/captcha.js';
 import { createPlayer } from '../_lib/player.js';
-import { search as itSearch, searchFeed as itSearchFeed, setRegion, artistPage, albumPage, findMusicVideo, findSongVersion, player as itPlayer } from '../_lib/innertube.js';
+import { search as itSearch, searchFeed as itSearchFeed, setRegion, artistPage, albumPage, findMusicVideo, findSongVersion, player as itPlayer, radio as itRadio, homeFeed as itHome } from '../_lib/innertube.js';
 import { findOnImvdb } from '../_lib/imvdb.js';
 import { getCatalog, warmCatalog, resolveArtistThumb } from '../_lib/catalog.js';
 import { readTaste, tasteTracks } from '../_lib/spotify.js';
@@ -795,10 +795,21 @@ export async function onRequest(ctx) {
           } catch (e) { out[label] = { err: String(e?.message || e) }; }
         };
         await trySearch('old_nokey', { name: 'WEB_REMIX', version: '1.20241120.01.00', id: 67 }, false, false);
-        if (ver) await trySearch('new_nokey', { name: 'WEB_REMIX', version: ver, id: 67 }, false, false);
-        if (ver) await trySearch('new_key', { name: 'WEB_REMIX', version: ver, id: 67 }, true, false);
         if (ver) await trySearch('new_key_vis', { name: 'WEB_REMIX', version: ver, id: 67 }, true, true);
-        if (ver) await trySearch('web_key', { name: 'WEB', version: ver, id: 1 }, true, false);
+        await trySearch('android', { name: 'ANDROID', version: '19.44.38', id: 3 }, false, false);
+        await trySearch('ios', { name: 'IOS', version: '19.45.4', id: 5 }, false, false);
+        await trySearch('mweb', { name: 'MWEB', version: '2.20241126.01.00', id: 2 }, false, false);
+        await trySearch('tv', { name: 'TVHTML5_SIMPLY_EMBEDDED_PLAYER', version: '2.0', id: 85 }, false, false);
+        // Other endpoints on the same IP: does the block cover only search?
+        try { const p = await itPlayer('dQw4w9WgXcQ'); out.player = p?.error ? 'err ' + p.error : 'ok ' + p.durationSec; } catch (e) { out.player = 'err ' + (e?.message || e); }
+        try { const r = await itRadio('dQw4w9WgXcQ'); out.radio = 'ok ' + r.length; } catch (e) { out.radio = 'err ' + (e?.message || e); }
+        try { const h = await itHome('US'); out.homeFeed = 'ok ' + h.length; } catch (e) { out.homeFeed = 'err ' + (e?.message || e); }
+        // The HTML results page, which is a different surface.
+        try {
+          const r = await fetch('https://www.youtube.com/results?search_query=Euphoria&hl=en&gl=US', { headers: { 'user-agent': UA, 'accept-language': 'en-US,en;q=0.9' } });
+          const t = await r.text();
+          out.html = { status: r.status, len: t.length, ids: (t.match(/"videoId":"[A-Za-z0-9_-]{11}"/g) || []).length, sorry: /Sorry\.\.\./.test(t) };
+        } catch (e) { out.html = 'err ' + (e?.message || e); }
         extra.yt = out;
       }
       if (probe === 'lastsearch') {
