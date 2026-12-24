@@ -1155,6 +1155,22 @@ export function findSongVersion(title, artist, wantDur = 0) {
   );
 }
 
+export async function __probeAlbumRows(browseId) {
+  const data = await api('browse', { context: context(WEB_REMIX), browseId }, WEB_REMIX);
+  const rows = collect(data, 'musicResponsiveListItemRenderer');
+  return rows.map((r) => {
+    const items = r?.menu?.menuRenderer?.items || [];
+    let credits = '';
+    for (const it of items) {
+      const nav = it.menuNavigationItemRenderer;
+      if (!nav) continue;
+      const id = nav.navigationEndpoint?.browseEndpoint?.browseId || '';
+      if (id.startsWith('MPTC')) { credits = id; break; }
+    }
+    return { title: textOf(r.flexColumns?.[0]), videoId: r.playlistItemData?.videoId || '', credits };
+  });
+}
+
 export async function __probeSearch(q) {
   const data = await api('search', { context: context(WEB_REMIX), query: q, params: SONG_FILTER }, WEB_REMIX);
   const rows = collect(data, 'musicResponsiveListItemRenderer');
