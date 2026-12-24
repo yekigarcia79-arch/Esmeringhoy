@@ -1165,8 +1165,18 @@ export async function __probeQueue(playlistId, videoId, params) {
     try {
       const d = await api('browse', { context: context(c, c.extra), browseId: playlistId }, c, { 'user-agent': c.ua });
       const rows = collect(d, 'musicResponsiveListItemRenderer');
+      const kinds = new Set();
+      (function walk(o) {
+        if (!o || typeof o !== 'object') return;
+        if (Array.isArray(o)) { o.forEach(walk); return; }
+        for (const k of Object.keys(o)) { if (/Renderer$/.test(k)) kinds.add(k); walk(o[k]); }
+      })(d);
+      const shelf = collect(d, 'musicShelfRenderer')[0];
       out[c.name] = {
         keys: Object.keys(d).slice(0, 10),
+        kinds: [...kinds].slice(0, 30),
+        shelfKeys: shelf ? Object.keys(shelf) : [],
+        shelfContents: shelf && shelf.contents ? shelf.contents.slice(0, 2) : [],
         rows: rows.slice(0, 4).map((r) => ({
           c0: textOf(r.flexColumns?.[0]),
           c1: textOf(r.flexColumns?.[1]),
