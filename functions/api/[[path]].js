@@ -767,7 +767,7 @@ export async function onRequest(ctx) {
         const items = [];
         for (const b of blobs) { for (const n of collect(b, 'musicResponsiveListItemRenderer')) { if (items.length < 9) items.push(n); } }
         const colText = (c) => { const t = c?.musicResponsiveListItemFlexColumnRenderer?.text; if (!t) return ''; if (Array.isArray(t.runs)) return t.runs.map((r) => r.text || '').join(''); return String(t.simpleText || ''); };
-        extra.raw = { blobs: blobs.length, items: items.map((n) => ({ cols: (n.flexColumns || []).map(colText), fixed: (n.fixedColumns || []).map(colText), pageType: n?.navigationEndpoint?.browseEndpoint?.browseId || '', videoId: n?.playlistItemData?.videoId || '' })) };
+        extra.raw = { blobs: blobs.length, items: items.map((n) => ({ cols: (n.flexColumns || []).map(colText), fixed: (n.fixedColumns || []).map(colText), pageType: n?.navigationEndpoint?.browseEndpoint?.browseId || '', videoId: n?.playlistItemData?.videoId || '', hasBruno: JSON.stringify(n).includes('Bruno Mars'), sub: JSON.stringify(n).match(/"subtitle":\{[^}]{0,200}/)?.[0] || '', byline: JSON.stringify(n).match(/"(?:long|short)BylineText":\{[^}]{0,200}/)?.[0] || '' })) };
       }
       if (probe === 'search') {
         const q = String(url.searchParams.get('q') || 'Euphoria');
