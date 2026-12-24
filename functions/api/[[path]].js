@@ -767,6 +767,40 @@ export async function onRequest(ctx) {
           extra.search = { q, error: String(e?.message || e) };
         }
       }
+      if (probe === 'yt') {
+        const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+        const out = {};
+        let html = '';
+        try {
+          const r = await fetch('https://music.youtube.com/', { headers: { 'user-agent': UA, 'accept-language': 'en-US,en;q=0.9' } });
+          html = await r.text();
+          out.home = r.status;
+        } catch (e) { out.home = 'err ' + (e?.message || e); }
+        const pick = (re) => { const m = html.match(re); return m ? m[1] : ''; };
+        const ver = pick(/"INNERTUBE_CLIENT_VERSION":"([^"]+)"/);
+        const key = pick(/"INNERTUBE_API_KEY":"([^"]+)"/);
+        const vis = pick(/"VISITOR_DATA":"([^"]+)"/);
+        out.meta = { ver, key: key ? key.slice(0, 8) + '…' : '', vis: vis ? vis.slice(0, 10) + '…' : '' };
+        const trySearch = async (label, client, useKey, useVis) => {
+          const body = { context: { client: { clientName: client.name, clientVersion: client.version, hl: 'en', gl: 'US', ...(useVis && vis ? { visitorData: vis } : {}) } }, query: 'Euphoria', params: 'EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D' };
+          const headers = { 'content-type': 'application/json', 'user-agent': UA, 'x-youtube-client-name': String(client.id), 'x-youtube-client-version': client.version };
+          if (useVis && vis) headers['x-goog-visitor-id'] = vis;
+          const u = 'https://music.youtube.com/youtubei/v1/search?prettyPrint=false' + (useKey && key ? '&key=' + encodeURIComponent(key) : '');
+          try {
+            const r = await fetch(u, { method: 'POST', headers, body: JSON.stringify(body) });
+            const txt = await r.text();
+            let n = 0; let first = '';
+            try { const j = JSON.parse(txt); const s = JSON.stringify(j); n = (s.match(/musicResponsiveListItemRenderer/g) || []).length; const m = s.match(/"title":\{"runs":\[\{"text":"([^"]+)"/); first = m ? m[1] : ''; } catch {}
+            out[label] = { status: r.status, rows: n, first, body: r.status === 200 ? undefined : txt.slice(0, 120) };
+          } catch (e) { out[label] = { err: String(e?.message || e) }; }
+        };
+        await trySearch('old_nokey', { name: 'WEB_REMIX', version: '1.20241120.01.00', id: 67 }, false, false);
+        if (ver) await trySearch('new_nokey', { name: 'WEB_REMIX', version: ver, id: 67 }, false, false);
+        if (ver) await trySearch('new_key', { name: 'WEB_REMIX', version: ver, id: 67 }, true, false);
+        if (ver) await trySearch('new_key_vis', { name: 'WEB_REMIX', version: ver, id: 67 }, true, true);
+        if (ver) await trySearch('web_key', { name: 'WEB', version: ver, id: 1 }, true, false);
+        extra.yt = out;
+      }
       if (probe === 'lastsearch') {
         const row = await readCache(env, 'lastsearch');
         extra.lastsearch = row?.value || null;
