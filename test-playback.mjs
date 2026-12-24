@@ -294,6 +294,8 @@ check('and the last one', alb.S.current.videoId === A3.videoId, alb.S.current.ti
 await alb.dispatch({ cmd: 'next' });
 check('after the last track the album stops instead of starting a radio',
   alb.S.transport === 'idle' && alb.S.status === 'Album finished', `${alb.S.transport} / ${alb.S.status}`);
+check('and the finished track is cleared so the engine stops',
+  alb.S.current === null && alb.S.hasCurrent === false);
 check('and nothing outside the album was queued', alb.S.queue.length === 0, String(alb.S.queue.length));
 
 await alb.dispatch({ cmd: 'prev' });

@@ -408,6 +408,10 @@ export function createPlayer({ initial, trending = [], regionName = 'Worldwide' 
       }
       S.transport = 'idle';
       S.status = S.playlistCtx.album && S.playlistCtx.album.length ? 'Album finished' : 'Playlist finished';
+      // Nothing is playing any more. The engine reads `current` from this
+      // answer and would otherwise replay the last track of the album.
+      S.hasCurrent = false;
+      S.current = null;
       return;
     }
 
