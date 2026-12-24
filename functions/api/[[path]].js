@@ -13,8 +13,7 @@ import {
 import { verifyTurnstile, turnstileEnabled, turnstileSiteKey, turnstileError } from '../_lib/turnstile.js';
 import { newChallenge, verifyChallenge } from '../_lib/captcha.js';
 import { createPlayer } from '../_lib/player.js';
-import { search as itSearch, searchFeed as itSearchFeed, setRegion, artistPage, albumPage, findMusicVideo, findSongVersion, player as itPlayer, radio as itRadio, homeFeed as itHome, extractTracks, searchVideos as itSearchVideos, searchArtists as itSearchArtists, visitorData as itVisitor, initialDataFromHtml, collect } from '../_lib/innertube.js';
-const textOfProbe = (n) => { if (!n) return ''; if (Array.isArray(n.runs)) return n.runs.map((x) => x.text || '').join(''); if (n.simpleText) return String(n.simpleText); return ''; };
+import { search as itSearch, searchFeed as itSearchFeed, setRegion, artistPage, albumPage, findMusicVideo, findSongVersion, player as itPlayer } from '../_lib/innertube.js';
 import { findOnImvdb } from '../_lib/imvdb.js';
 import { getCatalog, warmCatalog, resolveArtistThumb } from '../_lib/catalog.js';
 import { readTaste, tasteTracks } from '../_lib/spotify.js';
@@ -757,72 +756,6 @@ export async function onRequest(ctx) {
 
   try {
     if (path === '/health') {
-      const probe = url.searchParams.get('probe');
-      const extra = {};
-      if (probe === 'ytc') {
-        const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-        const out = {};
-        const grab = async (base, label) => {
-          try {
-            const home = await fetch(base + '/', { headers: { 'user-agent': UA, 'accept-language': 'en-US,en;q=0.9' } });
-            const html = await home.text();
-            const cookies = (home.headers.getSetCookie ? home.headers.getSetCookie() : []).map((c) => c.split(';')[0]).join('; ');
-            const pick = (re) => { const m = html.match(re); return m ? m[1] : ''; };
-            const ver = pick(/"INNERTUBE_CLIENT_VERSION":"([^"]+)"/);
-            const key = pick(/"INNERTUBE_API_KEY":"([^"]+)"/);
-            const vis = pick(/"VISITOR_DATA":"([^"]+)"/);
-            const body = { context: { client: { clientName: label, clientVersion: ver, hl: 'en', gl: 'US', visitorData: vis } }, query: 'Euphoria', params: 'EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D' };
-            const r = await fetch(base + '/youtubei/v1/search?prettyPrint=false&key=' + encodeURIComponent(key), { method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': UA, 'x-youtube-client-name': label === 'WEB' ? '1' : '67', 'x-youtube-client-version': ver, 'x-goog-visitor-id': vis, cookie: cookies, origin: base }, body: JSON.stringify(body) });
-            const txt = await r.text();
-            out[label] = { status: r.status, cookies: cookies.length, ver, rows: (txt.match(/musicResponsiveListItemRenderer|videoRenderer/g) || []).length, body: r.status === 200 ? undefined : txt.slice(0, 100) };
-          } catch (e) { out[label] = 'err ' + (e?.message || e); }
-        };
-        await grab('https://music.youtube.com', 'WEB_REMIX');
-        await grab('https://www.youtube.com', 'WEB');
-        extra.ytc = out;
-      }
-      if (probe === 'ytres') {
-        const q = String(url.searchParams.get('q') || 'Euphoria');
-        const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-        const r = await fetch(`https://www.youtube.com/results?search_query=${encodeURIComponent(q)}&hl=en&gl=US`, { headers: { 'user-agent': UA, 'accept-language': 'en-US,en;q=0.9' } });
-        const html = await r.text();
-        const m = html.match(/ytInitialData\s*=\s*(\{[\s\S]*?\});<\/script>/);
-        let data = null; if (m) { try { data = JSON.parse(m[1]); } catch {} }
-        const vids = data ? collect(data, 'videoRenderer') : [];
-        extra.ytres = { status: r.status, len: html.length, parsed: !!data, n: vids.length, rows: vids.slice(0, 10).map((v) => ({ id: v.videoId, title: textOfProbe(v.title), owner: textOfProbe(v.ownerText), len: textOfProbe(v.lengthText), views: textOfProbe(v.viewCountText) })) };
-      }
-      if (probe === 'raw') {
-        const q = String(url.searchParams.get('q') || 'Euphoria');
-        const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-        const r = await fetch(`https://music.youtube.com/search?q=${encodeURIComponent(q)}&hl=en&gl=US`, { headers: { 'user-agent': UA, 'accept-language': 'en-US,en;q=0.9' } });
-        const html = await r.text();
-        const blobs = initialDataFromHtml(html);
-        const items = [];
-        for (const b of blobs) { for (const n of collect(b, 'musicResponsiveListItemRenderer')) { if (items.length < 9) items.push(n); } }
-        const colText = (c) => { const t = c?.musicResponsiveListItemFlexColumnRenderer?.text; if (!t) return ''; if (Array.isArray(t.runs)) return t.runs.map((r) => r.text || '').join(''); return String(t.simpleText || ''); };
-        extra.raw = { blobs: blobs.length, items: items.map((n) => ({ cols: (n.flexColumns || []).map(colText), fixed: (n.fixedColumns || []).map(colText), pageType: n?.navigationEndpoint?.browseEndpoint?.browseId || '', videoId: n?.playlistItemData?.videoId || '', hasBruno: JSON.stringify(n).includes('Bruno Mars'), sub: JSON.stringify(n).match(/"subtitle":\{[^}]{0,200}/)?.[0] || '', byline: JSON.stringify(n).match(/"(?:long|short)BylineText":\{[^}]{0,200}/)?.[0] || '' })) };
-      }
-      if (probe === 'search') {
-        const q = String(url.searchParams.get('q') || 'Euphoria');
-        const out = {};
-        try { const r = await itSearch(q); out.search = { n: r.length, rows: r.slice(0, 10).map((t) => `${t.title} | ${t.artist} | ${t.videoId} | ${t.durationSec} | ${t.plays}`) }; } catch (e) { out.search = 'err ' + (e?.message || e); }
-        try { const r = await itSearchVideos(q); out.videos = { n: r.length, rows: r.slice(0, 6).map((t) => `${t.title} | ${t.artist} | ${t.videoId} | ${t.plays}`) }; } catch (e) { out.videos = 'err ' + (e?.message || e); }
-        try { const r = await itSearchArtists(q); out.artists = { n: r.length, rows: r.slice(0, 4).map((a) => `${a.name} | ${a.browseId}`) }; } catch (e) { out.artists = 'err ' + (e?.message || e); }
-        try { const vd = await itVisitor(); out.visitor = vd ? vd.slice(0, 12) + '…' : ''; } catch (e) { out.visitor = 'err ' + (e?.message || e); }
-        try { const p = await itPlayer('dQw4w9WgXcQ'); out.player = p?.error ? 'err ' + p.error : 'ok ' + p.durationSec; } catch (e) { out.player = 'err ' + (e?.message || e); }
-        extra.probe = out;
-      }
-      if (probe === 'feed') {
-        const q = String(url.searchParams.get('q') || 'Bruno Mars');
-        try {
-          const f = await itSearchFeed(q);
-          extra.feed = { q, n: f.tracks.length, artist: f.artist ? f.artist.name : null, rows: f.tracks.slice(0, 8).map((t) => `${t.title} | ${t.artist} | ${t.videoId} | ${t.plays}`) };
-        } catch (e) { extra.feed = 'err ' + (e?.message || e); }
-      }
-      if (probe === 'lastsearch') {
-        const row = await readCache(env, 'lastsearch');
-        extra.lastsearch = row?.value || null;
-      }
       return json(
         {
           ok: true,
@@ -831,7 +764,6 @@ export async function onRequest(ctx) {
           // Which deploy is answering. The only way to tell "my change is live"
           // from "my change is in the branch" from outside.
           commit: String(env.CF_PAGES_COMMIT_SHA || '').slice(0, 7),
-          ...extra,
         },
         200,
         CORS_H,
