@@ -1,4 +1,4 @@
-import { createSession, deleteSession, findSession, now, purgeExpiredSessions } from './db.js';
+import { createSession, deleteSession, findSession, now, publicUser, purgeExpiredSessions } from './db.js';
 
 const COOKIE = 'esm_sid';
 const SESSION_TTL_SEC = 30 * 24 * 60 * 60;
@@ -96,7 +96,7 @@ export async function readSession(env, request) {
   }
 
   return {
-    user: { id: Number(row.user_id), username: row.username, email: row.email_lc || null, status: row.status || 'active' },
+    user: publicUser(row),
     tokenHash,
   };
 }

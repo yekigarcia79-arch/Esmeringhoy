@@ -11,7 +11,13 @@ CREATE TABLE IF NOT EXISTS users (
   email_norm  TEXT,
   activated_at INTEGER NOT NULL DEFAULT 0,
   -- When the account holder ticked the terms box; 0 means never asked.
-  terms_accepted_at INTEGER NOT NULL DEFAULT 0
+  terms_accepted_at INTEGER NOT NULL DEFAULT 0,
+  -- The profile: a display name the listener chooses (the username stays
+  -- the login handle) and the picture as a data URL, with the upload time
+  -- as its version so clients can cache the image hard.
+  display_name TEXT,
+  avatar       TEXT,
+  avatar_at    INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email

@@ -1,4 +1,5 @@
 import { canonicalEmail } from './emailcanon.js';
+import { avatarUrl } from './profile.js';
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS users (
@@ -84,6 +85,12 @@ const MIGRATIONS = [
   // every account that predates the checkbox, and any created through a client
   // that does not send it.
   `ALTER TABLE users ADD COLUMN terms_accepted_at INTEGER NOT NULL DEFAULT 0`,
+  // The profile: a display name the listener chooses (the username stays
+  // the login handle) and the picture as a data URL, with the upload time
+  // as its version so clients can cache the image hard.
+  `ALTER TABLE users ADD COLUMN display_name TEXT`,
+  `ALTER TABLE users ADD COLUMN avatar TEXT`,
+  `ALTER TABLE users ADD COLUMN avatar_at INTEGER NOT NULL DEFAULT 0`,
 ];
 
 // The unique index on email_norm is what actually stops john.smith@ and
@@ -230,10 +237,46 @@ export async function setUserEmail(env, userId, emailLc) {
   await env.DB.prepare('UPDATE users SET email_lc = ? WHERE id = ?').bind(emailLc, userId).run();
 }
 
+// The account as every client sees it. `avatar` is a URL rather than the
+// image itself: /auth/me is polled, and a base64 picture would ride along
+// on every poll. The ?v= is the upload time, so a changed picture is a new
+// URL and the old one can be cached hard.
+export function publicUser(row) {
+  const username = String(row?.username || '');
+  const avatarAt = Number(row?.avatar_at || 0);
+  return {
+    id: Number(row?.id ?? row?.user_id ?? 0),
+    username,
+    email: row?.email_lc || null,
+    displayName: row?.display_name || null,
+    avatar: avatarAt > 0 ? avatarUrl(username, avatarAt) : null,
+  };
+}
+
+export async function setUserProfile(env, userId, displayName) {
+  await env.DB.prepare('UPDATE users SET display_name = ? WHERE id = ?').bind(displayName, userId).run();
+}
+
+export async function setUserAvatar(env, userId, dataUrl, at) {
+  await env.DB
+    .prepare('UPDATE users SET avatar = ?, avatar_at = ? WHERE id = ?')
+    .bind(dataUrl, at, userId)
+    .run();
+}
+
+export async function clearUserAvatar(env, userId) {
+  await env.DB.prepare('UPDATE users SET avatar = NULL, avatar_at = 0 WHERE id = ?').bind(userId).run();
+}
+
+export async function findUserAvatar(env, usernameLc) {
+  return env.DB.prepare('SELECT avatar FROM users WHERE username_lc = ?').bind(usernameLc).first();
+}
+
 export async function findSession(env, tokenHash) {
   return env.DB
     .prepare(
-      `SELECT s.token_hash, s.expires_at, u.id AS user_id, u.username, u.email_lc, u.status
+      `SELECT s.token_hash, s.expires_at, u.id AS user_id, u.username, u.email_lc, u.status,
+              u.display_name, u.avatar_at
          FROM sessions s JOIN users u ON u.id = s.user_id
         WHERE s.token_hash = ?`,
     )

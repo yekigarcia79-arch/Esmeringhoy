@@ -1,4 +1,4 @@
-import { findSession, now, readCache, writeCache } from './db.js';
+import { findSession, now, publicUser, readCache, writeCache } from './db.js';
 import { hit } from './limits.js';
 
 export const KEY_PREFIX = 'esm_';
@@ -77,7 +77,8 @@ export async function resolveBearer(env, request) {
   if (token.startsWith(KEY_PREFIX)) {
     const row = await env.DB
       .prepare(
-        `SELECT k.id AS key_id, k.last_used_at, u.id AS user_id, u.username, u.email_lc, u.status
+        `SELECT k.id AS key_id, k.last_used_at, u.id AS user_id, u.username, u.email_lc, u.status,
+                u.display_name, u.avatar_at
            FROM api_keys k JOIN users u ON u.id = k.user_id
           WHERE k.key_hash = ? AND k.revoked_at = 0`,
       )
@@ -94,7 +95,7 @@ export async function resolveBearer(env, request) {
         .catch(() => {});
     }
     return {
-      user: { id: Number(row.user_id), username: row.username, email: row.email_lc || null },
+      user: publicUser(row),
       via: 'key',
       keyId: Number(row.key_id),
     };
@@ -103,7 +104,7 @@ export async function resolveBearer(env, request) {
   const row = await findSession(env, await sha256Hex(token));
   if (!row || Number(row.expires_at) <= now()) return null;
   return {
-    user: { id: Number(row.user_id), username: row.username, email: row.email_lc || null },
+    user: publicUser(row),
     via: 'session',
     tokenHash: row.token_hash,
   };

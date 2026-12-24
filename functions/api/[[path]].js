@@ -2,6 +2,7 @@ import {
   ensureSchema, loadDoc, saveDevice, saveLibrary, splitDoc,
   createUser, findUserByUsername, findUserByEmail, findUserByEmailNorm, findUserById,
   updateUserPass, setUserEmail, activateUser, deleteSessionsForUser, readCache, writeCache,
+  publicUser, setUserProfile, setUserAvatar, clearUserAvatar, findUserAvatar,
 } from '../_lib/db.js';
 import * as auth from '../_lib/auth.js';
 import { startOtp, verifyOtp, normEmail, validEmail } from '../_lib/otp.js';
@@ -24,6 +25,7 @@ import * as keys from '../_lib/keys.js';
 import * as limits from '../_lib/limits.js';
 import { mayStream, registrationRefusal, registrationMode } from '../_lib/access.js';
 import { sharedTrack, isTrackId } from '../_lib/share.js';
+import { cleanDisplayName, parseAvatarDataUrl, avatarBytes } from '../_lib/profile.js';
 
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
 
@@ -392,7 +394,7 @@ async function handleLogin(ctx, env, request) {
 
   return jsonAuth(
     {
-      user: { id: Number(row.id), username: row.username, email: row.email_lc || null },
+      user: publicUser(row),
       state: snap,
       ...(body.token === true ? { token } : {}),
     },
@@ -878,7 +880,7 @@ export async function onRequest(ctx) {
 
       return jsonAuth(
         {
-          user: { id: Number(row.id), username: row.username, email: row.email_lc || null },
+          user: publicUser(row),
           created: false,
           state: snap,
           ...(body.token === true ? { token } : {}),
@@ -938,6 +940,36 @@ export async function onRequest(ctx) {
       // no-store: the answer is cheap and already cached in D1, and a cached
       // copy is how a wrong picture survives a fix.
       return json({ track }, 200, { ...CORS_H, 'cache-control': 'no-store' });
+    }
+
+    // Public: a profile picture, addressed by username. The URL carries the
+    // upload time as ?v=, so a changed picture is a new URL and the old one
+    // can be cached hard; without it the answer is only cached briefly.
+    if (path.startsWith('/avatar/') && (method === 'GET' || method === 'HEAD')) {
+      let username = '';
+      try {
+        username = decodeURIComponent(path.slice('/avatar/'.length).split('/')[0] || '').toLowerCase();
+      } catch {}
+      if (!auth.USERNAME_RE.test(username)) return json({ error: 'No such account.' }, 404, CORS_H);
+
+      const ip = auth.clientIp(request);
+      if ((await limits.hit(env, `av:${ip}`, 240, 600)).over) {
+        return json({ error: 'Too many requests. Wait a moment.' }, 429, CORS_H);
+      }
+
+      const row = await findUserAvatar(env, username);
+      const bytes = row ? avatarBytes(row.avatar) : null;
+      if (!bytes) return json({ error: 'No picture on that account.' }, 404, CORS_H);
+      const versioned = url.searchParams.has('v');
+      return new Response(method === 'HEAD' ? null : bytes, {
+        status: 200,
+        headers: {
+          'content-type': parseAvatarDataUrl(row.avatar).mime,
+          'content-length': String(bytes.length),
+          'cache-control': versioned ? 'public, max-age=31536000, immutable' : 'public, max-age=60',
+          ...CORS_H,
+        },
+      });
     }
 
     // Same-origin proxy for the installer binary (see installerInfo above).
@@ -1066,6 +1098,30 @@ export async function onRequest(ctx) {
       await setUserEmail(env, userId, checked.email);
       await setUserEmailNorm(env, userId, checked.emailNorm);
       return json({ user: { ...session.user, email: checked.email } });
+    }
+
+    // The profile: the display name the listener chooses, and the picture.
+    // The username stays the login handle and is not editable here — changing
+    // it would silently change what people type to sign in.
+    if (path === '/profile' && method === 'POST') {
+      const body = await readJson(request);
+      const cleaned = cleanDisplayName(body.displayName);
+      if (!cleaned.ok) return json({ error: cleaned.error }, 400, CORS_H);
+      await setUserProfile(env, userId, cleaned.name);
+      return json({ user: publicUser(await findUserById(env, userId)) }, 200, CORS_H);
+    }
+
+    if (path === '/profile/avatar' && method === 'POST') {
+      const body = await readJson(request);
+      const parsed = parseAvatarDataUrl(body.image);
+      if (!parsed.ok) return json({ error: parsed.error }, 400, CORS_H);
+      await setUserAvatar(env, userId, parsed.dataUrl, Date.now());
+      return json({ user: publicUser(await findUserById(env, userId)) }, 200, CORS_H);
+    }
+
+    if (path === '/profile/avatar' && method === 'DELETE') {
+      await clearUserAvatar(env, userId);
+      return json({ user: publicUser(await findUserById(env, userId)) }, 200, CORS_H);
     }
 
     if (path === '/state' && method === 'GET') {
