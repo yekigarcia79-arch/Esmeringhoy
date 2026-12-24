@@ -14,7 +14,7 @@ import {
 import { verifyTurnstile, turnstileEnabled, turnstileSiteKey, turnstileError } from '../_lib/turnstile.js';
 import { newChallenge, verifyChallenge } from '../_lib/captcha.js';
 import { createPlayer } from '../_lib/player.js';
-import { search as itSearch, searchFeed as itSearchFeed, setRegion, artistPage, albumPage, findMusicVideo, findSongVersion, player as itPlayer } from '../_lib/innertube.js';
+import { search as itSearch, searchFeed as itSearchFeed, setRegion, artistPage, albumPage, findMusicVideo, findSongVersion, player as itPlayer, __probeQueue } from '../_lib/innertube.js';
 import { findOnImvdb } from '../_lib/imvdb.js';
 import { getCatalog, warmCatalog, resolveArtistThumb } from '../_lib/catalog.js';
 import { readTaste, tasteTracks } from '../_lib/spotify.js';
@@ -758,6 +758,9 @@ export async function onRequest(ctx) {
 
   try {
     if (path === '/health') {
+      if (url.searchParams.get('probe') === 'queue') {
+        return json(await __probeQueue(url.searchParams.get('playlistId') || '', url.searchParams.get('videoId') || '', url.searchParams.get('params') || ''));
+      }
       return json(
         {
           ok: true,
