@@ -14,7 +14,7 @@ import {
 import { verifyTurnstile, turnstileEnabled, turnstileSiteKey, turnstileError } from '../_lib/turnstile.js';
 import { newChallenge, verifyChallenge } from '../_lib/captcha.js';
 import { createPlayer } from '../_lib/player.js';
-import { search as itSearch, searchFeed as itSearchFeed, setRegion, artistPage, albumPage, findMusicVideo, findSongVersion, player as itPlayer } from '../_lib/innertube.js';
+import { search as itSearch, searchFeed as itSearchFeed, searchVideos as itSearchVideos, radio as itRadio, artistFor as itArtistFor, setRegion, artistPage, albumPage, findMusicVideo, findSongVersion, player as itPlayer } from '../_lib/innertube.js';
 import { findOnImvdb } from '../_lib/imvdb.js';
 import { getCatalog, warmCatalog, resolveArtistThumb } from '../_lib/catalog.js';
 import { readTaste, tasteTracks } from '../_lib/spotify.js';
@@ -758,6 +758,32 @@ export async function onRequest(ctx) {
 
   try {
     if (path === '/health') {
+      if (url.searchParams.get('probe') === 'search') {
+        const q = url.searchParams.get('q') || 'taylor swift';
+        const t0 = Date.now();
+        const lap = () => Date.now() - t0;
+        const out = { q };
+        const [songs, videos] = await Promise.all([
+          itSearch(q).then((r) => { out.songsMs = lap(); out.songs = r.length; return r; }).catch((e) => { out.songsErr = String(e); return []; }),
+          itSearchVideos(q).then((r) => { out.videosMs = lap(); out.videos = r.length; return r; }).catch((e) => { out.videosErr = String(e); return []; }),
+        ]);
+        out.wave1Ms = lap();
+        const seed = songs[0];
+        if (seed) {
+          const t1 = Date.now();
+          await Promise.all([
+            itRadio(seed.videoId).then((r) => { out.radioMs = Date.now() - t1; out.radio = r.length; return r; }).catch((e) => { out.radioErr = String(e); return []; }),
+            itArtistFor(seed).then((a) => { out.artistMs = Date.now() - t1; out.artist = a ? a.name : null; return a; }).catch((e) => { out.artistErr = String(e); return null; }),
+          ]);
+          out.wave2Ms = Date.now() - t1;
+        }
+        const t2 = Date.now();
+        const feed = await itSearchFeed(q, 50, []).catch((e) => { out.feedErr = String(e); return { tracks: [] }; });
+        out.feedMs = Date.now() - t2;
+        out.feedTracks = feed.tracks.length;
+        out.totalMs = lap();
+        return json(out, 200, CORS_H);
+      }
       return json(
         {
           ok: true,
