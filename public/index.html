@@ -5,7 +5,7 @@
 <script>document.documentElement.classList.add('js')</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Esmeringhoy — a player with no colour of its own</title>
-<meta name="description" content="A monochrome music player for Windows and the web. Every account keeps its own queue, playlists and mix, with synchronized lyrics from several sources.">
+<meta name="description" content="A monochrome music player for Windows, Android and the web. Every account keeps its own queue, playlists and mix, with synchronized lyrics from several sources.">
 <meta name="theme-color" content="#050505">
 <link rel="canonical" href="https://esmeringhoy.pages.dev/">
 <meta property="og:title" content="Esmeringhoy — a player with no colour of its own">
@@ -19,7 +19,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/css/site.css?v=20261109i">
 <link rel="stylesheet" href="/css/waves.css?v=20261113f">
-<link rel="stylesheet" href="/css/home.css?v=20261113i">
+<link rel="stylesheet" href="/css/home.css?v=20261225a">
 <link rel="modulepreload" href="/vendor/three.module.min.js">
 <link rel="icon" type="image/png" sizes="64x64" href="/img/icon.png">
 <link rel="apple-touch-icon" href="/img/icon-180.png">
@@ -40,6 +40,7 @@
     <a href="/" aria-current="page">Home</a>
     <a href="#features">Features</a>
     <a href="#player">The player</a>
+    <a href="#android">Android</a>
     <a href="/download">Download</a>
     <a class="nav-github" href="https://github.com/yekigarcia79-arch/Esmeringhoy-Exe"
        target="_blank" rel="noopener" aria-label="Esmeringhoy on GitHub" title="Source on GitHub">
@@ -54,7 +55,7 @@
   <section class="home-hero">
     <div class="shell hero-grid">
       <div class="hero-copy">
-        <p class="eyebrow home-eyebrow"><span class="dot" aria-hidden="true"></span>Windows · Web</p>
+        <p class="eyebrow home-eyebrow"><span class="dot" aria-hidden="true"></span>Windows · Web · Android</p>
         <h1 class="home-title" data-split>A player with no colour of its own.</h1>
         <p class="lede">Every account keeps its own queue, playlists and mix. The interface stays out of the way in black and white, so the only thing in the room with a colour is the artwork.</p>
         <div class="hero-actions">
@@ -68,6 +69,7 @@
         <p class="hero-note">
           <span><i></i>Free to use</span>
           <span><i></i>Windows 10 and 11</span>
+          <span><i></i>Android 8.0+</span>
           <span><i></i>4.66 MiB installer</span>
         </p>
       </div>
@@ -243,6 +245,43 @@
     </div>
   </section>
 
+  <section class="home-section android" id="android">
+    <div class="shell android-grid">
+      <div class="android-copy">
+        <p class="eyebrow">Android</p>
+        <h2 data-split>The same player, in your pocket.</h2>
+        <p class="lede">The Android app carries your account, queue, playlists and mix. It checks GitHub Releases for updates, downloads them in the app, and hands the verified file to Android's own installer.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary is-magnetic"
+             href="https://github.com/yekigarcia79-arch/Esmeringhoy-Mobile/releases/download/v1.0.4/Esmeringhoy.apk"
+             data-android-link>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5"/><path d="M4.5 19.5h15"/></svg>
+            Download for Android
+          </a>
+          <a class="btn btn-ghost is-magnetic" href="https://github.com/yekigarcia79-arch/Esmeringhoy-Mobile/releases" target="_blank" rel="noopener" data-android-notes>Release notes</a>
+        </div>
+        <p class="dl-note">Android 8.0 or newer · <span data-android-size>34.1 MiB</span> APK · <span data-android-version>v1.0.4</span> · Updates in-app</p>
+      </div>
+
+      <div class="phone-wrap" data-reveal>
+        <div class="phone-stage" data-phone>
+          <span class="phone-halo" aria-hidden="true"></span>
+          <div class="phone-fallback" aria-hidden="true">
+            <div class="phone-fallback-screen">
+              <img src="/img/android-home.jpg" alt="" width="720" height="1595" loading="lazy" decoding="async">
+            </div>
+          </div>
+          <canvas class="phone-canvas" width="720" height="760" role="img"
+                  aria-label="A black smartphone showing the Esmeringhoy Android app's home screen, floating above a soft shadow."></canvas>
+        </div>
+        <p class="stage-caption">
+          <span>Esmeringhoy for Android</span>
+          <span>Drag to turn</span>
+        </p>
+      </div>
+    </div>
+  </section>
+
   <section class="download" id="download">
     <div class="shell">
       <div class="download-card" data-reveal>
@@ -283,6 +322,7 @@
         <b>Product</b>
         <a href="#features">Features</a>
         <a href="#player">The player</a>
+        <a href="#android">Android</a>
         <a href="/download">Download</a>
       </nav>
       <nav class="foot-col" aria-label="Account">
@@ -303,13 +343,14 @@
   </div>
 </footer>
 
-<script src="/js/site.js?v=20261109p" defer></script>
+<script src="/js/site.js?v=20261225a" defer></script>
 <script src="/vendor/gsap.min.js" defer></script>
 <script src="/vendor/ScrollTrigger.min.js" defer></script>
-<script src="/js/motion.js?v=20261113d" defer></script>
+<script src="/js/motion.js?v=20261225a" defer></script>
 <script type="module" src="/js/waves.js?v=20261113f"></script>
 <script type="module" src="/js/feature-rail.js?v=20261113a"></script>
 <script type="module" src="/js/lyrics3d.js?v=20261113g"></script>
 <script type="module" src="/js/vinyl.js?v=20261113e"></script>
+<script type="module" src="/js/android3d.js?v=20261225a"></script>
 </body>
 </html>

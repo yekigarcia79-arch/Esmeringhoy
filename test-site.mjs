@@ -125,6 +125,41 @@ ok('the lyrics scene is homepage-only',
   /lyrics3d\.js/.test(indexHtml)
   && !/lyrics3d\.js/.test(downloadHtml) && !/lyrics3d\.js/.test(appHtml) && !/lyrics3d\.js/.test(termsHtml));
 
+/* ── the Android phone ──────────────────────────────────────────────────── */
+
+const androidJs = read('public/js/android3d.js');
+const appJs = read('public/js/app.js');
+const apiJs = read('functions/api/[[path]].js');
+const androidParse = parse('public/js/android3d.js');
+ok('the Android phone module parses cleanly', androidParse.pass, androidParse.detail);
+ok('the Android phone loads three.js from the local vendor copy',
+  /import \* as THREE from '\.\.\/vendor\/three\.module\.min\.js'/.test(androidJs) && !/https?:\/\//.test(androidJs));
+ok('the Android phone is a real canvas with a CSS fallback',
+  /<canvas class="phone-canvas"[^>]*role="img"/.test(indexHtml)
+  && /class="phone-fallback"/.test(indexHtml)
+  && /\.phone-stage\.is-fallback \.phone-fallback/.test(homeCss));
+ok('the Android phone pauses off screen and when the tab hides',
+  /IntersectionObserver/.test(androidJs) && /visibilitychange/.test(androidJs) && /webglcontextlost/.test(androidJs));
+ok('the Android phone disposes its own resources',
+  /renderer\.dispose\(\)/.test(androidJs) && /texture\.dispose\(\)/.test(androidJs));
+ok('the Android phone keeps turning under an OS reduce preference',
+  !/matchMedia\(['"]\(prefers-reduced-motion/.test(androidJs));
+ok('the Android phone is homepage-only',
+  /android3d\.js\?v=/.test(indexHtml)
+  && !/android3d\.js/.test(downloadHtml) && !/android3d\.js/.test(appHtml) && !/android3d\.js/.test(termsHtml));
+ok('the Android download button points at a real APK asset',
+  /<a class="btn btn-primary is-magnetic"[\s\S]{0,300}data-android-link/.test(indexHtml)
+  && /releases\/download\/v[\d.]+\/Esmeringhoy\.apk/.test(indexHtml));
+ok('the Android section shows the real app screenshot',
+  /class="phone-fallback"[\s\S]{0,300}src="\/img\/android-home\.jpg"/.test(indexHtml)
+  && exists('public/img/android-home.jpg'));
+ok('the Android release info comes from the API, not a hard-coded tag',
+  /\/api\/android-info/.test(siteJs) && /\/api\/android-info/.test(appJs)
+  && /path === '\/android-info'/.test(apiJs)
+  && /Esmeringhoy-Mobile\/releases\/latest/.test(apiJs));
+ok('the mobile app sheet offers the APK instead of "coming soon"',
+  /const ANDROID_APP_URL = 'https:\/\/github\.com\/yekigarcia79-arch\/Esmeringhoy-Mobile\/releases\/download\//.test(appJs));
+
 /* ── the feature rail ───────────────────────────────────────────────────── */
 
 ok('the four feature cards sit on a draggable rail',

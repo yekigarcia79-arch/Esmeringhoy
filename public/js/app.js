@@ -60,9 +60,10 @@ const IS_MOBILE = /Android|iPhone|iPad|iPod|Windows Phone/i.test(navigator.userA
   || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
   || (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) <= 500);
 
-// Point this at the APK or Play Store listing when the app ships. Empty means
-// the sheet says "coming soon" instead of offering a dead link.
-const ANDROID_APP_URL = '';
+// The APK lives on GitHub Releases in the app repository. The release is the
+// source of truth: the sheet refreshes this from /api/android-info, and the
+// constant is the fallback when that request fails.
+const ANDROID_APP_URL = 'https://github.com/yekigarcia79-arch/Esmeringhoy-Mobile/releases/download/v1.0.4/Esmeringhoy.apk';
 
 const PLAY_CMDS = new Set(['play', 'playList', 'queuePlayAt', 'playlistPlay', 'next', 'prev', 'ended', 'togglePlay']);
 
@@ -231,6 +232,10 @@ function openAppSheet() {
     get.href = ANDROID_APP_URL;
     get.textContent = 'Get the Android app';
     get.removeAttribute('aria-disabled');
+    fetch('/api/android-info', { headers: { accept: 'application/json' } })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((info) => { if (info && info.url) get.href = info.url; })
+      .catch(() => {});
   } else {
     get.removeAttribute('href');
     get.textContent = 'App coming soon';

@@ -110,6 +110,18 @@
     });
   }
 
+  // Never let an endpoint talk the page backwards. It caches its answer,
+  // and a cached 1.0.0 once overwrote a page that already said 1.0.1.
+  const newer = (a, b) => {
+    const pa = String(a).split('.').map((n) => parseInt(n, 10) || 0);
+    const pb = String(b).split('.').map((n) => parseInt(n, 10) || 0);
+    for (let i = 0; i < 3; i += 1) {
+      const d = (pa[i] || 0) - (pb[i] || 0);
+      if (d) return d > 0;
+    }
+    return false;
+  };
+
   // The release is the source of truth for version, size and URL. The markup
   // carries verified values so the page is complete without this request; it
   // only exists so a new tag does not need a code change.
@@ -120,19 +132,7 @@
       .catch(() => null)
       .then((info) => {
         if (!info) return;
-
-        // Never let the endpoint talk the page backwards. It caches its answer,
-        // and a cached 1.0.0 once overwrote a page that already said 1.0.1.
         const shown = document.querySelector('[data-dl-version]');
-        const newer = (a, b) => {
-          const pa = String(a).split('.').map((n) => parseInt(n, 10) || 0);
-          const pb = String(b).split('.').map((n) => parseInt(n, 10) || 0);
-          for (let i = 0; i < 3; i += 1) {
-            const d = (pa[i] || 0) - (pb[i] || 0);
-            if (d) return d > 0;
-          }
-          return false;
-        };
         if (shown && info.version && !newer(info.version, shown.textContent.trim())) return;
 
         if (info.url) dlLink.href = info.url;
@@ -147,6 +147,38 @@
         if (size > 0) {
           const label = `${(size / 1048576).toFixed(2)} MiB`;
           document.querySelectorAll('[data-dl-size]').forEach((node) => {
+            node.textContent = label;
+          });
+        }
+      });
+  }
+
+  // Same contract for the Android APK: the newest published release in the
+  // app repository is the source of truth, the markup carries the verified
+  // fallback so the button works even when GitHub is unreachable.
+  const androidLink = document.querySelector('[data-android-link]');
+  if (androidLink) {
+    fetch('/api/android-info', { headers: { accept: 'application/json' } })
+      .then((res) => (res.ok ? res.json() : null))
+      .catch(() => null)
+      .then((info) => {
+        if (!info || !info.url) return;
+        const shown = document.querySelector('[data-android-version]');
+        const current = shown ? shown.textContent.trim().replace(/^v/i, '') : '';
+        if (shown && info.version && !newer(info.version, current)) return;
+
+        androidLink.href = info.url;
+        if (info.version) {
+          document.querySelectorAll('[data-android-version]').forEach((node) => {
+            node.textContent = `v${info.version}`;
+          });
+          const notes = document.querySelector('[data-android-notes]');
+          if (notes) notes.href = `https://github.com/yekigarcia79-arch/Esmeringhoy-Mobile/releases/tag/v${info.version}`;
+        }
+        const size = Number(info.size);
+        if (size > 0) {
+          const label = `${(size / 1048576).toFixed(1)} MiB`;
+          document.querySelectorAll('[data-android-size]').forEach((node) => {
             node.textContent = label;
           });
         }

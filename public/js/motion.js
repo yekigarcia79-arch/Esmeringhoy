@@ -123,7 +123,7 @@
     });
   };
 
-  all('.section-head, .lyrics-copy, .download-card > div').forEach((block) => {
+  all('.section-head, .lyrics-copy, .android-copy, .download-card > div').forEach((block) => {
     fadeIn(all('.eyebrow, .lede, .head-meta, .points, .hero-actions, .dl-note', block), block);
   });
 

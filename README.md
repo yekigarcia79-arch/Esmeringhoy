@@ -477,6 +477,7 @@ lands on music.
 | `GET` | `/api/artist/:id` | ✓ | artist profile: top songs and releases |
 | `GET` | `/api/album/:id` | ✓ | an album's tracks |
 | `GET` | `/api/thumb?name=` | ✓ | 302 to artist artwork |
+| `GET` | `/api/android-info` | — | newest Android APK release (version, size, URL) |
 | `GET` | `/api/health` | — | liveness |
 | `GET` | `/api/gate` | — | whether this IP must solve the challenge |
 | `GET` | `/api/captcha` | — | a fresh challenge (art + piece) |
@@ -658,6 +659,7 @@ public/
   css/site.css      the public pages' styles
   css/legal.css     the terms page
   js/site.js        nav, reveal-on-scroll, download metadata
+  js/android3d.js   the homepage's 3D phone, showing the real app screen
   js/app.js         DOM, <audio>, command channel, polling, auth flow
   js/playback.js    pure rules: replay after a track ends, resume points
   js/spotify.js     pure: reads an Exportify CSV/JSON into rows
@@ -715,9 +717,13 @@ Enforcing it server-side would mean refusing mobile user agents in the stream
 handler, which would also lock out the APK unless it identified itself with a
 header. Not done, deliberately.
 
-Set `ANDROID_APP_URL` in `public/js/app.js` once the APK or Play Store listing
-exists. While it is empty the sheet says "App coming soon" instead of offering
-a dead link.
+`ANDROID_APP_URL` in `public/js/app.js` points at the APK on GitHub Releases
+(the app repository, `yekigarcia79-arch/Esmeringhoy-Mobile`). The sheet
+refreshes the link from `/api/android-info` when it opens, so a new release
+lights up without a code change; the constant is the fallback when that
+request fails. The homepage's Android section uses the same endpoint for its
+version and size, and its "Download for Android" button is a direct link to
+the release asset.
 
 ## Video
 

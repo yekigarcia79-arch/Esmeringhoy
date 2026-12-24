@@ -750,6 +750,52 @@ async function installerInfo(env) {
   return info;
 }
 
+const ANDROID_FALLBACK = {
+  version: '1.0.4',
+  name: 'Esmeringhoy.apk',
+  size: 35779267,
+  url: 'https://github.com/yekigarcia79-arch/Esmeringhoy-Mobile/releases/download/v1.0.4/Esmeringhoy.apk',
+};
+
+// The Android APK lives in the Esmeringhoy-Mobile repo. Same contract as
+// installerInfo: the newest published release is the source of truth, a
+// pinned fallback keeps the button working when GitHub is unreachable, and
+// only a fresh answer is cached.
+async function androidInfo(env) {
+  const CACHE_KEY = 'android-info-v1';
+
+  const cached = await readCache(env, CACHE_KEY).catch(() => null);
+  if (cached?.value?.url && Number(cached.expiresAt || 0) > Date.now() / 1000) {
+    return cached.value;
+  }
+
+  let info = ANDROID_FALLBACK;
+  let fresh = false;
+  try {
+    const res = await fetch('https://api.github.com/repos/yekigarcia79-arch/Esmeringhoy-Mobile/releases/latest', {
+      headers: { 'user-agent': 'esmeringhoy-pages', accept: 'application/vnd.github+json' },
+    });
+    if (res.ok) {
+      const rel = await res.json();
+      const asset = (rel.assets || []).find((a) => /\.apk$/i.test(a?.name || ''));
+      if (asset?.browser_download_url && String(asset.browser_download_url).startsWith('https://github.com/yekigarcia79-arch/Esmeringhoy-Mobile/')) {
+        info = {
+          version: String(rel.tag_name || '').replace(/^v/, '') || ANDROID_FALLBACK.version,
+          name: String(asset.name),
+          size: Number(asset.size) || null,
+          url: String(asset.browser_download_url),
+        };
+        fresh = true;
+      }
+    }
+  } catch {}
+
+  if (fresh) {
+    await writeCache(env, CACHE_KEY, info, Math.floor(Date.now() / 1000) + 600).catch(() => {});
+  }
+  return info;
+}
+
 export async function onRequest(ctx) {
   const { request, env } = ctx;
   const url = new URL(request.url);
@@ -921,6 +967,11 @@ export async function onRequest(ctx) {
     // pinned fallback keeps the button working if GitHub is unreachable.
     if (path === '/download-info' && method === 'GET') {
       return json(await installerInfo(env), 200, CORS_H);
+    }
+
+    // Public: where the Android APK lives. Same contract as /download-info.
+    if (path === '/android-info' && method === 'GET') {
+      return json(await androidInfo(env), 200, CORS_H);
     }
 
     // Public: what a shared link needs to render — title, artist, picture —
