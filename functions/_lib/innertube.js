@@ -1177,6 +1177,7 @@ export async function __probeQueue(playlistId, videoId, params) {
         kinds: [...kinds].slice(0, 30),
         shelfKeys: shelf ? Object.keys(shelf) : [],
         shelfContents: shelf && shelf.contents ? shelf.contents.slice(0, 2) : [],
+        raw: c.name === 'ANDROID_MUSIC' ? d : undefined,
         rows: rows.slice(0, 4).map((r) => ({
           c0: textOf(r.flexColumns?.[0]),
           c1: textOf(r.flexColumns?.[1]),
