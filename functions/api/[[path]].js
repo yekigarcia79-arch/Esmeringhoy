@@ -774,8 +774,8 @@ export async function onRequest(ctx) {
           try {
             const r = await fetch(u, { headers: { 'user-agent': UA, 'accept-language': 'en-US,en;q=0.9' } });
             const t = await r.text();
-            const at = t.indexOf('musicResponsiveListItemRenderer');
-            const around = at >= 0 ? t.slice(at - 300, at + 200) : '';
+            const at = t.indexOf('initialData');
+            const around = at >= 0 ? t.slice(at - 120, at + 260) : '';
             const keys = ['ytInitialData', 'ytInitial', 'initialData', 'INITIAL_DATA', 'ytcfg', 'ytInitialPlayerResponse', 'data:', 'window[', '__NEXT_DATA__', 'application/json'].map((k) => k + ':' + (t.indexOf(k) >= 0 ? t.indexOf(k) : -1));
             out[label + '_keys'] = keys;
             const m = t.match(/ytInitialData\s*=\s*(\{[\s\S]*?\});<\/script>/);
