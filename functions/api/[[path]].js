@@ -756,6 +756,21 @@ export async function onRequest(ctx) {
 
   try {
     if (path === '/health') {
+      const probe = url.searchParams.get('probe');
+      const extra = {};
+      if (probe === 'search') {
+        const q = String(url.searchParams.get('q') || 'Euphoria');
+        try {
+          const rows = await itSearch(q);
+          extra.search = { q, count: rows.length, rows: rows.slice(0, 12).map((t) => `${t.title} | ${t.artist} | ${t.videoId}`) };
+        } catch (e) {
+          extra.search = { q, error: String(e?.message || e) };
+        }
+      }
+      if (probe === 'lastsearch') {
+        const row = await readCache(env, 'lastsearch');
+        extra.lastsearch = row?.value || null;
+      }
       return json(
         {
           ok: true,
@@ -764,6 +779,7 @@ export async function onRequest(ctx) {
           // Which deploy is answering. The only way to tell "my change is live"
           // from "my change is in the branch" from outside.
           commit: String(env.CF_PAGES_COMMIT_SHA || '').slice(0, 7),
+          ...extra,
         },
         200,
         CORS_H,
