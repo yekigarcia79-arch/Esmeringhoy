@@ -459,6 +459,10 @@ lands on music.
 | `POST` | `/api/auth/email/start` | — | `{email}` → sends a 6-digit code |
 | `POST` | `/api/auth/email/verify` | — | `{email, code}` → user + state, creates on first use |
 | `POST` | `/api/account/email` | ✓ | `{email}` → attaches an address to the signed-in account |
+| `POST` | `/api/profile` | ✓ | `{displayName}` → the account with its new name (empty clears it) |
+| `POST` | `/api/profile/avatar` | ✓ | `{image}` data URL (JPEG/PNG/WebP, ≤ 200 KB) → the account with its new picture |
+| `DELETE` | `/api/profile/avatar` | ✓ | removes the picture |
+| `GET` | `/api/avatar/:username` | — | the profile picture; `?v=<upload time>` is cached hard |
 | `POST` | `/api/auth/logout` | ✓ | revokes this session only |
 | `GET` | `/api/auth/me` | ✓ | current user, or 401 |
 | `GET` | `/api/state` | ✓ | polled snapshot |
