@@ -767,7 +767,13 @@ export async function onRequest(ctx) {
         const parsed = await albumPage(album.id);
         const raw = await __probeAlbum(album.id);
         const rows = collect(raw, 'musicResponsiveListItemRenderer');
+        const head = collect(raw, 'musicResponsiveHeaderRenderer')[0] || collect(raw, 'musicDetailHeaderRenderer')[0] || {};
         return json({
+          headKeys: Object.keys(head),
+          strapline: head.straplineTextOne,
+          subtitleRuns: head.subtitle,
+          secondSubtitle: head.secondSubtitle,
+          headThumb: head.thumbnail,
           album: { id: album.id, title: album.title },
           header: { title: parsed.title, subtitle: parsed.subtitle, meta: parsed.meta },
           parsed: parsed.tracks.slice(0, 3),
