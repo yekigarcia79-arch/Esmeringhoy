@@ -217,23 +217,80 @@ export function extractArtists(root) {
   return out;
 }
 
+// YouTube Music's JSON search endpoint now answers Cloudflare's egress with a
+// 403 "Sorry..." page, while the site's own search page still renders. That
+// page embeds its data as JS string literals (`\x7b\x22...`), so the blobs are
+// unescaped and parsed here and the same extractors run on them.
+function unescapeJs(s) {
+  return String(s).replace(/\\(x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|.)/g, (m, e) => {
+    if (e[0] === 'x' || e[0] === 'u') return String.fromCharCode(parseInt(e.slice(1), 16));
+    return { n: '\n', r: '\r', t: '\t', b: '\b', f: '\f', v: '\v', '0': '\0' }[e] ?? e;
+  });
+}
+
+export function initialDataFromHtml(html) {
+  const out = [];
+  const re = /data:\s*'((?:[^'\\]|\\.)*)'/g;
+  let m;
+  while ((m = re.exec(String(html || '')))) {
+    try {
+      const parsed = JSON.parse(unescapeJs(m[1]));
+      if (parsed && typeof parsed === 'object') out.push(parsed);
+    } catch {
+      // One unreadable blob is not a dead page.
+    }
+  }
+  return out;
+}
+
+async function searchPage(query, params = '') {
+  const u = `https://music.youtube.com/search?q=${encodeURIComponent(String(query || ''))}&hl=en&gl=${encodeURIComponent(_gl)}${params ? `&params=${params}` : ''}`;
+  const res = await fetch(u, {
+    headers: { 'user-agent': UA, 'accept-language': 'en-US,en;q=0.9' },
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!res.ok) throw new Error(`YouTube Music search page -> HTTP ${res.status}`);
+  return initialDataFromHtml(await res.text());
+}
+
+function tracksFrom(blobs) {
+  const out = [];
+  const seen = new Set();
+  for (const blob of blobs) {
+    for (const t of extractTracks(blob)) {
+      if (!t.videoId || seen.has(t.videoId)) continue;
+      seen.add(t.videoId);
+      out.push(t);
+    }
+  }
+  return out;
+}
+
 export async function visitorData() {
   if (_visitorData) return _visitorData;
-  const body = { context: context(WEB_REMIX), query: 'music' };
-  const data = await api('search', body, WEB_REMIX);
+  try {
+    const res = await fetch('https://music.youtube.com/', {
+      headers: { 'user-agent': UA, 'accept-language': 'en-US,en;q=0.9' },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (res.ok) {
+      const html = await res.text();
+      const m = html.match(/"VISITOR_DATA":"([^"]+)"/);
+      if (m) _visitorData = m[1];
+    }
+  } catch {
+    // The next endpoint below still answers.
+  }
+  if (_visitorData) return _visitorData;
+  const body = { context: context(WEB_REMIX), videoId: 'dQw4w9WgXcQ', playlistId: 'RDAMVMdQw4w9WgXcQ' };
+  const data = await api('next', body, WEB_REMIX);
   const vd = firstString(data, 'visitorData');
   if (vd) _visitorData = vd;
   return vd;
 }
 
 export async function search(query) {
-  const body = {
-    context: context(WEB_REMIX),
-    query: String(query || ''),
-    params: SONG_FILTER,
-  };
-  const data = await api('search', body, WEB_REMIX);
-  return extractTracks(data);
+  return tracksFrom(await searchPage(query, SONG_FILTER));
 }
 
 // --------------------------------------------------------------- ranking
@@ -656,23 +713,22 @@ export async function chartArtists(gl) {
 // Searching songs gives tracks only, so an artist name never resolves to the
 // artist. This asks the same endpoint with the artist filter instead.
 export async function searchArtists(query) {
-  const body = {
-    context: context(WEB_REMIX),
-    query: String(query || ''),
-    params: ARTIST_FILTER,
-  };
-  const data = await api('search', body, WEB_REMIX);
+  const blobs = await searchPage(query, ARTIST_FILTER);
 
   const out = [];
   const seen = new Set();
-  for (const n of collect(data, 'musicResponsiveListItemRenderer')) {
-    const cols = Array.isArray(n.flexColumns) ? n.flexColumns : [];
-    const name = cols.length ? textOf(cols[0]) : '';
-    const browseId = collect(n, 'browseEndpoint').find((b) => b?.browseId)?.browseId || '';
-    if (!name || !browseId || seen.has(browseId)) continue;
-    seen.add(browseId);
-    const meta = splitBullets(textOf(cols[1]) || '').filter((p) => p && p !== 'Artist' && p !== '\u2022');
-    out.push({ name, browseId, thumb: largestThumb(n), note: meta.join(' \u00b7 ') });
+  for (const data of blobs) {
+    for (const n of collect(data, 'musicResponsiveListItemRenderer')) {
+      const cols = Array.isArray(n.flexColumns) ? n.flexColumns : [];
+      const name = cols.length ? textOf(cols[0]) : '';
+      const browseId = collect(n, 'browseEndpoint').find((b) => b?.browseId)?.browseId || '';
+      if (!name || !browseId || seen.has(browseId)) continue;
+      // A song row's browse endpoint is the song's album, not the artist.
+      if (n?.playlistItemData?.videoId || n?.videoId) continue;
+      seen.add(browseId);
+      const meta = splitBullets(textOf(cols[1]) || '').filter((p) => p && p !== 'Artist' && p !== '•');
+      out.push({ name, browseId, thumb: largestThumb(n), note: meta.join(' · ') });
+    }
   }
   return out;
 }
@@ -756,9 +812,8 @@ export async function artistPage(browseId) {
 // music video — the real one is a different upload, found with the video
 // filter.
 export async function searchVideos(query) {
-  const body = { context: context(WEB_REMIX), query: String(query || ''), params: VIDEO_FILTER };
-  const data = await api('search', body, WEB_REMIX);
-  return extractTracks(data).map((t) => ({ ...t, video: true }));
+  const rows = tracksFrom(await searchPage(query, VIDEO_FILTER));
+  return rows.map((t) => ({ ...t, video: true }));
 }
 
 const loose = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '');

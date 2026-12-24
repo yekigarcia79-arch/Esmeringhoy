@@ -13,7 +13,7 @@ import {
 import { verifyTurnstile, turnstileEnabled, turnstileSiteKey, turnstileError } from '../_lib/turnstile.js';
 import { newChallenge, verifyChallenge } from '../_lib/captcha.js';
 import { createPlayer } from '../_lib/player.js';
-import { search as itSearch, searchFeed as itSearchFeed, setRegion, artistPage, albumPage, findMusicVideo, findSongVersion, player as itPlayer, radio as itRadio, homeFeed as itHome, extractTracks } from '../_lib/innertube.js';
+import { search as itSearch, searchFeed as itSearchFeed, setRegion, artistPage, albumPage, findMusicVideo, findSongVersion, player as itPlayer, radio as itRadio, homeFeed as itHome, extractTracks, searchVideos as itSearchVideos, searchArtists as itSearchArtists, visitorData as itVisitor } from '../_lib/innertube.js';
 import { findOnImvdb } from '../_lib/imvdb.js';
 import { getCatalog, warmCatalog, resolveArtistThumb } from '../_lib/catalog.js';
 import { readTaste, tasteTracks } from '../_lib/spotify.js';
@@ -760,82 +760,13 @@ export async function onRequest(ctx) {
       const extra = {};
       if (probe === 'search') {
         const q = String(url.searchParams.get('q') || 'Euphoria');
-        try {
-          const rows = await itSearch(q);
-          extra.search = { q, count: rows.length, rows: rows.slice(0, 12).map((t) => `${t.title} | ${t.artist} | ${t.videoId}`) };
-        } catch (e) {
-          extra.search = { q, error: String(e?.message || e) };
-        }
-      }
-      if (probe === 'ytmusic') {
-        const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
         const out = {};
-        const grab = async (label, u) => {
-          try {
-            const r = await fetch(u, { headers: { 'user-agent': UA, 'accept-language': 'en-US,en;q=0.9' } });
-            const t = await r.text();
-            const at = t.indexOf('initialData');
-            const around = at >= 0 ? t.slice(at - 120, at + 260) : '';
-            const keys = ['ytInitialData', 'ytInitial', 'initialData', 'INITIAL_DATA', 'ytcfg', 'ytInitialPlayerResponse', 'data:', 'window[', '__NEXT_DATA__', 'application/json'].map((k) => k + ':' + (t.indexOf(k) >= 0 ? t.indexOf(k) : -1));
-            out[label + '_keys'] = keys;
-            const m = t.match(/ytInitialData\s*=\s*(\{[\s\S]*?\});<\/script>/);
-            let data = null;
-            if (m) { try { data = JSON.parse(m[1]); } catch {} }
-            let rows = [];
-            if (data) { try { rows = extractTracks(data); } catch {} }
-            out[label] = { status: r.status, len: t.length, items: (t.match(/musicResponsiveListItemRenderer/g) || []).length, at, around, parsed: !!data, rows: rows.length, first: rows.slice(0, 6).map((x) => `${x.title} | ${x.artist} | ${x.videoId} | ${x.duration}`), sorry: /Sorry\.\.\./.test(t) };
-          } catch (e) { out[label] = { err: String(e?.message || e) }; }
-        };
-        await grab('plain', 'https://music.youtube.com/search?q=Euphoria&hl=en&gl=US');
-        await grab('songs', 'https://music.youtube.com/search?q=Euphoria&hl=en&gl=US&params=EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D');
-        await grab('artists', 'https://music.youtube.com/search?q=Euphoria&hl=en&gl=US&params=EgWKAQIgAWoKEAkQChAFEAMQBA%3D%3D');
-        await grab('remix', 'https://music.youtube.com/search?q=Bruno%20Mars%20remix&hl=en&gl=US');
-        extra.ytmusic = out;
-      }
-      if (probe === 'yt') {
-        const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-        const out = {};
-        let html = '';
-        try {
-          const r = await fetch('https://music.youtube.com/', { headers: { 'user-agent': UA, 'accept-language': 'en-US,en;q=0.9' } });
-          html = await r.text();
-          out.home = r.status;
-        } catch (e) { out.home = 'err ' + (e?.message || e); }
-        const pick = (re) => { const m = html.match(re); return m ? m[1] : ''; };
-        const ver = pick(/"INNERTUBE_CLIENT_VERSION":"([^"]+)"/);
-        const key = pick(/"INNERTUBE_API_KEY":"([^"]+)"/);
-        const vis = pick(/"VISITOR_DATA":"([^"]+)"/);
-        out.meta = { ver, key: key ? key.slice(0, 8) + '…' : '', vis: vis ? vis.slice(0, 10) + '…' : '' };
-        const trySearch = async (label, client, useKey, useVis) => {
-          const body = { context: { client: { clientName: client.name, clientVersion: client.version, hl: 'en', gl: 'US', ...(useVis && vis ? { visitorData: vis } : {}) } }, query: 'Euphoria', params: 'EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D' };
-          const headers = { 'content-type': 'application/json', 'user-agent': UA, 'x-youtube-client-name': String(client.id), 'x-youtube-client-version': client.version };
-          if (useVis && vis) headers['x-goog-visitor-id'] = vis;
-          const u = 'https://music.youtube.com/youtubei/v1/search?prettyPrint=false' + (useKey && key ? '&key=' + encodeURIComponent(key) : '');
-          try {
-            const r = await fetch(u, { method: 'POST', headers, body: JSON.stringify(body) });
-            const txt = await r.text();
-            let n = 0; let first = '';
-            try { const j = JSON.parse(txt); const s = JSON.stringify(j); n = (s.match(/musicResponsiveListItemRenderer/g) || []).length; const m = s.match(/"title":\{"runs":\[\{"text":"([^"]+)"/); first = m ? m[1] : ''; } catch {}
-            out[label] = { status: r.status, rows: n, first, body: r.status === 200 ? undefined : txt.slice(0, 120) };
-          } catch (e) { out[label] = { err: String(e?.message || e) }; }
-        };
-        await trySearch('old_nokey', { name: 'WEB_REMIX', version: '1.20241120.01.00', id: 67 }, false, false);
-        if (ver) await trySearch('new_key_vis', { name: 'WEB_REMIX', version: ver, id: 67 }, true, true);
-        await trySearch('android', { name: 'ANDROID', version: '19.44.38', id: 3 }, false, false);
-        await trySearch('ios', { name: 'IOS', version: '19.45.4', id: 5 }, false, false);
-        await trySearch('mweb', { name: 'MWEB', version: '2.20241126.01.00', id: 2 }, false, false);
-        await trySearch('tv', { name: 'TVHTML5_SIMPLY_EMBEDDED_PLAYER', version: '2.0', id: 85 }, false, false);
-        // Other endpoints on the same IP: does the block cover only search?
+        try { const r = await itSearch(q); out.search = { n: r.length, rows: r.slice(0, 10).map((t) => `${t.title} | ${t.artist} | ${t.videoId} | ${t.durationSec} | ${t.plays}`) }; } catch (e) { out.search = 'err ' + (e?.message || e); }
+        try { const r = await itSearchVideos(q); out.videos = { n: r.length, rows: r.slice(0, 6).map((t) => `${t.title} | ${t.artist} | ${t.videoId} | ${t.plays}`) }; } catch (e) { out.videos = 'err ' + (e?.message || e); }
+        try { const r = await itSearchArtists(q); out.artists = { n: r.length, rows: r.slice(0, 4).map((a) => `${a.name} | ${a.browseId}`) }; } catch (e) { out.artists = 'err ' + (e?.message || e); }
+        try { const vd = await itVisitor(); out.visitor = vd ? vd.slice(0, 12) + '…' : ''; } catch (e) { out.visitor = 'err ' + (e?.message || e); }
         try { const p = await itPlayer('dQw4w9WgXcQ'); out.player = p?.error ? 'err ' + p.error : 'ok ' + p.durationSec; } catch (e) { out.player = 'err ' + (e?.message || e); }
-        try { const r = await itRadio('dQw4w9WgXcQ'); out.radio = 'ok ' + r.length; } catch (e) { out.radio = 'err ' + (e?.message || e); }
-        try { const h = await itHome('US'); out.homeFeed = 'ok ' + h.length; } catch (e) { out.homeFeed = 'err ' + (e?.message || e); }
-        // The HTML results page, which is a different surface.
-        try {
-          const r = await fetch('https://www.youtube.com/results?search_query=Euphoria&hl=en&gl=US', { headers: { 'user-agent': UA, 'accept-language': 'en-US,en;q=0.9' } });
-          const t = await r.text();
-          out.html = { status: r.status, len: t.length, ids: (t.match(/"videoId":"[A-Za-z0-9_-]{11}"/g) || []).length, sorry: /Sorry\.\.\./.test(t) };
-        } catch (e) { out.html = 'err ' + (e?.message || e); }
-        extra.yt = out;
+        extra.probe = out;
       }
       if (probe === 'lastsearch') {
         const row = await readCache(env, 'lastsearch');
