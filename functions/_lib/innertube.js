@@ -754,17 +754,13 @@ function searchList(scored, similar, limit, taste) {
   similar.slice(0, room).forEach(push);
   chart.forEach(push);
 
-  const tracks = out.slice(0, limit).map((track) => ({
+  return out.slice(0, limit).map((track) => ({
     ...track,
     title: displayTitle(track.title, track.artist),
     // A chart row already carries its own label ("#3 on Spotify"); the view
     // count only fills the rows that have nothing of the sort.
     plays: track.plays || viewsLabel(track.views),
   }));
-
-  // The card belongs to the track the words named. A search that only turned
-  // up a spelling has no artist to offer — the chart rows are a dozen
-  // different artists.
 }
 
 // What a search can show before the radio answers: the named rows and the
